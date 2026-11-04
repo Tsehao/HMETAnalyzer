@@ -1,0 +1,47 @@
+--- a/cutie/inference/image_feature_store.py
++++ b/cutie/inference/image_feature_store.py
+@@ -41,6 +41,10 @@
+         if index in self._store:
+             del self._store[index]
+ 
++    def clear(self) -> None:
++        """Drop all cached features after an inference-memory reset."""
++        self._store.clear()
++
+     def __len__(self):
+         return len(self._store)
+ 
+--- a/cutie/inference/inference_core.py
++++ b/cutie/inference/inference_core.py
+@@ -53,16 +53,19 @@
+         self.curr_ti = -1
+         self.last_mem_ti = 0
+         self.memory = MemoryManager(cfg=self.cfg, object_manager=self.object_manager)
++        self.image_feature_store.clear()
+ 
+     def clear_non_permanent_memory(self):
+         self.curr_ti = -1
+         self.last_mem_ti = 0
+         self.memory.clear_non_permanent_memory()
++        self.image_feature_store.clear()
+ 
+     def clear_sensory_memory(self):
+         self.curr_ti = -1
+         self.last_mem_ti = 0
+         self.memory.clear_sensory_memory()
++        self.image_feature_store.clear()
+ 
+     def update_config(self, cfg):
+         self.mem_every = cfg['mem_every']
+@@ -150,6 +153,11 @@
+                                device=key.device,
+                                dtype=key.dtype)
+ 
++        # Quality-driven tracking may clear sensory memory after rejecting a
++        # candidate.  Recreate zero sensory state before the next read instead
++        # of assuming every object still has an entry from the previous step.
++        self.memory.initialize_sensory_if_needed(key, self.object_manager.all_obj_ids)
++
+         memory_readout = self.memory.read(pix_feat, key, selection, self.last_mask, self.network)
+         memory_readout = self.object_manager.realize_dict(memory_readout)
+         sensory, _, pred_prob_with_bg = self.network.segment(ms_features,

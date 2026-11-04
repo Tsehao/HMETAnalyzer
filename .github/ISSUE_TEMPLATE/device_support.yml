@@ -1,0 +1,26 @@
+name: New eye tracker support
+description: Ask for support of another head-mounted eye tracker
+labels: [device]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        HMET converts each device's export into a common format (see docs/DATA_FORMAT.md).
+        Please do not attach recordings that show people or private GPS tracks.
+  - type: input
+    id: device
+    attributes:
+      label: Device name and vendor
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: What the device exports
+      description: File names, formats, and column names of the gaze file (a few example rows with any identifying data removed are enough).
+    validations:
+      required: true
+  - type: textarea
+    id: extras
+    attributes:
+      label: Scene video, GPS, markers or other data it provides

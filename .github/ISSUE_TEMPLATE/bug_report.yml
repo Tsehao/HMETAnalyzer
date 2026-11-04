@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        HMET Analyzer is in alpha. Thank you for reporting.
+        Please do not attach recordings that show people, faces, number plates or private GPS tracks.
+  - type: input
+    id: version
+    attributes:
+      label: HMET version
+      placeholder: "0.1.4"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Windows version, GPU and driver
+      placeholder: "Windows 11, RTX 3070 Ti, driver 5xx"
+  - type: input
+    id: device
+    attributes:
+      label: Eye tracker and external camera
+      placeholder: "AIS Glasses, Insta360 GO 3S"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open the Sync page ..."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output or screenshot
+      description: See docs/architecture/LOGGING.md for the log files (app.log, error.log).
+      render: text

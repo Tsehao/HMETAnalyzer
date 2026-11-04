@@ -1,0 +1,135 @@
+{
+  "schema_version": 1,
+  "asset_root": "software/assets",
+  "checkpoints": [
+    {
+      "path": "checkpoints/aoi_mapping_v3/dinov2/dinov2_vitb14_pretrain.pth",
+      "size_bytes": 346378731,
+      "sha256": "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",
+      "component": "AOI Mapping V3 DINOv2 ViT-B/14",
+      "previous_location": "materials/algorithm/dinov2/dinov2_vitb14_pretrain.pth"
+    },
+    {
+      "path": "checkpoints/aoi_mapping_v3/sam2/sam2.1_hiera_tiny.pt",
+      "size_bytes": 156008466,
+      "sha256": "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69",
+      "component": "AOI Mapping V3 SAM2.1 Hiera Tiny",
+      "previous_location": "tmp/model_weights/sam2/sam2.1_hiera_tiny.pt"
+    },
+    {
+      "path": "checkpoints/aoi_mapping_v3/yolo/yolo26n-seg.pt",
+      "size_bytes": 6719965,
+      "sha256": "361fbfabab285c3237700b6bb91d7ecfa602cd945fffda8dbe1242829b71e73f",
+      "component": "AOI Mapping V3 YOLO26n-seg",
+      "previous_location": "materials/algorithm/yolo26n-seg.pt"
+    },
+    {
+      "path": "checkpoints/lightglue/torch_hub/checkpoints/superpoint_lightglue_v0-1_arxiv.pth",
+      "size_bytes": 47500279,
+      "sha256": "6ff7040d0a497fc6639337946d7538dae07428c18f77a067a0b5a960e7cc551a",
+      "component": "LightGlue SuperPoint matcher",
+      "previous_location": "user Torch Hub cache; copied into Software for offline use"
+    },
+    {
+      "path": "checkpoints/lightglue/torch_hub/checkpoints/superpoint_v1.pth",
+      "size_bytes": 5206086,
+      "sha256": "52b6708629640ca883673b5d5c097c4ddad37d8048b33f09c8ca0d69db12c40e",
+      "component": "LightGlue SuperPoint extractor",
+      "previous_location": "user Torch Hub cache; copied into Software for offline use"
+    },
+    {
+      "path": "checkpoints/trackers/cutie/cutie-base-mega.pth",
+      "size_bytes": 140443788,
+      "sha256": "9c05402ee36d3a356fb72715d263ba7e1ea06ad3bada48c1306491792da43023",
+      "component": "Cutie base tracker",
+      "previous_location": "tmp/model_weights/cutie/cutie-base-mega.pth"
+    },
+    {
+      "path": "checkpoints/trackers/cutie/cutie-small-mega.pth",
+      "size_bytes": 115170909,
+      "sha256": "f8b52a9c68e7d84f26d52eb771613ad36f7c6ac46a193e093e12ca39f27dd48f",
+      "component": "Cutie small tracker",
+      "previous_location": "tmp/model_weights/cutie/cutie-small-mega.pth"
+    },
+    {
+      "path": "checkpoints/trackers/xmem/XMem.pth",
+      "size_bytes": 249026057,
+      "sha256": "27776291d2f0639b4e6b372a67651579b51180aa4d8f8f89bbff2dcc09ebf6f9",
+      "component": "XMem tracker checkpoint",
+      "previous_location": "software/tmp/model_weights/xmem/XMem.pth",
+      "runtime_source_status": "Checkpoint is bundled; XMem Python inference source is not present in this repository."
+    }
+  ],
+  "third_party": [
+    {
+      "name": "sam2",
+      "root": "third_party/sam2",
+      "source": "materials/algorithm/sam2",
+      "required_files": [
+        "sam2/__init__.py",
+        "sam2/build_sam.py",
+        "sam2/configs/sam2.1/sam2.1_hiera_t.yaml",
+        "setup.py",
+        "pyproject.toml",
+        "MANIFEST.in",
+        "LICENSE",
+        "LICENSE_cctorch",
+        "README.md"
+      ],
+      "source_revision": "Local source archive; no Git revision was present."
+    },
+    {
+      "name": "dinov2",
+      "root": "third_party/dinov2/facebookresearch_dinov2_main",
+      "source": "materials/algorithm/dinov2/facebookresearch_dinov2_main",
+      "required_files": [
+        "hubconf.py",
+        "dinov2/hub/backbones.py",
+        "LICENSE",
+        "LICENSE_CELL_DINO_MODELS",
+        "MODEL_CARD.md"
+      ],
+      "source_revision": "Local source archive; no Git revision was present."
+    },
+    {
+      "name": "lightglue",
+      "root": "third_party/lightglue",
+      "source": "materials/algorithm/lightglue",
+      "required_files": [
+        "lightglue/__init__.py",
+        "lightglue/lightglue.py",
+        "lightglue/superpoint.py",
+        "LICENSE",
+        "README.md"
+      ],
+      "source_revision": "eb42fee2d71449efb0aa5c10549752b5d75384d8"
+    },
+    {
+      "name": "cutie",
+      "root": "third_party/cutie/repo",
+      "source": "software/Cutie",
+      "required_files": [
+        "cutie/inference/inference_core.py",
+        "cutie/model/cutie.py",
+        "LICENSE",
+        "README.md"
+      ],
+      "source_revision": "ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a"
+    }
+  ],
+  "existing_sync_assets": {
+    "root": "materials/sync_mapping",
+    "manifest": "materials/sync_mapping/MODEL_ASSETS_MANIFEST.json",
+    "components": ["MASt3R", "DUSt3R/CroCo", "CoTracker"],
+    "status": "Already inside Software; included by the macOS app build."
+  },
+  "environment_dependencies": [
+    "PyTorch and torchvision are supplied by the configured Python environment.",
+    "Ultralytics supplies the YOLO runtime; only the model checkpoint is vendored here.",
+    "XMem inference Python source is not included; the checkpoint alone does not make XMem runnable."
+  ],
+  "packaging": {
+    "directory_bundle": "The macOS PyInstaller builder validates and includes the complete assets directory.",
+    "wheel": "software/pyproject.toml package-data does not include software/assets; a standard wheel is not self-contained."
+  }
+}

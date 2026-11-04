@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "probed_at_utc": "2026-11-03 14:39:58 UTC",
+  "source_notes": [
+    "显存分档阈值来自共享 CUDA 内存策略，属经验值，尚需校准。"
+  ],
+  "items": {
+    "cpu": {
+      "label": "CPU",
+      "value": "Intel64 Family 6 Model 151 Stepping 2, GenuineIntel",
+      "status": "ok",
+      "detail": ""
+    },
+    "ram_total": {
+      "label": "系统内存（总量）",
+      "value": "31.80 GiB",
+      "status": "ok",
+      "detail": ""
+    },
+    "ram_free": {
+      "label": "系统内存（当前可用）",
+      "value": "18.24 GiB",
+      "status": "ok",
+      "detail": "动态快照"
+    },
+    "gpu": {
+      "label": "GPU",
+      "value": "NVIDIA GeForce RTX 3070 Ti",
+      "status": "ok",
+      "detail": ""
+    },
+    "gpu_driver": {
+      "label": "GPU 驱动",
+      "value": "610.74",
+      "status": "ok",
+      "detail": ""
+    },
+    "gpu_memory": {
+      "label": "显存（总量 / 当前空闲）",
+      "value": "8192 MiB / 6729 MiB",
+      "status": "ok",
+      "detail": "动态快照 · nvidia-smi"
+    },
+    "torch": {
+      "label": "Python 环境 · PyTorch",
+      "value": "2.14.0+cu132（CUDA 可用 · NVIDIA GeForce RTX 3070 Ti）",
+      "status": "ok",
+      "detail": ""
+    },
+    "cuda_runtime": {
+      "label": "CUDA 运行时",
+      "value": "可用（本应用环境）",
+      "status": "ok",
+      "detail": "以 torch.cuda 实际探测为准"
+    },
+    "ffmpeg": {
+      "label": "FFmpeg",
+      "value": "E:\\Project_SAM+LLM+Mapping\\software\\bin\\ffmpeg.EXE",
+      "status": "ok",
+      "detail": ""
+    }
+  }
+}

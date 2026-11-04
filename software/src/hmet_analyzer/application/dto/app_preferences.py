@@ -1,0 +1,447 @@
+"""Versioned application-level preferences shared by every workspace.
+
+These DTOs are the typed contract behind the future Settings workspace.
+They deliberately contain *no* Qt types so they can be validated, persisted,
+and consumed from any layer.  Consumers are wired incrementally:
+
+- ``video.decode_mode`` is consumed today by the four video decoders via
+  ``bootstrap`` (previously a bare ``QSettings`` key).
+- The remaining groups are forward-declared so later batches can wire real
+  consumers without another schema migration.  A field without a consumer
+  must not appear in the visible settings UI (reconstruction plan §1).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Schema version.  Bump when a persisted payload changes shape and add the
+# corresponding migration in the preferences store.
+# ---------------------------------------------------------------------------
+APP_PREFERENCES_SCHEMA_VERSION = 1
+
+# External-video discovery fallbacks that shipped with the original
+# per-consumer hardcoding (plan §4.2).  Stored as extension-less basenames.
+DEFAULT_EXTERNAL_VIDEO_NAMES: tuple[str, ...] = (
+    "sceneaction",
+    "actionview",
+    "action",
+    "external",
+    "external_camera",
+)
+
+DEFAULT_EXTERNAL_VIDEO_LABEL = "外部相机"
+
+# New Sync runs default to lightweight previews; explicit saved profiles win.
+# Cross-fixation keyframe reuse is the fastest mode (adjacent fixations within
+# 1 s reuse the MASt3R match via bidirectional optical-flow validation).
+SYNC_DEFAULT_MAPPING_PHASE = "P0"
+SYNC_DEFAULT_MAPPING_MODE = "cross_fixation_keyframe_mast3r"
+SYNC_DEFAULT_OUTPUT_PROFILE = "preview"
+SYNC_DEFAULT_RANSAC_THRESHOLD_NORM = 0.025
+SYNC_RANSAC_THRESHOLD_NORM_MIN = 0.010
+SYNC_RANSAC_THRESHOLD_NORM_MAX = 0.050
+
+# AOI V3 defaults mirror Page6's current production values (plan §4.4).
+AOI_DEFAULT_COVERAGE_MODE = "slow"  # 25% -> slow, 50% -> medium, 100% -> fast
+AOI_DEFAULT_SHORTLIST_MAX_PER_FRAME = 4
+# 0.60: Frame-AOI matches scoring 0.40-0.60 were mostly gazes on the road /
+# mirror / cluster (recording 790 audit, 2026-11-03).
+AOI_DEFAULT_MATCHED_SCORE_MINIMUM = 0.60
+AOI_DEFAULT_MATCHED_MARGIN_MINIMUM = 0.06
+
+# Keep in sync with infrastructure.ffmpeg.video_decoder.VideoDecodeMode
+# (duplicated as literals: application DTOs must not import infrastructure)
+# and with app.i18n.AppLanguage (Qt-dependent module).
+_SUPPORTED_DECODE_MODES = {"auto", "software_only"}
+_SUPPORTED_LANGUAGES = {"zh_CN", "en"}
+_SUPPORTED_COVERAGE_MODES = {"slow", "medium", "fast"}
+
+
+@dataclass(frozen=True)
+class GeneralPreferences:
+    """Paths and UI language.  Empty string means "use the built-in default"."""
+
+    default_workspace_root: str = ""
+    log_root: str = ""
+    export_root: str = ""
+    # Values are AppLanguage.value ("zh_CN" / "en").
+    ui_language: str = "zh_CN"
+    gps_basemap_root: str = ""
+
+
+@dataclass(frozen=True)
+class VideoPreferences:
+    decode_mode: str = "auto"
+    auto_discover_external_video: bool = True
+    external_video_names: tuple[str, ...] = field(
+        default_factory=lambda: DEFAULT_EXTERNAL_VIDEO_NAMES
+    )
+    external_video_label: str = DEFAULT_EXTERNAL_VIDEO_LABEL
+
+
+@dataclass(frozen=True)
+class SyncPreferences:
+    mapping_phase: str = SYNC_DEFAULT_MAPPING_PHASE
+    mapping_mode: str = SYNC_DEFAULT_MAPPING_MODE
+    mapping_output_profile: str = SYNC_DEFAULT_OUTPUT_PROFILE
+    enable_cotracker: bool = False
+    local_homography_ransac_threshold_norm: float = SYNC_DEFAULT_RANSAC_THRESHOLD_NORM
+    initial_window_sec: float = 15.0
+    enable_checkpoints: bool = True
+    checkpoint_interval_sec: float = 120.0
+    min_motion_sigma: float = 2.0
+
+
+@dataclass(frozen=True)
+class AoiPreferences:
+    coverage_mode: str = AOI_DEFAULT_COVERAGE_MODE
+    spatial_shortlist_max_per_frame: int = AOI_DEFAULT_SHORTLIST_MAX_PER_FRAME
+    matched_score_minimum: float = AOI_DEFAULT_MATCHED_SCORE_MINIMUM
+    matched_margin_minimum: float = AOI_DEFAULT_MATCHED_MARGIN_MINIMUM
+
+
+@dataclass(frozen=True)
+class ResourcePreferences:
+    """Optional VRAM planning budget in MiB.  ``None`` means automatic."""
+
+    vram_budget_mib: int | None = None
+
+
+# Settings "model import" group schema (plan §7): one record per verified
+# local checkpoint link, keyed by the stable ``<manifest>:<path>`` asset key.
+# Kept inside the outer payload schema v1: the group is additive and old
+# payloads without it deserialize to empty links.
+MODEL_IMPORT_LINKS_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class ModelImportLink:
+    """One verified checkpoint link persisted by the import page."""
+
+    path: str = ""
+    sha256_verified: bool = False
+    linked_at_utc: str = ""
+
+
+@dataclass(frozen=True)
+class ModelImportPreferences:
+    """Runtime resolver links; empty means "fall back to bundled defaults"."""
+
+    schema_version: int = MODEL_IMPORT_LINKS_SCHEMA_VERSION
+    links: dict[str, ModelImportLink] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class AppPreferences:
+    """Complete, immutable application preference payload."""
+
+    general: GeneralPreferences = field(default_factory=GeneralPreferences)
+    video: VideoPreferences = field(default_factory=VideoPreferences)
+    sync: SyncPreferences = field(default_factory=SyncPreferences)
+    aoi: AoiPreferences = field(default_factory=AoiPreferences)
+    resources: ResourcePreferences = field(default_factory=ResourcePreferences)
+    model_import: ModelImportPreferences = field(default_factory=ModelImportPreferences)
+    schema_version: int = APP_PREFERENCES_SCHEMA_VERSION
+
+    def with_general(self, **changes) -> AppPreferences:
+        return replace(self, general=replace(self.general, **changes))
+
+    def with_video(self, **changes) -> AppPreferences:
+        return replace(self, video=replace(self.video, **changes))
+
+    def with_sync(self, **changes) -> AppPreferences:
+        return replace(self, sync=replace(self.sync, **changes))
+
+    def with_aoi(self, **changes) -> AppPreferences:
+        return replace(self, aoi=replace(self.aoi, **changes))
+
+    def with_model_import(self, **changes) -> AppPreferences:
+        return replace(self, model_import=replace(self.model_import, **changes))
+
+
+# ---------------------------------------------------------------------------
+# Validation results
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PreferenceValidationIssue:
+    """One blocking problem with a candidate preference payload."""
+
+    field_path: str
+    message: str
+
+
+@dataclass(frozen=True)
+class PreferenceValidationResult:
+    issues: tuple[PreferenceValidationIssue, ...] = field(default_factory=tuple)
+
+    @property
+    def is_valid(self) -> bool:
+        return not self.issues
+
+
+# ---------------------------------------------------------------------------
+# Normalization + validation
+# ---------------------------------------------------------------------------
+
+
+def _normalize_optional_directory(value: str) -> str:
+    """Trim a directory preference; empty stays empty (built-in default)."""
+    return str(value or "").strip()
+
+
+def _validate_optional_directory(
+    issues: list[PreferenceValidationIssue],
+    field_path: str,
+    value: str,
+) -> None:
+    if not value:
+        return
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        issues.append(
+            PreferenceValidationIssue(
+                field_path=field_path,
+                message=f"必须是绝对路径（当前值：{value}）",
+            )
+        )
+    if ".." in candidate.parts:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path=field_path,
+                message="路径不能包含“..”跳转",
+            )
+        )
+
+
+def normalize_video_names(raw_names) -> tuple[str, ...]:
+    """Clean the external-video basename list: strip, dedupe, keep order.
+
+    Entries with path separators or ``..`` are dropped here; they are also
+    reported as validation issues by :func:`validate_preferences` when the
+    caller needs the blocking report.
+    """
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw_name in raw_names or ():
+        name = str(raw_name or "").strip()
+        if not name:
+            continue
+        lowered = name.lower()
+        if any(separator in lowered for separator in ("/", "\\", ":")):
+            continue
+        if ".." in lowered:
+            continue
+        if lowered not in seen:
+            seen.add(lowered)
+            cleaned.append(lowered)
+    return tuple(cleaned)
+
+
+def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
+    """Return a trimmed, canonical copy of ``prefs`` (no validation)."""
+    general = replace(
+        prefs.general,
+        default_workspace_root=_normalize_optional_directory(
+            prefs.general.default_workspace_root
+        ),
+        log_root=_normalize_optional_directory(prefs.general.log_root),
+        export_root=_normalize_optional_directory(prefs.general.export_root),
+        gps_basemap_root=_normalize_optional_directory(prefs.general.gps_basemap_root),
+        ui_language=str(prefs.general.ui_language or "zh_CN").strip(),
+    )
+    label = str(prefs.video.external_video_label or "").strip()
+    video = replace(
+        prefs.video,
+        decode_mode=str(prefs.video.decode_mode or "auto").strip().lower(),
+        external_video_names=normalize_video_names(prefs.video.external_video_names),
+        external_video_label=label or DEFAULT_EXTERNAL_VIDEO_LABEL,
+    )
+    sync = replace(
+        prefs.sync,
+        mapping_phase=str(prefs.sync.mapping_phase or "P0").strip().upper(),
+        mapping_mode=str(prefs.sync.mapping_mode or SYNC_DEFAULT_MAPPING_MODE).strip().lower(),
+        mapping_output_profile=str(prefs.sync.mapping_output_profile or "").strip(),
+        enable_cotracker=(
+            str(prefs.sync.mapping_mode or SYNC_DEFAULT_MAPPING_MODE).strip().lower()
+            in {"visual_control_cotracker", "legacy_anchor_tracking"}
+        ),
+    )
+    aoi = replace(
+        prefs.aoi,
+        coverage_mode=str(prefs.aoi.coverage_mode or AOI_DEFAULT_COVERAGE_MODE)
+        .strip()
+        .lower(),
+        spatial_shortlist_max_per_frame=int(prefs.aoi.spatial_shortlist_max_per_frame),
+    )
+    budget = prefs.resources.vram_budget_mib
+    resources = replace(
+        prefs.resources,
+        vram_budget_mib=None if budget is None else int(budget),
+    )
+    links = {
+        str(key).strip(): replace(
+            link,
+            path=str(link.path or "").strip(),
+        )
+        for key, link in dict(prefs.model_import.links or {}).items()
+        if str(key).strip() and str(link.path or "").strip()
+    }
+    model_import = replace(
+        prefs.model_import,
+        links=links,
+    )
+    return replace(
+        prefs,
+        general=general,
+        video=video,
+        sync=sync,
+        aoi=aoi,
+        resources=resources,
+        model_import=model_import,
+    )
+
+
+def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
+    """Return every blocking problem with ``prefs``; empty tuple means valid."""
+    issues: list[PreferenceValidationIssue] = []
+
+    general = prefs.general
+    for field_path, value in (
+        ("general.default_workspace_root", general.default_workspace_root),
+        ("general.log_root", general.log_root),
+        ("general.export_root", general.export_root),
+        ("general.gps_basemap_root", general.gps_basemap_root),
+    ):
+        _validate_optional_directory(issues, field_path, value)
+    if general.ui_language not in _SUPPORTED_LANGUAGES:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="general.ui_language",
+                message=f"不支持的语言（{general.ui_language}）",
+            )
+        )
+
+    if prefs.video.decode_mode not in _SUPPORTED_DECODE_MODES:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="video.decode_mode",
+                message=f"不支持的解码偏好（{prefs.video.decode_mode}）",
+            )
+        )
+    for raw_name in prefs.video.external_video_names:
+        lowered = str(raw_name).lower()
+        if any(separator in lowered for separator in ("/", "\\", ":")) or ".." in lowered:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path="video.external_video_names",
+                    message=f"检索名称不能包含路径分隔符或“..”（{raw_name}）",
+                )
+            )
+
+    sync = prefs.sync
+    if sync.mapping_phase not in {"P0", "P2"}:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="sync.mapping_phase",
+                message=f"不支持的映射阶段（{sync.mapping_phase}）",
+            )
+        )
+    if sync.mapping_mode not in {
+        "samplewise_mast3r",
+        "keyframe_mast3r",
+        "cross_fixation_keyframe_mast3r",
+        "visual_control_cotracker",
+        "legacy_anchor_tracking",
+    }:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="sync.mapping_mode",
+                message=f"不支持的空间映射模式（{sync.mapping_mode}）",
+            )
+        )
+    if not sync.mapping_output_profile:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="sync.mapping_output_profile",
+                message="输出策略不能为空",
+            )
+        )
+    threshold = float(sync.local_homography_ransac_threshold_norm)
+    if not SYNC_RANSAC_THRESHOLD_NORM_MIN <= threshold <= SYNC_RANSAC_THRESHOLD_NORM_MAX:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="sync.local_homography_ransac_threshold_norm",
+                message=(
+                    "P2 RANSAC 阈值必须在 "
+                    f"{SYNC_RANSAC_THRESHOLD_NORM_MIN}–{SYNC_RANSAC_THRESHOLD_NORM_MAX} 之间"
+                ),
+            )
+        )
+
+    aoi = prefs.aoi
+    if aoi.coverage_mode not in _SUPPORTED_COVERAGE_MODES:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="aoi.coverage_mode",
+                message=f"不支持的覆盖率模式（{aoi.coverage_mode}）",
+            )
+        )
+    if int(aoi.spatial_shortlist_max_per_frame) < 1:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="aoi.spatial_shortlist_max_per_frame",
+                message="每帧候选上限至少为 1",
+            )
+        )
+    for field_path, value in (
+        ("aoi.matched_score_minimum", aoi.matched_score_minimum),
+        ("aoi.matched_margin_minimum", aoi.matched_margin_minimum),
+    ):
+        if not 0.0 <= float(value) <= 1.0:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path=field_path,
+                    message="取值必须在 0–1 之间",
+                )
+            )
+
+    budget = prefs.resources.vram_budget_mib
+    if budget is not None and int(budget) < 128:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="resources.vram_budget_mib",
+                message="显存预算至少为 128 MiB",
+            )
+        )
+
+    for key, link in dict(prefs.model_import.links or {}).items():
+        if not str(key).strip():
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path="model_import.links",
+                    message="模型链接键不能为空",
+                )
+            )
+            continue
+        path = str(link.path or "").strip()
+        if not path:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path=f"model_import.links.{key}",
+                    message="模型链接路径不能为空",
+                )
+            )
+        elif not Path(path).is_absolute() or ".." in Path(path).parts:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path=f"model_import.links.{key}",
+                    message=f"模型链接必须是绝对路径（当前值：{path}）",
+                )
+            )
+
+    return PreferenceValidationResult(issues=tuple(issues))

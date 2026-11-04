@@ -1,0 +1,12 @@
+# AOI Define desktop + local SAM2 runtime.
+# Run pip from the repository root with the aoi_env Conda environment active.
+# These editable entries read dependency metadata from the sources shipped with
+# the Software directory, so a software-only copy can provision the runtime.
+-e ./software
+# Requires the SAM 2 source: run `python software/scripts/fetch_third_party.py` first.
+-e ./software/assets/third_party/sam2
+
+# Used by optional gaze-gap interpolation and inferential statistics.
+scipy>=1.11.0
+
+# Video playback also needs ffmpeg.exe and ffprobe.exe on PATH (not pip packages).

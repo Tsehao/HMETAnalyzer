@@ -1,0 +1,144 @@
+/* Shared Event Detection recording browser. Only explicitly opted-in panels
+   install this stylesheet, so AOI Review and Sync retain their own presentation. */
+QFrame[recordingBrowserStyle="event"] {
+    background-color: #FFFEFA;
+    color: #3D3B35;
+    border: 1px solid #DED8CB;
+    border-radius: 12px;
+}
+#eventPage5SectionTitle {
+    background: transparent;
+    color: #3D3B35;
+    border: none;
+    font-size: 16px;
+    font-weight: 600;
+}
+#eventPage5RecordingList {
+    background: transparent;
+    color: #3D3B35;
+    selection-color: transparent;
+    border: none;
+    outline: none;
+    padding: 0;
+}
+#eventPage5RecordingList::item,
+#eventPage5RecordingList::item:selected,
+#eventPage5RecordingList::item:hover,
+#eventPage5RecordingList::item:focus,
+#eventPage5RecordingList::item:disabled {
+    /* RecordingRow owns visible text; suppress the native delegate copy. */
+    color: transparent;
+    background: transparent;
+    border: none;
+    outline: none;
+    padding: 0;
+    margin: 2px 0;
+}
+#eventPage5RecordingRowHost, #epochRecordingTitleRow,
+#eventPage5RecordingPager {
+    background: transparent;
+    border: none;
+}
+#eventPage5RecordingRow {
+    background-color: #FAF8F2;
+    border: 1px solid #F0ECE3;
+    border-radius: 8px;
+}
+#eventPage5RecordingRow:hover {
+    background-color: #F3F0E8;
+    border-color: #DED8CB;
+}
+#eventPage5RecordingRow[activeRow="true"] {
+    background-color: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.7);
+}
+#eventPage5RecordingId {
+    background: transparent;
+    color: #3D3B35;
+    border: none;
+    font-size: 14px;
+    font-weight: 600;
+}
+#eventPage5RecordingMeta, #eventPage5RecordingPagerLabel {
+    background: transparent;
+    color: #77756D;
+    border: none;
+    font-size: 12px;
+    font-weight: 400;
+}
+#eventPage5RecordingPagerButton {
+    background-color: #FAF8F2;
+    color: #5F5D56;
+    border: 1px solid #DED8CB;
+    border-radius: 7px;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+#eventPage5RecordingPagerButton:hover:enabled {
+    background-color: #F3F0E8;
+    color: #3D3B35;
+    border-color: #CFC8B9;
+}
+#eventPage5RecordingPagerButton:disabled {
+    background-color: #F7F5EF;
+    color: #77756D;
+    border-color: #E7E2D8;
+}
+
+/* The Event browser scrollbar, shared by all three panels. */
+QScrollBar:vertical {
+    width: 10px;
+    margin: 4px 3px 4px 1px;
+    background-color: #EEF1F5;
+    border: 1px solid #E1E5EB;
+    border-radius: 5px;
+}
+QScrollBar:horizontal {
+    height: 10px;
+    margin: 1px 4px 3px 4px;
+    background-color: #EEF1F5;
+    border: 1px solid #E1E5EB;
+    border-radius: 5px;
+}
+QScrollBar::handle:vertical {
+    min-height: 36px;
+    margin: 1px;
+    background-color: #C9C2F7;
+    border: 1px solid #BEB5F4;
+    border-radius: 4px;
+}
+QScrollBar::handle:horizontal {
+    min-width: 36px;
+    margin: 1px;
+    background-color: #C9C2F7;
+    border: 1px solid #BEB5F4;
+    border-radius: 4px;
+}
+QScrollBar::handle:vertical:hover,
+QScrollBar::handle:horizontal:hover {
+    background-color: #A99AF2;
+}
+QScrollBar::handle:vertical:pressed,
+QScrollBar::handle:horizontal:pressed {
+    background-color: #7658F5;
+}
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+    border: none;
+    background: transparent;
+}
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0;
+    border: none;
+    background: transparent;
+}
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical,
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal {
+    background-color: #EEF1F5;
+    border-radius: 5px;
+}

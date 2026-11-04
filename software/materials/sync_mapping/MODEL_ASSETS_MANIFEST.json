@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "created_on": "2026-09-24",
+  "runtime_root": "software/materials/sync_mapping",
+  "components": {
+    "mast3r": {
+      "repository": "https://github.com/naver/mast3r",
+      "revision": "f5209afc300cec36239a7ac992263f36847bbba0",
+      "source_path": "mast3r/mast3r",
+      "license_files": [
+        "mast3r/LICENSE",
+        "mast3r/NOTICE",
+        "mast3r/CHECKPOINTS_NOTICE"
+      ],
+      "checkpoint": {
+        "path": "mast3r/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
+        "size_bytes": 2754910614,
+        "sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2"
+      },
+      "dependencies": {
+        "dust3r": {
+          "repository": "https://github.com/naver/dust3r",
+          "revision": "3cc8c88c413bb9e34c41db0e0eef99c2ee010b12",
+          "source_path": "mast3r/dust3r/dust3r",
+          "license_files": ["mast3r/dust3r/LICENSE"]
+        },
+        "croco": {
+          "revision": "d7de0705845239092414480bd829228723bf20de",
+          "source_path": "mast3r/dust3r/croco",
+          "license_files": [
+            "mast3r/dust3r/croco/LICENSE",
+            "mast3r/dust3r/croco/NOTICE"
+          ]
+        }
+      },
+      "curope_extension": {
+        "path": "mast3r/dust3r/croco/models/curope/curope.cp311-win_amd64.pyd",
+        "size_bytes": 552960,
+        "sha256": "ee4848613589f05918d2adce2daab1501c96907403b18f190144f717ab734ed2",
+        "target": "Windows x64, CPython 3.11; PyTorch/CUDA build-specific",
+        "portable": false
+      }
+    },
+    "co_tracker": {
+      "repository": "https://github.com/facebookresearch/co-tracker",
+      "revision": "82e02e8029753ad4ef13cf06be7f4fc5facdda4d",
+      "source_path": "co-tracker/cotracker",
+      "license_files": ["co-tracker/LICENSE.md"],
+      "checkpoint": {
+        "path": "co-tracker/checkpoints/scaled_offline.pth",
+        "size_bytes": 101890938,
+        "sha256": "2670d4562ed69326dda775a26e54883925cd11b6fc9b24cb7aa9f8078bce7834"
+      }
+    }
+  }
+}

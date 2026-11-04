@@ -1,0 +1,147 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing, typing and linting caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE and OS metadata
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.vscode/
+.idea/
+.reasonix/
+
+# Large binary models and weights
+*.pth
+*.pt
+*.bin
+*.onnx
+*.tflite
+*.weights
+
+# Large video and tabular datasets
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.parquet
+
+# Non-release runtime data and user projects 
+projects/
+tmp/
+materials/
+
+# Software-owned Sync runtime source is part of the product tree. Keep the
+# multi-gigabyte checkpoints and machine-specific cuRoPE binaries local; the
+# material manifest records their expected hashes for package-time validation.
+!software/materials/
+!software/materials/sync_mapping/
+!software/materials/sync_mapping/**
+software/materials/sync_mapping/**/*.pth
+software/materials/sync_mapping/**/*.pt
+software/materials/sync_mapping/**/*.ckpt
+software/materials/sync_mapping/**/*.pyd
+software/materials/sync_mapping/**/build/
+
+# GPL-built ffmpeg/ffprobe binaries: redistributing them requires a source
+# offer, so every user supplies their own build (see THIRD_PARTY_NOTICES.md).
+software/bin/
+
+# Offline basemap tiles are non-commercial/ODbL licensed and tens of MB per
+# package; keep the README and prepare_hangzhou_basemaps.py, generate locally.
+software/basemaps/*.mbtiles
+
+# Offline experiments, frozen baselines and reference material are research
+# scratch space, not part of the released software (multi-GB).
+/experiments/
+
+# Software-local dev caches and runtime state. software/tmp/ and
+# software/projects/ are already covered by the generic rules above; these
+# remain to catch the uppercase and product-specific variants.
+software/TMP/
+software/runtime/
+
+# Root AI/development artifacts only (Windows tmp/TMP are equivalent).
+/TMP/
+# Preserve product resource metadata and third-party licensing despite broad
+# legacy materials/binary rules above.
+!software/assets/**/LICENSE*
+!software/assets/**/COPYING*
+!software/assets/**/NOTICE*
+!software/assets/**/MODEL_ASSETS_MANIFEST.json
+!software/materials/sync_mapping/**/LICENSE*
+!software/materials/sync_mapping/**/COPYING*
+!software/materials/sync_mapping/**/NOTICE*
+!software/materials/sync_mapping/**/MODEL_ASSETS_MANIFEST.json
+
+# Persistent local recordings, projects and exact machine path migration map.
+/data/*
+!/data/README.md
+
+# AI development workflow configuration: internal prompts, agent skills and
+# machine preferences carry no license risk but are not part of the public
+# release (user-approved exclusion, 2026-10-30 audit).
+.zcode/
+.agents/
+skills-lock.json
+AGENTS.md
+
+# Machine-generated hardware probe written by the app at the workspace root.
+/runtime/
+
+# Public release: documentation is limited to user-facing references.
+# Everything else under docs/ (agent specs, UI plans/screenshots, journals,
+# decisions, QC and design notes) stays local only.
+docs/*
+!docs/README.md
+!docs/DATA_FORMAT.md
+!docs/INSTALL.md
+!docs/USER_GUIDE.md
+!docs/images/
+!docs/architecture/
+docs/architecture/*
+!docs/architecture/AIS_EVENTS_CSV_MAPPING.md
+!docs/architecture/LOGGING.md
+
+# Local diagnostic launchers (not part of the release).
+software/run_hmet_diag.bat
+software/run_hmet_perf.bat
+
+# Original screenshot folder (docs/images holds the published copies).
+/screenshot/
+
+# Test suite is kept local and is not part of the public release.
+software/tests/
+
+# Third-party source is not shipped: only each folder's README.md (and the
+# Cutie change list) is tracked. Run software/scripts/fetch_third_party.py.
+software/assets/third_party/*/*
+!software/assets/third_party/*/README.md
+!software/assets/third_party/cutie/local-changes.diff
+software/materials/sync_mapping/mast3r/*
+software/materials/sync_mapping/co-tracker/*
+!software/materials/sync_mapping/mast3r/README.md
+!software/materials/sync_mapping/co-tracker/README.md
+
+# Machine-generated hardware probe, rewritten by the app on every run.
+hardware_snapshot.json

@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata in this file."
+title: HMET Analyzer
+type: software
+version: 0.1.4
+date-released: "2026-10-31"
+license: PolyForm-Noncommercial-1.0.0
+authors:
+  - family-names: Huang
+    given-names: Tsehao
+repository-code: "https://github.com/Tsehao/HMETAnalyzer"
+abstract: >-
+  HMET Analyzer is an offline desktop application for head-mounted eye-tracking
+  research that turns device recordings into reproducible analysis results,
+  covering scene/external video synchronization, gaze event detection,
+  area-of-interest definition with semantic mapping, human review, epoch
+  annotation, GPS track replay and statistical export.
+  The software is released for non-commercial research use under the PolyForm
+  Noncommercial 1.0.0 license; third-party model components carry their own
+  licenses (see THIRD_PARTY_NOTICES.md).
+keywords:
+  - head-mounted eye tracking
+  - eye-tracking analysis
+  - areas of interest
+  - video synchronization
+  - gaze mapping

@@ -1,0 +1,161 @@
+"""Main Application Entry Point for HMET Analyzer."""
+
+import importlib.metadata
+import os
+import sys
+from time import perf_counter
+
+from PySide6.QtCore import QEventLoop
+from PySide6.QtWidgets import QApplication
+
+from hmet_analyzer.app.application_icon import install_application_icon
+from hmet_analyzer.app.bootstrap import ApplicationBootstrap
+from hmet_analyzer.app.windows.main_window import MainWindow
+from hmet_analyzer.app.windows.splash_screen import HmetSplashScreen
+from hmet_analyzer.infrastructure.logging.logger import (
+    install_qt_message_handler,
+    log_event,
+    setup_logging,
+    shutdown_logging,
+)
+
+
+def _resolve_app_version() -> str:
+    try:
+        return importlib.metadata.version("hmet-analyzer")
+    except Exception:
+        # Frozen builds carry no dist-info; keep the packaged version in sync
+        # with scripts/packaging/installer/hmet_analyzer.iss.
+        return "0.1.4 alpha"
+
+
+def run() -> None:
+    t_run_start = perf_counter()
+    # The log directory preference is resolved before anything else so the
+    # whole session logs to the user-chosen location (plan step 2).  The
+    # HMET_LOG_DIR / HMET_ANALYZER_LOG_DIR environment overrides keep their
+    # documented precedence over the saved preference, and any read failure
+    # falls back to the built-in per-user directory.
+    from hmet_analyzer.app.startup_preferences import (
+        load_startup_preferences,
+        preferred_log_dir,
+    )
+
+    startup_preferences = load_startup_preferences()
+    preferred_log_root = preferred_log_dir(startup_preferences)
+    paths = setup_logging(log_dir=preferred_log_root or None)
+    if preferred_log_root:
+        log_event(
+            "settings.log_dir_preference_applied",
+            "Log directory came from the saved settings preference",
+            level="INFO",
+            log_dir=str(paths.log_dir),
+            takes_effect="this_session",
+        )
+    log_event(
+        "application.starting",
+        "Starting HMET Analyzer",
+        level="INFO",
+        log_dir=str(paths.log_dir),
+        session_id=paths.session_id,
+    )
+
+    exit_code = 1
+    # Sentinel so the failure path can abort the splash even when startup
+    # failed before the splash was created.
+    splash: HmetSplashScreen | None = None
+    try:
+        # Create QApplication before installing the Qt message bridge so
+        # warnings emitted during widget construction are persisted too.
+        t_qapp_start = perf_counter()
+        app = QApplication(sys.argv)
+        app.setApplicationName("HMET Analyzer")
+        app.setOrganizationName("HMET")
+        install_application_icon(app)
+        install_qt_message_handler()
+        # Opt-in (HMET_GUI_STALL=1) GUI-thread freeze recorder; no-op otherwise.
+        from hmet_analyzer.infrastructure.observability.gui_stall_monitor import (
+            install_gui_stall_monitor,
+        )
+
+        app._hmet_gui_stall_monitor = install_gui_stall_monitor(app, paths.log_dir)
+        qapp_init_ms = round((perf_counter() - t_qapp_start) * 1000.0, 2)
+
+        t_theme_start = perf_counter()
+        theme_path = os.path.join(os.path.dirname(__file__), "themes", "dark_theme.qss")
+        if os.path.exists(theme_path):
+            with open(theme_path, "r", encoding="utf-8") as f:
+                app.setStyleSheet(f.read())
+            log_event(
+                "ui.theme_loaded",
+                "Loaded application stylesheet",
+                level="INFO",
+                theme_path=theme_path,
+            )
+        else:
+            log_event(
+                "ui.theme_missing",
+                "Application stylesheet was not found",
+                level="WARNING",
+                theme_path=theme_path,
+            )
+        theme_load_ms = round((perf_counter() - t_theme_start) * 1000.0, 2)
+
+        splash = HmetSplashScreen(_resolve_app_version())
+        splash.launch()
+        QApplication.processEvents()
+
+        def report_startup_progress(fraction: float, text: str) -> None:
+            # Stage callbacks fire synchronously during construction; keep
+            # the splash painting without accepting user input.
+            splash.set_progress(fraction, text)
+            QApplication.processEvents(
+                QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents
+            )
+
+        t_win_create = perf_counter()
+        window = MainWindow(
+            bootstrap=ApplicationBootstrap(progress_callback=report_startup_progress),
+            progress_callback=report_startup_progress,
+        )
+        main_window_create_ms = round((perf_counter() - t_win_create) * 1000.0, 2)
+        # Sequential handover (timing constraint): the splash owns visibility
+        # until it has fully closed, so window.show is only wired to
+        # splash.closed — never called directly.  If the splash never reaches
+        # finish()/abort(), the main window is never shown; startup failure
+        # paths raise below and exit the process, so this is acceptable.
+        splash.closed.connect(window.show)
+        t_show_start = perf_counter()
+        splash.finish()
+        window_show_ms = round((perf_counter() - t_show_start) * 1000.0, 2)
+        total_startup_ms = round((perf_counter() - t_run_start) * 1000.0, 2)
+        log_event(
+            "application.ready",
+            "Main window is ready",
+            level="INFO",
+            qapp_init_ms=qapp_init_ms,
+            theme_load_ms=theme_load_ms,
+            main_window_create_ms=main_window_create_ms,
+            window_show_ms=window_show_ms,
+            total_startup_ms=total_startup_ms,
+        )
+        exit_code = app.exec()
+        log_event("application.event_loop_stopped", "Qt event loop stopped", level="INFO", exit_code=exit_code)
+    except Exception as exc:
+        log_event(
+            "application.startup_failed",
+            "Application failed at its top-level boundary",
+            level="CRITICAL",
+            exc=exc,
+        )
+        if splash is not None:
+            splash.abort()
+        raise
+    finally:
+        shutdown_logging()
+
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    run()
