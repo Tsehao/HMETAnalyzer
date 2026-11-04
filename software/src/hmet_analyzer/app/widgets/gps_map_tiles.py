@@ -165,7 +165,6 @@ def default_basemap_directories() -> tuple[Path, ...]:
         software_root / "basemaps",
         software_root / "assets" / "basemaps",
         software_root.parent / "data" / "basemaps",
-        software_root.parent / "TMP" / "tasks" / "2026-10-25-gps-epoch-plan" / "basemaps",
     ]
     return tuple(p for p in candidates if p.is_dir())
 

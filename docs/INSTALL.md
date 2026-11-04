@@ -87,7 +87,7 @@ The pre-built `curope` extension used by MASt3R is tied to one Python/PyTorch/CU
 
 ## 6. Optional: offline maps for GPS Epoch
 
-The GPS Epoch page draws the GPS track on map tiles stored locally (MBTiles). The tile packages are not included, because the satellite and road data are licensed for non-commercial use with attribution. A script that builds them for a region, and the license details, are described in [software/basemaps/README.md](../software/basemaps/README.md) (currently in Chinese). Without a map package the page still works and shows a "no basemap" notice.
+The GPS Epoch page draws the GPS track on satellite map tiles stored locally (MBTiles). No map package is included, because the satellite data is licensed for non-commercial use with attribution. You can use any region of the world: copy an `.mbtiles` file that covers your GPS track into `software/basemaps/` and reopen the page, and HMET picks it up automatically. Where to get map packages, the required format, and a helper script that builds one for a region are described in [software/basemaps/README.md](../software/basemaps/README.md) (currently in Chinese). Without a map package the page still works and shows a "no basemap" notice.
 
 ## 7. Start the application
 

@@ -68,7 +68,7 @@ software/materials/sync_mapping/**/build/
 software/bin/
 
 # Offline basemap tiles are non-commercial/ODbL licensed and tens of MB per
-# package; keep the README and prepare_hangzhou_basemaps.py, generate locally.
+# package; keep the README and prepare_basemaps.py, generate locally.
 software/basemaps/*.mbtiles
 
 # Offline experiments, frozen baselines and reference material are research
