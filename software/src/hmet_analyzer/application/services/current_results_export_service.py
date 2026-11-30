@@ -17,6 +17,7 @@ from hmet_analyzer.application.dto.current_results_export import (
     CurrentResultKind,
 )
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
+from PySide6.QtCore import QCoreApplication
 
 
 BASE_COLUMNS = (
@@ -194,7 +195,7 @@ class CurrentResultsExportService:
             return self._backend.inspect(context)
         except Exception as error:
             return CurrentResultExportAvailability(
-                False, reason=str(error) or "当前结果不可用"
+                False, reason=str(error) or QCoreApplication.translate("CurrentResultsExportBackend", "Current results unavailable")
             )
 
     def export(
@@ -208,10 +209,10 @@ class CurrentResultsExportService:
     ) -> CurrentResultExportReceipt:
         target = Path(output_path).expanduser().resolve()
         if target.suffix.casefold() != ".csv":
-            raise ValueError("导出文件必须使用 .csv 扩展名")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportBackend", "The export file must use the .csv extension"))
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists() and not overwrite_confirmed:
-            raise FileExistsError(f"文件已存在，需确认覆盖：{target}")
+            raise FileExistsError(QCoreApplication.translate("CurrentResultsExportBackend", "The file already exists; overwriting needs confirmation: {target}").format(target=target))
 
         self._backend.validate(snapshot)
         # A backend may publish a page-specific layout (e.g. the device's own
@@ -242,28 +243,28 @@ class CurrentResultsExportService:
                 writer.writeheader()
                 for row in self._backend.iter_rows(snapshot, cancellation, progress):
                     if cancellation is not None and cancellation.is_cancel_requested():
-                        raise CurrentResultsExportCancelled("用户取消导出")
+                        raise CurrentResultsExportCancelled(QCoreApplication.translate("CurrentResultsExportBackend", "Export cancelled by the user"))
                     writer.writerow({key: _csv_value(value) for key, value in row.items()})
                     row_count += 1
                     if progress is not None and row_count % 5000 == 0:
                         progress(
                             ProgressView(
                                 task_id="current_results_export",
-                                stage="写入 CSV",
+                                stage=QCoreApplication.translate("CurrentResultsExportBackend", "Writing CSV"),
                                 completed=row_count,
                                 total=None,
                                 percent=0.0,
-                                message=f"已写入 {row_count:,} 行",
+                                message=QCoreApplication.translate("CurrentResultsExportBackend", "Wrote {row_count:,} rows").format(row_count=row_count),
                             )
                         )
                 if cancellation is not None and cancellation.is_cancel_requested():
-                    raise CurrentResultsExportCancelled("用户取消导出")
+                    raise CurrentResultsExportCancelled(QCoreApplication.translate("CurrentResultsExportBackend", "Export cancelled by the user"))
                 self._backend.validate(snapshot)
                 handle.flush()
                 os.fsync(handle.fileno())
 
             if target.exists() and not overwrite_confirmed:
-                raise FileExistsError(f"文件已存在，需确认覆盖：{target}")
+                raise FileExistsError(QCoreApplication.translate("CurrentResultsExportBackend", "The file already exists; overwriting needs confirmation: {target}").format(target=target))
             os.replace(temporary_path, target)
             temporary_path = None
         finally:
@@ -277,11 +278,11 @@ class CurrentResultsExportService:
             progress(
                 ProgressView(
                     task_id="current_results_export",
-                    stage="完成",
+                    stage=QCoreApplication.translate("CurrentResultsExportBackend", "Done"),
                     completed=row_count,
                     total=row_count,
                     percent=100.0,
-                    message=f"已导出 {row_count:,} 行",
+                    message=QCoreApplication.translate("CurrentResultsExportBackend", "Exported {row_count:,} rows").format(row_count=row_count),
                 )
             )
         return CurrentResultExportReceipt(

@@ -39,9 +39,11 @@ from hmet_analyzer.app.controllers.recording_batch_controller import (
     RecordingBatchController,
 )
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
+from hmet_analyzer.app.theme.palette import AOI_DEFAULT
 from hmet_analyzer.app.controllers.aoi_batch_progress import (
     _weighted_fixation_progress,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 class _ThreadCancellation:
@@ -221,7 +223,7 @@ class AoiController(QObject):
         self._active_preload_task_id = task_id
         # The dedicated preload channel has no contention with an active
         # segmentation; the real initialization state is always published.
-        self.sam_preload_state_changed.emit("initializing", "正在初始化 SAM2 模型…")
+        self.sam_preload_state_changed.emit("initializing", self.tr("Initializing the SAM2 model…"))
 
         def task():
             return self._port.preload_sam_model(cancellation)
@@ -236,10 +238,10 @@ class AoiController(QObject):
             if self._closing:
                 return
             if self._preload_state == "ready":
-                self.sam_preload_state_changed.emit("ready", "SAM2 就绪")
+                self.sam_preload_state_changed.emit("ready", self.tr("SAM2 ready"))
             else:
                 self.sam_preload_state_changed.emit(
-                    "failed", "SAM2 初始化失败：模型加载返回异常状态"
+                    "failed", self.tr("SAM2 initialization failed: the model load returned an abnormal state")
                 )
 
         def on_err(_task_id, err):
@@ -250,8 +252,8 @@ class AoiController(QObject):
             self._preload_state = "failed"
             if self._closing:
                 return
-            reason = str(getattr(err, "message", err) or "SAM2 模型不可用")
-            self.sam_preload_state_changed.emit("failed", f"SAM2 初始化失败：{reason}")
+            reason = str(getattr(err, "message", err) or self.tr("SAM2 model unavailable"))
+            self.sam_preload_state_changed.emit("failed", self.tr("SAM2 initialization failed: {reason}").format(reason=reason))
             self.error_occurred.emit(err)
 
         def on_cancelled(_task_id):
@@ -283,7 +285,7 @@ class AoiController(QObject):
         handle.cancel()
         if notify and not self._closing:
             self.sam_progress_changed.emit(
-                0, "Cancellation requested; waiting for SAM2 to stop…"
+                0, self.tr("Cancellation requested; waiting for SAM2 to stop…")
             )
 
     def _invalidate_active_segmentation(self) -> None:
@@ -390,8 +392,8 @@ class AoiController(QObject):
         if self.is_dirty and (context_changed or source_changed):
             self.error_occurred.emit(UserError(
                 code="UNSAVED_AOI_EDIT",
-                title="AOI edit is not saved",
-                message="Save or discard the current AOI edit before changing project, recording, or data source.",
+                title=self.tr("AOI edit is not saved"),
+                message=self.tr("Save or discard the current AOI edit before changing project, recording, or data source."),
                 retryable=False,
             ))
             return
@@ -585,19 +587,12 @@ class AoiController(QObject):
                     resolve_level="source_port",
                 )
 
-        if hasattr(self._port, "_engine") and hasattr(self._port._engine, "analysis_source_service"):
+        resolve_identity_key = getattr(self._port, "resolve_analysis_source_identity_key", None)
+        if callable(resolve_identity_key):
             try:
-                from headgaze_v01.api.contracts import ResolveAnalysisSourceRequest
-
-                res = self._port._engine.analysis_source_service.resolve_source(
-                    ResolveAnalysisSourceRequest(
-                        project_id=project_id,
-                        recording_id=recording_id,
-                        source_id=source_id,
-                    )
-                )
-                if res and getattr(res.source, "video_identity_key", None):
-                    return str(res.source.video_identity_key)
+                identity_key = resolve_identity_key(project_id, recording_id, source_id)
+                if identity_key:
+                    return str(identity_key)
             except Exception as error:
                 log_event(
                     "aoi.video_identity_key_resolve_level_failed",
@@ -744,11 +739,9 @@ class AoiController(QObject):
             )
             raise UserError(
                 code="AOI_MAPPING_SOURCE_CONFLICT",
-                title="AOI 数据源不一致",
+                title=self.tr("AOI data sources inconsistent"),
                 message=(
-                    "当前 recording 的 AOI Library 同时包含多个数据源，"
-                    "无法在同一个 mapping run 中混合不同视频坐标系。"
-                    f"（{details}）请先为这些 AOI 重新定义同一数据源。"
+                    self.tr("The AOI library of this recording mixes several data sources, so different video coordinate systems cannot be combined in one mapping run. ({details}) Redefine these AOIs on the same data source first.").format(details=details)
                 ),
                 retryable=False,
             )
@@ -892,10 +885,9 @@ class AoiController(QObject):
 
             raise UserError(
                 code="AOI_MAPPING_SOURCE_CONFLICT",
-                title="AOI 数据源不一致",
+                title=self.tr("AOI data sources inconsistent"),
                 message=(
-                    f"AOI '{aoi_id}' 已存在多个数据源，无法自动创建新的 recording group。"
-                    "请先在 AOI Library 中保留同一数据源。"
+                    self.tr("AOI '{aoi_id}' has several data sources, so a new recording group cannot be created automatically. Keep a single data source in the AOI library first.").format(aoi_id=aoi_id)
                 ),
                 retryable=False,
             )
@@ -927,10 +919,10 @@ class AoiController(QObject):
             parts.append(f"{role}: {detail}" if role else detail)
         summary = "；".join(part for part in parts if part)
         if not summary:
-            summary = "当前 recording 缺少运行 V3 Mapping 所需的声明资源。"
+            summary = QCoreApplication.translate("AoiController", "The current recording lacks the declared resources needed to run V3 mapping.")
         return UserError(
             code="AOI_MAPPING_RESOURCES_MISSING",
-            title="Mapping 资源不完整",
+            title=QCoreApplication.translate("AoiController", "Mapping resources incomplete"),
             message=summary,
             retryable=True,
         )
@@ -962,24 +954,24 @@ class AoiController(QObject):
         if not project_id or not recording_id:
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_PREFLIGHT_SCOPE_INVALID",
-                title="未选择 recording",
-                message="请先选择一个 recording，再检查 YOLO V3 Mapping 输入。",
+                title=self.tr("No recording selected"),
+                message=self.tr("Select a recording first, then check the YOLO V3 mapping inputs."),
                 retryable=False,
             ))
             return
         if not clean_aoi_ids:
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_SCOPE_EMPTY",
-                title="没有可映射的 AOI",
-                message="当前 recording 的 AOI Library 没有可参与 Mapping 的 AOI。",
+                title=self.tr("No AOI to map"),
+                message=self.tr("The AOI library of this recording has no AOI that can take part in mapping."),
                 retryable=False,
             ))
             return
         if not callable(readiness):
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_PIPELINE_UNAVAILABLE",
-                title="AOI Mapping V3 不可用",
-                message="当前后端没有提供 Mapping 资源核验接口。",
+                title=self.tr("AOI Mapping V3 unavailable"),
+                message=self.tr("The current backend provides no mapping resource check."),
                 retryable=False,
             ))
             return
@@ -1002,9 +994,10 @@ class AoiController(QObject):
                 if not isinstance(view, AoiMappingReadinessView):
                     self.fixation_attribution_preflight_failed.emit(UserError(
                         code="AOI_MAPPING_PREFLIGHT_FAILED",
-                        title="YOLO V3 输入检查失败",
+                        title=self.tr("YOLO V3 input check failed"),
                         message=str(
-                            getattr(view, "message", "V3 输入检查没有返回有效 scope。")
+                            getattr(view, "message", "")
+                            or self.tr("The V3 input check returned no valid scope.")
                         ),
                         retryable=True,
                     ))
@@ -1057,24 +1050,24 @@ class AoiController(QObject):
         if not project_id or not recording_id:
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_PREFLIGHT_SCOPE_INVALID",
-                title="未选择 recording",
-                message="请先选择一个 recording，再检查 Composite Mapping 输入。",
+                title=self.tr("No recording selected"),
+                message=self.tr("Select a recording first, then check the composite mapping inputs."),
                 retryable=False,
             ))
             return
         if not clean_aoi_ids:
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_SCOPE_EMPTY",
-                title="没有可映射的 AOI",
-                message="当前 recording 的 AOI Library 没有可参与 Mapping 的 AOI。",
+                title=self.tr("No AOI to map"),
+                message=self.tr("The AOI library of this recording has no AOI that can take part in mapping."),
                 retryable=False,
             ))
             return
         if not callable(prepare_fn):
             self.fixation_attribution_preflight_failed.emit(UserError(
                 code="AOI_MAPPING_PIPELINE_UNAVAILABLE",
-                title="Composite Mapping 不可用",
-                message="当前后端没有提供 Composite Mapping 资源核验接口。",
+                title=self.tr("Composite mapping unavailable"),
+                message=self.tr("The current backend provides no composite mapping resource check."),
                 retryable=False,
             ))
             return
@@ -1099,10 +1092,13 @@ class AoiController(QObject):
             ):
                 return
             if not isinstance(view, AoiCompositePreflightView) or not view.ready:
-                msg = str(getattr(view, "message", "Composite 输入检查没有通过。"))
+                msg = str(
+                    getattr(view, "message", "")
+                    or self.tr("The composite input check did not pass.")
+                )
                 self.fixation_attribution_preflight_failed.emit(UserError(
                     code="AOI_COMPOSITE_PREFLIGHT_FAILED",
-                    title="Composite Mapping 输入检查失败",
+                    title=self.tr("Composite mapping input check failed"),
                     message=msg,
                     retryable=True,
                 ))
@@ -1162,8 +1158,8 @@ class AoiController(QObject):
         ):
             self.error_occurred.emit(UserError(
                 code="AOI_MAPPING_PREFLIGHT_STALE",
-                title="Mapping 输入尚未检查",
-                message="请等待 Mapping 资源核验完成后再运行。",
+                title=self.tr("Mapping inputs not checked yet"),
+                message=self.tr("Wait for the mapping resource check to finish before running."),
                 retryable=True,
             ))
             return
@@ -1192,8 +1188,8 @@ class AoiController(QObject):
         if self._active_fixation_handle is not None:
             self.error_occurred.emit(UserError(
                 code="AOI_MAPPING_BUSY",
-                title="Mapping 正在运行",
-                message="当前已有正在进行的 AOI Mapping 任务，请等待其完成或取消。",
+                title=self.tr("Mapping is running"),
+                message=self.tr("An AOI mapping task is already running; wait for it to finish or cancel it."),
                 retryable=False,
             ))
             return
@@ -1206,8 +1202,8 @@ class AoiController(QObject):
         if not project_id or not target_recording_id:
             self.error_occurred.emit(UserError(
                 code="AOI_MAPPING_SCOPE_INVALID",
-                title="未选择 recording",
-                message="请先选择 recording 再运行 Mapping。",
+                title=self.tr("No recording selected"),
+                message=self.tr("Select a recording before running mapping."),
                 retryable=False,
             ))
             return
@@ -1216,8 +1212,8 @@ class AoiController(QObject):
         if not callable(run_fn):
             self.error_occurred.emit(UserError(
                 code="AOI_COMPOSITE_MAPPING_PIPELINE_UNAVAILABLE",
-                title="Composite Mapping 不可用",
-                message="当前后端没有提供 Composite Mapping 执行接口。",
+                title=self.tr("Composite mapping unavailable"),
+                message=self.tr("The current backend provides no composite mapping run interface."),
                 retryable=False,
             ))
             return
@@ -1311,8 +1307,8 @@ class AoiController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="AOI_BATCH_SCOPE_EMPTY",
-                    title="未选择录制数据",
-                    message="请选择至少一条 recording 运行 Mapping。",
+                    title=self.tr("No recording selected"),
+                    message=self.tr("Select at least one recording to run mapping."),
                     retryable=False,
                 )
             )
@@ -1438,8 +1434,7 @@ class AoiController(QObject):
                 else:
                     tracker["percent"] = min(99.9, done * 100.0 / global_total)
                 tracker["message"] = (
-                    f"已处理 fixation {int(done)}/{global_total} · "
-                    f"录制 {recording_order.get(rid, 0)}/{len(clean_recording_ids)} · 完成"
+                    self.tr("Fixations processed {done}/{global_total} · recording {value}/{clean_recording_ids} · done").format(done=int(done), global_total=global_total, value=recording_order.get(rid, 0), clean_recording_ids=len(clean_recording_ids))
                 )
 
         def _item_runner(
@@ -1458,7 +1453,7 @@ class AoiController(QObject):
                     display_name=item.display_name,
                     status=RecordingBatchItemStatus.FAILED,
                     error_code="AOI_MAPPING_SCOPE_EMPTY",
-                    error_message="该 recording 下没有可参与 Mapping 的 AOI",
+                    error_message=self.tr("This recording has no AOI that can take part in mapping"),
                 )
 
             def _comp_batch_progress(completed: int, total: int, stage: str) -> None:
@@ -1479,18 +1474,16 @@ class AoiController(QObject):
                         )
                         tracker["percent"] = min(99.9, max(0.0, percent))
                         tracker["message"] = (
-                            f"已处理 fixation {int(global_done)}/{global_total} · "
-                            f"录制 {recording_order.get(rid, 0)}/{len(clean_recording_ids)} · "
-                            f"{stage}"
+                            self.tr("Fixations processed {global_done}/{global_total} · recording {value}/{clean_recording_ids} · {stage}").format(global_done=int(global_done), global_total=global_total, value=recording_order.get(rid, 0), clean_recording_ids=len(clean_recording_ids), stage=stage)
                         )
                 progress_sink(
                     ProgressView(
                         task_id=plan.batch_run_id,
-                        stage=f"录制 {item.display_name} · {stage}",
+                        stage=self.tr("Recording {display_name} · {stage}").format(display_name=item.display_name, stage=stage),
                         completed=pct,
                         total=100,
                         percent=sink_percent,
-                        message=f"录制 {item.display_name} · {stage}",
+                        message=self.tr("Recording {display_name} · {stage}").format(display_name=item.display_name, stage=stage),
                     )
                 )
 
@@ -1627,8 +1620,8 @@ class AoiController(QObject):
         if self.is_dirty and self._frame_idx != frame_idx:
             raise UserError(
                 code="UNSAVED_AOI_EDIT",
-                title="AOI edit is not saved",
-                message="Save or discard the current AOI edit before changing frame.",
+                title=self.tr("AOI edit is not saved"),
+                message=self.tr("Save or discard the current AOI edit before changing frame."),
                 retryable=False,
             )
         self._frame_idx = frame_idx
@@ -1662,8 +1655,8 @@ class AoiController(QObject):
         if self._editor_state is not AoiEditorState.PAUSED or self._frame_rgb is None:
             raise UserError(
                 code="AOI_FRAME_NOT_PAUSED",
-                title="Pause the video first",
-                message="A new AOI can only start from a paused video frame.",
+                title=self.tr("Pause the video first"),
+                message=self.tr("A new AOI can only start from a paused video frame."),
                 retryable=False,
             )
         self._active_aoi_id = None
@@ -1685,8 +1678,8 @@ class AoiController(QObject):
         if self._editor_state is not AoiEditorState.PAUSED or self._frame_rgb is None:
             raise UserError(
                 code="AOI_FRAME_NOT_PAUSED",
-                title="Pause the video first",
-                message="An AOI override can only start from a paused video frame.",
+                title=self.tr("Pause the video first"),
+                message=self.tr("An AOI override can only start from a paused video frame."),
                 retryable=False,
             )
         self._active_aoi_id = aoi_id
@@ -1706,15 +1699,15 @@ class AoiController(QObject):
         if self._editor_state is not AoiEditorState.PAUSED or self._frame_rgb is None:
             raise UserError(
                 code="AOI_FRAME_NOT_PAUSED",
-                title="Pause the video first",
-                message="A tracking anchor can only be defined from a paused video frame.",
+                title=self.tr("Pause the video first"),
+                message=self.tr("A tracking anchor can only be defined from a paused video frame."),
                 retryable=False,
             )
         if not str(aoi_id).strip():
             raise UserError(
                 code="AOI_ANCHOR_INVALID",
-                title="AOI is required",
-                message="Select an AOI before defining a tracking anchor.",
+                title=self.tr("AOI is required"),
+                message=self.tr("Select an AOI before defining a tracking anchor."),
                 retryable=False,
             )
         self._active_aoi_id = str(aoi_id)
@@ -1739,16 +1732,16 @@ class AoiController(QObject):
         if self._editor_state is not AoiEditorState.PAUSED or self._frame_rgb is None:
             raise UserError(
                 code="AOI_FRAME_NOT_PAUSED",
-                title="Pause the video first",
-                message="A Review reference can only be defined from a paused video frame.",
+                title=self.tr("Pause the video first"),
+                message=self.tr("A Review reference can only be defined from a paused video frame."),
                 retryable=False,
             )
         normalized_aoi_id = str(aoi_id or "").strip()
         if not normalized_aoi_id:
             raise UserError(
                 code="REVIEW_REFERENCE_INVALID",
-                title="AOI is required",
-                message="Select an AOI before starting Review reference selection.",
+                title=self.tr("AOI is required"),
+                message=self.tr("Select an AOI before starting Review reference selection."),
                 retryable=False,
             )
         self._active_aoi_id = normalized_aoi_id
@@ -1978,8 +1971,8 @@ class AoiController(QObject):
         if self._editor_state is not AoiEditorState.PAUSED or self._frame_rgb is None:
             raise UserError(
                 code="AOI_FRAME_NOT_PAUSED",
-                title="Pause the video first",
-                message="A group reference can only start from a paused video frame.",
+                title=self.tr("Pause the video first"),
+                message=self.tr("A group reference can only start from a paused video frame."),
                 retryable=False,
             )
         self._active_aoi_id = aoi_id
@@ -2058,16 +2051,16 @@ class AoiController(QObject):
         if self._editor_state is AoiEditorState.SEGMENTING:
             self.error_occurred.emit(UserError(
                 code="AOI_SAVE_IN_PROGRESS",
-                title="SAM2 is still segmenting",
-                message="Wait for the current SAM2 segmentation to finish before saving the AOI.",
+                title=self.tr("SAM2 is still segmenting"),
+                message=self.tr("Wait for the current SAM2 segmentation to finish before saving the AOI."),
                 retryable=True,
             ))
             return
         if not name.strip():
             self.error_occurred.emit(UserError(
                 code="AOI_SAVE_FAILED",
-                title="AOI name is required",
-                message="Enter a name before saving this AOI.",
+                title=self.tr("AOI name is required"),
+                message=self.tr("Enter a name before saving this AOI."),
                 retryable=False,
             ))
             return
@@ -2079,8 +2072,8 @@ class AoiController(QObject):
         if self._candidate is None and not semantic_only:
             self.error_occurred.emit(UserError(
                 code="AOI_SAVE_FAILED",
-                title="SAM mask is required",
-                message="A SAM prompt was supplied; complete the segmentation before saving the AOI.",
+                title=self.tr("SAM mask is required"),
+                message=self.tr("A SAM prompt was supplied; complete the segmentation before saving the AOI."),
                 retryable=False,
             ))
             return
@@ -2091,8 +2084,8 @@ class AoiController(QObject):
         ):
             self.error_occurred.emit(UserError(
                 code="AOI_SAVE_FAILED",
-                title="Current recording is not selected",
-                message="The current recording must be included in an explicit Recording group.",
+                title=self.tr("Current recording is not selected"),
+                message=self.tr("The current recording must be included in an explicit Recording group."),
                 retryable=False,
             ))
             return
@@ -2154,7 +2147,7 @@ class AoiController(QObject):
             return
         self._segmentation_pending = False
         self._set_editor_state(AoiEditorState.SEGMENTING)
-        self.sam_progress_changed.emit(5, "Preparing the paused frame…")
+        self.sam_progress_changed.emit(5, self.tr("Preparing the paused frame…"))
         image_rgb = self._frame_rgb.copy()
         points = tuple(self._prompt_points)
         labels = tuple(self._prompt_labels)
@@ -2167,10 +2160,10 @@ class AoiController(QObject):
         def task():
             if cancellation.is_cancel_requested():
                 return None
-            self.sam_progress_changed.emit(25, "Loading SAM2 model…")
+            self.sam_progress_changed.emit(25, self.tr("Loading SAM2 model…"))
             if cancellation.is_cancel_requested():
                 return None
-            self.sam_progress_changed.emit(60, "Running SAM2 inference…")
+            self.sam_progress_changed.emit(60, self.tr("Running SAM2 inference…"))
             # The current port exposes one synchronous inference call, so 60%
             # denotes the active inference phase rather than model internals.
             if cancellation.is_cancel_requested():
@@ -2178,7 +2171,7 @@ class AoiController(QObject):
             result = self._port.segment_frame(image_rgb, points, labels)
             if cancellation.is_cancel_requested():
                 return None
-            self.sam_progress_changed.emit(90, "Decoding the segmentation mask…")
+            self.sam_progress_changed.emit(90, self.tr("Decoding the segmentation mask…"))
             return result
 
         def on_done(_task_id, result):
@@ -2193,13 +2186,18 @@ class AoiController(QObject):
                 self._submit_segmentation()
                 return
             if result is None:
+                self._set_editor_state(AoiEditorState.SAM_EDITING)
                 return
-            self.sam_progress_changed.emit(100, "SAM2 segmentation complete.")
             # A background SAM result must never overwrite a newer visible
             # frame.  The dirty-edit guard normally prevents this transition,
             # but the identity check also protects against queued callbacks.
+            # Re-run the operator's prompt on the visible frame so the editor
+            # never stays locked in SEGMENTING after dropping a stale result.
             if frame_idx != self._frame_idx or frame_generation != self._frame_generation:
+                self._set_editor_state(AoiEditorState.SAM_EDITING)
+                self._submit_segmentation()
                 return
+            self.sam_progress_changed.emit(100, self.tr("SAM2 segmentation complete."))
             self._candidate = AoiCandidateView(
                 frame_idx=frame_idx or 0,
                 mask_rle=result.mask_rle,
@@ -2271,8 +2269,8 @@ class AoiController(QObject):
         if self.is_dirty:
             raise UserError(
                 code="UNSAVED_AOI_EDIT",
-                title="AOI edit is not saved",
-                message="Save or discard the current AOI edit before starting another AOI edit.",
+                title=self.tr("AOI edit is not saved"),
+                message=self.tr("Save or discard the current AOI edit before starting another AOI edit."),
                 retryable=False,
             )
 
@@ -2486,7 +2484,7 @@ class AoiController(QObject):
 
         self._task_runner.submit(task, task_id=task_id, on_succeeded=on_done, on_failed=on_err)
 
-    def create_aoi(self, name: str, description: str = "", color_hex: str = "#3B82F6") -> None:
+    def create_aoi(self, name: str, description: str = "", color_hex: str = AOI_DEFAULT) -> None:
         if not self._active_project_id:
             return
         p_id = self._active_project_id

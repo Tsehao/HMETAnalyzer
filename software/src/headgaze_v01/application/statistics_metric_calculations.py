@@ -7,6 +7,7 @@ worker and be tested with synthetic observations.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 import math
@@ -60,9 +61,47 @@ def _sequence(value: Any) -> tuple[Any, ...]:
         return (value,)
 
 
-def _aligned(row: Mapping[str, Any], name: str, index: int, event_id: str) -> Any:
-    values = row.get(name)
+_EXPLICIT_INVALID_FIELDS: tuple[str, ...] = (
+    "event_valid", "event_is_valid", "event_usable", "event_rejected", "event_status", "event_validity",
+)
+
+# Per-event array-like fields, in resolution order. The first non-empty value
+# wins for each target.
+_ARRAY_FIELDS: dict[str, tuple[str, ...]] = {
+    "amplitude_deg": ("event_saccade_amplitude_deg", "event_amplitude_deg", "saccade_amplitude_deg"),
+    "amplitude_unit": ("event_amplitude_unit", "saccade_amplitude_unit"),
+    "centroid_x_px": ("event_centroid_x_px", "event_cx_px"),
+    "centroid_y_px": ("event_centroid_y_px", "event_cy_px"),
+    "start_x_px": ("event_start_x_px", "start_x_px"),
+    "start_y_px": ("event_start_y_px", "start_y_px"),
+    "end_x_px": ("event_end_x_px", "end_x_px"),
+    "end_y_px": ("event_end_y_px", "end_y_px"),
+    "start_ray": ("event_start_gaze_ray", "start_gaze_ray"),
+    "end_ray": ("event_end_gaze_ray", "end_gaze_ray"),
+    "camera_intrinsics": ("camera_intrinsics", "camera_intrinsic_matrix", "event_camera_intrinsics", "event_camera_intrinsic_matrix"),
+    "event_origin": ("event_origin", "event_source_kind", "algorithm_id"),
+    "vendor_raw_label": ("vendor_event_type_raw", "event_vendor_event_type_raw", "event_raw_label"),
+    "vendor_native_id": ("vendor_event_id", "event_vendor_event_id", "vendor_native_event_id", "vendor_event_native_id", "event_vendor_native_event_id"),
+}
+
+
+def _fallback_name(name: str) -> str:
+    return name.removeprefix("event_").removesuffix("s")
+
+
+def _aligned_value(values: Any, fallback: Any, single_event_id: str, index: int, event_id: str) -> Any:
+    """Resolve one field for one event index from already-fetched row values.
+
+    ``values`` is ``row.get(name)`` and ``fallback`` is
+    ``row.get(_fallback_name(name))``; ``single_event_id`` is
+    ``str(row.get("event_id") or "")``. ``values`` may be a scalar (applies to
+    every event), a sequence indexed by event position, or str/bytes (whole
+    value). A non-empty Mapping (e.g. a camera intrinsics struct) is also a whole
+    value: it has no event-position indexing, so it is never subscripted.
+    """
     if isinstance(values, (str, bytes)):
+        return values
+    if isinstance(values, Mapping) and values:
         return values
     if values is not None:
         try:
@@ -72,9 +111,81 @@ def _aligned(row: Mapping[str, Any], name: str, index: int, event_id: str) -> An
             # A scalar validity/unit/provenance field applies to every event
             # carried by this observation row.
             return values
-    if str(row.get("event_id") or "") == event_id:
-        return row.get(name.removeprefix("event_").removesuffix("s"))
+    if single_event_id == event_id:
+        return fallback
     return None
+
+
+# Flat (target, name, fallback_name) rows in resolution order, precomputed once.
+_ARRAY_SPECS: tuple[tuple[str, str, str], ...] = tuple(
+    (target, name, _fallback_name(name))
+    for target, names in _ARRAY_FIELDS.items()
+    for name in names
+)
+_INVALID_SPECS: tuple[tuple[str, str], ...] = tuple(
+    (name, _fallback_name(name)) for name in _EXPLICIT_INVALID_FIELDS
+)
+
+
+def _field_plan(row: Mapping[str, Any], specs: tuple[tuple[str, str], ...]) -> list[tuple[str, Any, Any]]:
+    """Fields of one row that can yield a value for some event.
+
+    A field whose row value and fallback are both None always resolves to None,
+    so it is dropped once per row instead of once per event.
+    """
+    get = row.get
+    plan: list[tuple[str, Any, Any]] = []
+    for name, fallback_name in specs:
+        values = get(name)
+        fallback = get(fallback_name)
+        if values is None and fallback is None:
+            continue
+        plan.append((name, values, fallback))
+    return plan
+
+
+def _array_plan(row: Mapping[str, Any]) -> list[tuple[str, str, Any, Any]]:
+    get = row.get
+    plan: list[tuple[str, str, Any, Any]] = []
+    for target, name, fallback_name in _ARRAY_SPECS:
+        values = get(name)
+        fallback = get(fallback_name)
+        if values is None and fallback is None:
+            continue
+        plan.append((target, name, values, fallback))
+    return plan
+
+
+def _explicit_invalid(plan: list[tuple[str, Any, Any]], single_event_id: str, index: int, event_id: str) -> bool:
+    for name, values, fallback in plan:
+        value = _aligned_value(values, fallback, single_event_id, index, event_id)
+        if value is None:
+            continue
+        normalized = str(value).strip().casefold()
+        if name == "event_rejected" and normalized in {"true", "1", "yes", "rejected"}:
+            return True
+        if name != "event_rejected" and (
+            normalized in {"invalid", "rejected", "false", "no", "0"}
+        ):
+            return True
+    return False
+
+
+def _parse_section_pairs(pairs: Iterable[Any]) -> dict[str, list[tuple[str, int]]]:
+    """Group well-formed (event_id, section_id, overlap) pairs by event id.
+
+    Malformed entries (wrong arity, non-int overlap) are skipped, as before.
+    """
+    by_event: dict[str, list[tuple[str, int]]] = {}
+    for pair in pairs:
+        try:
+            pair_id, section_id, overlap = tuple(pair)[:3]
+            key = str(pair_id)
+            entry = (str(section_id), int(overlap or 0))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        by_event.setdefault(key, []).append(entry)
+    return by_event
 
 
 def _event_intervals(row: Mapping[str, Any]) -> dict[str, tuple[int, int]]:
@@ -99,21 +210,6 @@ def _event_intervals(row: Mapping[str, Any]) -> dict[str, tuple[int, int]]:
     return intervals
 
 
-def _explicit_invalid(row: Mapping[str, Any], index: int, event_id: str) -> bool:
-    for name in ("event_valid", "event_is_valid", "event_usable", "event_rejected", "event_status", "event_validity"):
-        value = _aligned(row, name, index, event_id)
-        if value is None:
-            continue
-        normalized = str(value).strip().casefold()
-        if name == "event_rejected" and normalized in {"true", "1", "yes", "rejected"}:
-            return True
-        if name != "event_rejected" and (
-            normalized in {"invalid", "rejected", "false", "no", "0"}
-        ):
-            return True
-    return False
-
-
 def _event_records(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     records: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -128,11 +224,27 @@ def _event_records(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any
         aoi_ids = _sequence(aoi_raw) if aoi_raw is not None else None
         intervals = _event_intervals(row)
         pairs = row.get("event_section_pairs") or row.get("fixation_section_pairs") or ()
+        recording_id = str(row.get("recording_id") or "")
+        source_id = str(row.get("analysis_source_id") or "original_scene")
+        run_id = str(row.get("event_run_id") or "")
+        # Same string as composite_event_identity(row, event_id) for every event.
+        identity_prefix = f"{recording_id}|{source_id}|{run_id}|"
+        vendor_context = (recording_id, source_id, run_id)
+        single_event_id = str(row.get("event_id") or "")
+        aoi_id_value = row.get("aoi_id")
+        aoi_present_row = aoi_ids is not None or aoi_id_value is not None
+        pinned_source = str(row.get("event_aoi_assignment_source") or "").upper() == "PINNED_EFFECTIVE_FIXATION"
+        array_plan: list[tuple[str, str, Any, Any]] | None = None
+        invalid_plan: list[tuple[str, Any, Any]] | None = None
+        pairs_by_event: dict[str, list[tuple[str, int]]] | None = None
         for index, raw_id in enumerate(ids):
             if raw_id in (None, ""):
                 continue
             event_id = str(raw_id)
-            identity = composite_event_identity(row, event_id)
+            identity = identity_prefix + event_id
+            if array_plan is None:
+                array_plan = _array_plan(row)
+                invalid_plan = _field_plan(row, _INVALID_SPECS)
             event_type = str(types[index] if index < len(types) else row.get("event_type") or "other").casefold()
             interval = intervals.get(event_id)
             start_us = interval[0] if interval else None
@@ -140,48 +252,47 @@ def _event_records(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any
             duration = _number(durations[index]) if index < len(durations) else None
             if duration is None and start_us is not None and end_us is not None and end_us >= start_us:
                 duration = (end_us - start_us) / 1000.0
-            aoi_present = aoi_ids is not None or row.get("aoi_id") is not None
-            raw_aoi = aoi_ids[index] if aoi_ids is not None and index < len(aoi_ids) else row.get("aoi_id")
+            aoi_present = aoi_present_row
+            raw_aoi = aoi_ids[index] if aoi_ids is not None and index < len(aoi_ids) else aoi_id_value
             aoi_value = str(raw_aoi).strip() if raw_aoi not in (None, "") else "UNMAPPED"
             if aoi_value.casefold() in {"unmapped", "n/a", "na", "none"}:
                 aoi_value = "UNMAPPED"
-            record = records.setdefault(identity, {
-                "event_id": event_id,
-                "identity": identity,
-                "event_type": event_type,
-                "duration_ms": duration,
-                "start_us": start_us,
-                "end_us": end_us,
-                "effective_aoi": aoi_value if aoi_present else None,
-                "aoi_pinned": bool(
-                    aoi_present and (
-                        str(row.get("event_aoi_assignment_source") or "").upper() == "PINNED_EFFECTIVE_FIXATION"
-                        or row.get("aoi_id") is not None
-                    )
-                ),
-                "valid": True,
-                "section_pairs": [],
-                "amplitude_deg": None,
-                "amplitude_is_verified_degrees": False,
-                "amplitude_unit": None,
-                "centroid_x_px": None,
-                "centroid_y_px": None,
-                "start_x_px": None,
-                "start_y_px": None,
-                "end_x_px": None,
-                "end_y_px": None,
-                "start_ray": None,
-                "end_ray": None,
-                "camera_intrinsics": None,
-                "event_origin": None,
-                "vendor_raw_label": None,
-                "vendor_native_id": None,
-                "vendor_context": (
-                    str(row.get("recording_id") or ""),
-                    str(row.get("analysis_source_id") or "original_scene"),
-                    str(row.get("event_run_id") or ""),
-                ),
-            })
+            record = records.get(identity)
+            if record is None:
+                record = {
+                    "event_id": event_id,
+                    "identity": identity,
+                    "event_type": event_type,
+                    "duration_ms": duration,
+                    "start_us": start_us,
+                    "end_us": end_us,
+                    "effective_aoi": aoi_value if aoi_present else None,
+                    "aoi_pinned": bool(
+                        aoi_present and (
+                            pinned_source
+                            or aoi_id_value is not None
+                        )
+                    ),
+                    "valid": True,
+                    "section_pairs": [],
+                    "amplitude_deg": None,
+                    "amplitude_is_verified_degrees": False,
+                    "amplitude_unit": None,
+                    "centroid_x_px": None,
+                    "centroid_y_px": None,
+                    "start_x_px": None,
+                    "start_y_px": None,
+                    "end_x_px": None,
+                    "end_y_px": None,
+                    "start_ray": None,
+                    "end_ray": None,
+                    "camera_intrinsics": None,
+                    "event_origin": None,
+                    "vendor_raw_label": None,
+                    "vendor_native_id": None,
+                    "vendor_context": vendor_context,
+                }
+                records[identity] = record
             if record["duration_ms"] is None and duration is not None:
                 record["duration_ms"] = duration
             if record["start_us"] is None:
@@ -192,43 +303,25 @@ def _event_records(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any
                 )
             if record["end_us"] is None and end_us is not None:
                 record["end_us"] = end_us
-            if aoi_present and not record["aoi_pinned"] and str(row.get("event_aoi_assignment_source") or "").upper() == "PINNED_EFFECTIVE_FIXATION":
+            if aoi_present and not record["aoi_pinned"] and pinned_source:
                 record["effective_aoi"] = aoi_value
                 record["aoi_pinned"] = True
-            record["valid"] = record["valid"] and not _explicit_invalid(row, index, event_id)
-            for pair in pairs:
-                try:
-                    pair_id, section_id, overlap = tuple(pair)[:3]
-                    if str(pair_id) == event_id:
-                        record["section_pairs"].append((str(section_id), int(overlap or 0)))
-                except (TypeError, ValueError, OverflowError):
-                    continue
-            array_fields = {
-                "amplitude_deg": ("event_saccade_amplitude_deg", "event_amplitude_deg", "saccade_amplitude_deg"),
-                "amplitude_unit": ("event_amplitude_unit", "saccade_amplitude_unit"),
-                "centroid_x_px": ("event_centroid_x_px", "event_cx_px"),
-                "centroid_y_px": ("event_centroid_y_px", "event_cy_px"),
-                "start_x_px": ("event_start_x_px", "start_x_px"),
-                "start_y_px": ("event_start_y_px", "start_y_px"),
-                "end_x_px": ("event_end_x_px", "end_x_px"),
-                "end_y_px": ("event_end_y_px", "end_y_px"),
-                "start_ray": ("event_start_gaze_ray", "start_gaze_ray"),
-                "end_ray": ("event_end_gaze_ray", "end_gaze_ray"),
-                "camera_intrinsics": ("camera_intrinsics", "camera_intrinsic_matrix", "event_camera_intrinsics", "event_camera_intrinsic_matrix"),
-                "event_origin": ("event_origin", "event_source_kind", "algorithm_id"),
-            "vendor_raw_label": ("vendor_event_type_raw", "event_vendor_event_type_raw", "event_raw_label"),
-            "vendor_native_id": ("vendor_event_id", "event_vendor_event_id", "vendor_native_event_id", "vendor_event_native_id", "event_vendor_native_event_id"),
-            }
-            for target, names in array_fields.items():
+            # `and` short-circuits: once invalid, later fields are not inspected.
+            if record["valid"]:
+                record["valid"] = not _explicit_invalid(invalid_plan, single_event_id, index, event_id)
+            if pairs_by_event is None:
+                pairs_by_event = _parse_section_pairs(pairs)
+            matched_pairs = pairs_by_event.get(event_id)
+            if matched_pairs:
+                record["section_pairs"].extend(matched_pairs)
+            for target, name, values, fallback in array_plan:
                 if record[target] is not None:
                     continue
-                for name in names:
-                    value = _aligned(row, name, index, event_id)
-                    if value not in (None, ""):
-                        record[target] = value
-                        if target == "amplitude_deg" and name.casefold().endswith("_deg"):
-                            record["amplitude_is_verified_degrees"] = True
-                        break
+                value = _aligned_value(values, fallback, single_event_id, index, event_id)
+                if value not in (None, ""):
+                    record[target] = value
+                    if target == "amplitude_deg" and name.casefold().endswith("_deg"):
+                        record["amplitude_is_verified_degrees"] = True
     return records
 
 
@@ -596,6 +689,60 @@ def _median_filter_three(values: list[float]) -> list[float]:
     return [median(values[max(0, index - 1):min(len(values), index + 2)]) for index in range(len(values))]
 
 
+def _sorted_timestamps(samples: list[dict[str, Any]]) -> list[Any] | None:
+    """Return the timestamp column if it is safe to bisect, else None.
+
+    Safe means: every timestamp is an int/float (not NaN) and the sequence is
+    non-decreasing. Anything else makes the caller use the original full scan.
+    """
+
+    try:
+        timestamps = [sample["timestamp_us"] for sample in samples]
+    except (KeyError, TypeError):
+        return None
+    for value in timestamps:
+        if not isinstance(value, (int, float)) or value != value:
+            return None
+    if any(earlier > later for earlier, later in zip(timestamps, timestamps[1:])):
+        return None
+    return timestamps
+
+
+class _SampleWindowLookup:
+    """Per-call candidate lookup for per-event scans over ``samples``.
+
+    ``candidates(start, end)`` returns a contiguous slice of ``samples`` that
+    is guaranteed to contain every sample with ``start <= timestamp <= end``,
+    in original list order. Callers still apply their original predicates to
+    the slice, so the filtered result is identical to a full scan. The
+    timestamp column is built lazily, once, and only if a fallback is needed.
+    """
+
+    __slots__ = ("_samples", "_timestamps", "_built")
+
+    def __init__(self, samples: list[dict[str, Any]]) -> None:
+        self._samples = samples
+        self._timestamps: list[Any] | None = None
+        self._built = False
+
+    def candidates(self, start: Any, end: Any) -> list[dict[str, Any]]:
+        if start is None or end is None:
+            # The callers' predicates reject every sample when either bound
+            # is missing, so no candidate can match.
+            return []
+        if not self._built:
+            self._timestamps = _sorted_timestamps(self._samples)
+            self._built = True
+        if self._timestamps is None:
+            return self._samples
+        try:
+            lower = bisect_left(self._timestamps, start)
+            upper = bisect_right(self._timestamps, end)
+        except TypeError:
+            return self._samples
+        return self._samples[lower:upper] if upper > lower else []
+
+
 def _velocity_peak(
     event: Mapping[str, Any],
     samples: list[dict[str, Any]],
@@ -719,6 +866,7 @@ def compute_condition_metrics(
         allowed_sections=section_ids,
     )
     samples = _sample_records(rows, allowed_sections=section_ids)
+    sample_window = _SampleWindowLookup(samples)
     spans = _section_spans(rows)
     if not spans:
         for sample in samples:
@@ -965,7 +1113,7 @@ def compute_condition_metrics(
             start, end = fixation.get("start_us"), fixation.get("end_us")
             inside = [
                 sample
-                for sample in samples
+                for sample in sample_window.candidates(start, end)
                 if sample.get("gaze_valid")
                 and sample.get("x_px") is not None
                 and sample.get("y_px") is not None
@@ -1028,7 +1176,7 @@ def compute_condition_metrics(
         if start_ray is None or end_ray is None:
             inside = [
                 sample
-                for sample in samples
+                for sample in sample_window.candidates(saccade.get("start_us"), saccade.get("end_us"))
                 if sample.get("ray") is not None
                 and sample.get("gaze_valid", True) is not False
                 and saccade.get("start_us") is not None
@@ -1045,7 +1193,7 @@ def compute_condition_metrics(
             if None in (x0, y0, x1, y1) and saccade.get("start_us") is not None and saccade.get("end_us") is not None:
                 inside = [
                     sample
-                    for sample in samples
+                    for sample in sample_window.candidates(saccade.get("start_us"), saccade.get("end_us"))
                     if sample.get("x_px") is not None
                     and sample.get("y_px") is not None
                     and sample.get("gaze_valid", True) is not False

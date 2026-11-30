@@ -8,6 +8,7 @@ from pathlib import Path
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.infrastructure.v01.engine_factory import create_engine
 from hmet_analyzer.infrastructure.v01.project_adapter import V01ProjectAdapter
+from PySide6.QtCore import QCoreApplication
 
 
 @dataclass(frozen=True)
@@ -49,10 +50,9 @@ def locate_v01_project(selected_path: Path) -> V01ProjectLocation:
 
     raise UserError(
         code="PROJECT_FOLDER_NOT_FOUND",
-        title="无法打开项目",
+        title=QCoreApplication.translate("V01ProjectLocation", "Cannot open project"),
         message=(
-            "所选文件夹不是有效的 HMET 项目。请选择项目工作区，"
-            "或 projects 文件夹中的具体 prj_* 项目文件夹。"
+            QCoreApplication.translate("V01ProjectLocation", "The selected folder is not a valid HMET project. Select the project workspace, or a specific prj_* project folder inside the projects folder.")
         ),
         retryable=True,
     )

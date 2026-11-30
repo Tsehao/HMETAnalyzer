@@ -160,6 +160,11 @@ class FilesystemStore:
             self._write_project_directories_locked(mapping)
         self.invalidate_project_directory_cache()
 
+    def registered_project_ids(self) -> tuple[str, ...]:
+        """Return every project id that has a registered directory name, sorted."""
+        with self._directory_registry_lock:
+            return tuple(sorted(self._load_project_directories_locked()))
+
     def project_directory_name(self, project_id: ProjectId | str) -> str | None:
         """Return the registered directory name for ``project_id``, if any."""
         valid_pid = self._validated_project_id(project_id)

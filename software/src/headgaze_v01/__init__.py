@@ -92,7 +92,10 @@ from headgaze_v01.api.contracts import (
     EmptyProjectTrashRequest,
     RecordingDeletionReceiptDTO,
 )
-from headgaze_v01.api.engine import HeadGazeEngine
+try:
+    from headgaze_v01.api.engine import HeadGazeEngine
+except ModuleNotFoundError:  # allow lightweight UI/runtime imports without pyarrow
+    HeadGazeEngine = None  # type: ignore[assignment,misc]
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.domain.ids import EventRunId, ImportRunId, ProjectId, RecordingId
 

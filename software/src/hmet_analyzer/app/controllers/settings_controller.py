@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import threading
 from typing import Any, Callable
 
 from PySide6.QtCore import QObject, Signal
@@ -19,6 +20,7 @@ from PySide6.QtCore import QObject, Signal
 from hmet_analyzer.application.dto.app_preferences import (
     AppPreferences,
     ModelImportLink,
+    ThirdPartySourceLink,
     normalize_preferences,
     validate_preferences,
 )
@@ -30,6 +32,7 @@ PREFERENCE_GROUPS = ("general", "video", "sync", "aoi", "model_import")
 
 _SCAN_TASK_ID = "settings.model_import.scan"
 _VERIFY_TASK_ID = "settings.model_import.verify"
+_DOWNLOAD_TASK_ID = "settings.model_import.download"
 _DISCOVERY_PROBE_TASK_ID = "settings.discovery_probe"
 _HARDWARE_PROBE_TASK_ID = "settings.hardware_probe"
 
@@ -50,8 +53,14 @@ class SettingsController(QObject):
     model_import_changed = Signal()
     # One-line scan/verify progress and result text for the models page.
     model_import_status = Signal(str)
-    # True while a scan/verify task runs on the TaskRunner.
+    # True while a scan/verify/download task runs on the TaskRunner.
     model_import_busy_changed = Signal(bool)
+    # Download lifecycle signals (M2).
+    asset_download_started = Signal(str)
+    asset_download_progress = Signal(str, float, str)  # key, ratio (0..1 or -1), text
+    asset_download_finished = Signal(str, bool, str)   # key, ok, message
+    # Emitted after isolated model_import persistence writeback succeeds.
+    model_links_persisted = Signal(object)  # AppPreferences committed
 
     def __init__(
         self,
@@ -70,6 +79,8 @@ class SettingsController(QObject):
         self._task_runner = task_runner
         self._model_import_port = model_import_port
         self._model_import_busy = False
+        self._active_download_key = ""
+        self._download_cancel_event: threading.Event | None = None
 
     def rebind_service(
         self, service: AppSettingsService, committed: AppPreferences
@@ -157,7 +168,7 @@ class SettingsController(QObject):
         saved, error = self._service.save_or_keep(self._draft)
         self._saving = False
         if saved is None:
-            self.save_failed.emit(error or "设置保存失败")
+            self.save_failed.emit(error or self.tr("Saving settings failed"))
             return False
         self._committed = saved
         self._draft = saved
@@ -191,15 +202,15 @@ class SettingsController(QObject):
             return False
         directory = str(folder or "").strip()
         if not directory:
-            self.model_import_status.emit("请先选择要扫描的文件夹。")
+            self.model_import_status.emit(self.tr("Select a folder to scan first."))
             return False
         self._model_import_busy = True
         self.model_import_busy_changed.emit(True)
-        self.model_import_status.emit("正在扫描并计算 SHA-256…")
+        self.model_import_status.emit(self.tr("Scanning and computing SHA-256…"))
         port = self._model_import_port
 
         def progress(count: int, name: str) -> None:
-            self.model_import_status.emit(f"已校验 {count} 个文件：{name}")
+            self.model_import_status.emit(self.tr("Verified {count} file(s): {name}").format(count=count, name=name))
 
         def work() -> Any:
             return port.scan_folder(directory, progress=progress)
@@ -213,7 +224,7 @@ class SettingsController(QObject):
             self._model_import_busy = False
             self.model_import_busy_changed.emit(False)
             message = getattr(error, "message", None) or str(error)
-            self.model_import_status.emit(f"扫描失败：{message}")
+            self.model_import_status.emit(self.tr("Scan failed: {message}").format(message=message))
 
         try:
             self._task_runner.submit(
@@ -240,7 +251,7 @@ class SettingsController(QObject):
             return False
         self._model_import_busy = True
         self.model_import_busy_changed.emit(True)
-        self.model_import_status.emit("正在校验所选文件…")
+        self.model_import_status.emit(self.tr("Verifying the selected file…"))
         port = self._model_import_port
         candidate_path = str(file_path)
 
@@ -256,7 +267,7 @@ class SettingsController(QObject):
             self._model_import_busy = False
             self.model_import_busy_changed.emit(False)
             message = getattr(error, "message", None) or str(error)
-            self.model_import_status.emit(f"校验失败：{message}")
+            self.model_import_status.emit(self.tr("Verification failed: {message}").format(message=message))
 
         try:
             self._task_runner.submit(
@@ -328,7 +339,7 @@ class SettingsController(QObject):
         scanned = int(getattr(report, "scanned_file_count", 0) or 0)
         if not matched:
             self.model_import_status.emit(
-                f"扫描完成：未发现可关联的模型文件（校验 {scanned} 个文件）。"
+                self.tr("Scan finished: no linkable model files found ({scanned} files checked).").format(scanned=scanned)
             )
             self.model_import_changed.emit()
             return
@@ -348,10 +359,10 @@ class SettingsController(QObject):
         self._publish()
         self.model_import_changed.emit()
         duplicate_note = (
-            f"，{len(duplicates)} 个文件存在多副本（已取第一个）" if duplicates else ""
+            self.tr(", {duplicates} file(s) had several copies (the first was used)").format(duplicates=len(duplicates)) if duplicates else ""
         )
         self.model_import_status.emit(
-            f"扫描完成：新关联 {len(matched)} 个模型{duplicate_note}；点击“应用设置”保存。"
+            self.tr("Scan finished: {matched} new model link(s){duplicate_note}; click “Apply settings” to save.").format(matched=len(matched), duplicate_note=duplicate_note)
         )
 
     def _apply_verify_status(self, entry: Any, status: Any, verified_path: str) -> None:
@@ -372,20 +383,296 @@ class SettingsController(QObject):
             )
             self._publish()
             self.model_import_changed.emit()
-            self.model_import_status.emit(f"校验通过，已关联：{key}；点击“应用设置”保存。")
+            self.model_import_status.emit(self.tr("Verified and linked: {key}; click “Apply settings” to save.").format(key=key))
             return
         reason = str(getattr(status, "reason", "") or "unknown")
         if reason == "size_mismatch":
             detail = (
-                f"大小不符（期望 {getattr(status, 'expected_size', 0)} 字节，"
-                f"实际 {getattr(status, 'actual_size', '?')} 字节）"
+                self.tr("Size mismatch (expected {status} bytes, got {status2} bytes)").format(status=getattr(status, 'expected_size', 0), status2=getattr(status, 'actual_size', '?'))
             )
         elif reason == "hash_mismatch":
             detail = (
-                f"SHA-256 不符（期望 {getattr(status, 'expected_sha256', '')[:12]}…，"
-                f"实际 {getattr(status, 'actual_sha256', '')[:12] or '?'}…）"
+                self.tr("SHA-256 mismatch (expected {value}…, got {value2}…)").format(value=getattr(status, 'expected_sha256', '')[:12], value2=getattr(status, 'actual_sha256', '')[:12] or '?')
             )
         else:
-            detail = "文件不存在或不可读"
+            detail = self.tr("The file does not exist or is not readable")
         # A mismatched file must never enter the draft (source-pinned lineage).
-        self.model_import_status.emit(f"校验未通过：{detail}。未建立关联。")
+        self.model_import_status.emit(self.tr("Verification failed: {detail}. No link was created.").format(detail=detail))
+
+    # -- official-source downloads & isolated writeback (M2) ---------------
+    def set_model_download_root(self, folder: str) -> None:
+        """Update the draft download root (persisted on apply or download)."""
+        cleaned = str(folder or "").strip()
+        self._draft = normalize_preferences(
+            replace(
+                self._draft,
+                model_import=replace(self._draft.model_import, download_root=cleaned),
+            )
+        )
+        self._publish()
+        self.model_import_changed.emit()
+
+    def cancel_active_download(self) -> bool:
+        """Signal any active model or library download to stop."""
+        if self._download_cancel_event is None or not self._active_download_key:
+            return False
+        self._download_cancel_event.set()
+        self.model_import_status.emit(self.tr("Cancelling download…"))
+        return True
+
+    def download_model_asset(
+        self,
+        entry: Any,
+        target_root: str = "",
+        *,
+        persist_download_root: bool = False,
+        url_override: str | None = None,
+        allow_untrusted_localhost: bool = False,
+    ) -> bool:
+        """Download and verify one checkpoint, then persist its link in isolation."""
+        if self._model_import_busy or self._task_runner is None or self._model_import_port is None:
+            return False
+        if entry is None:
+            return False
+        key = str(getattr(entry, "asset_key", "") or "")
+        if not key:
+            return False
+        effective_root = str(
+            target_root or getattr(self._draft.model_import, "download_root", "") or ""
+        ).strip()
+
+        return self._submit_download_task(
+            item_key=key,
+            display_name=str(getattr(entry, "component", key)),
+            work=lambda cancel_ev, progress_cb: self._model_import_port.download_model_asset(
+                entry,
+                target_root=effective_root,
+                cancel_check=cancel_ev.is_set,
+                progress_cb=progress_cb,
+                url_override=url_override,
+                allow_untrusted_localhost=allow_untrusted_localhost,
+            ),
+            on_verified=lambda result: self._commit_downloaded_model_link(
+                key,
+                str(result.dest_path),
+                custom_root=effective_root if persist_download_root else "",
+            ),
+        )
+
+    def download_third_party_source(
+        self,
+        component_id: str,
+        target_root: str = "",
+        *,
+        revision: str = "",
+        persist_download_root: bool = False,
+        url_override_map: dict[str, str] | None = None,
+        allow_untrusted_localhost: bool = False,
+    ) -> bool:
+        """Download, unpack & patch one third-party GitHub repo, then persist."""
+        if self._model_import_busy or self._task_runner is None or self._model_import_port is None:
+            return False
+        comp = str(component_id or "").strip()
+        if not comp:
+            return False
+        effective_root = str(
+            target_root or getattr(self._draft.model_import, "download_root", "") or ""
+        ).strip()
+        rev = str(revision or "").strip()
+        if not rev and hasattr(self._model_import_port, "get_third_party_source"):
+            try:
+                rev = str(
+                    getattr(self._model_import_port.get_third_party_source(comp), "revision", "")
+                )
+            except Exception:
+                rev = ""
+
+        return self._submit_download_task(
+            item_key=f"third_party:{comp}",
+            display_name=comp,
+            work=lambda cancel_ev, progress_cb: self._model_import_port.download_third_party_source(
+                comp,
+                target_root=effective_root,
+                cancel_check=cancel_ev.is_set,
+                progress_cb=progress_cb,
+                url_override_map=url_override_map,
+                allow_untrusted_localhost=allow_untrusted_localhost,
+            ),
+            on_verified=lambda result: self._commit_downloaded_third_party_link(
+                comp,
+                str(result.dest_path),
+                revision=rev,
+                custom_root=effective_root if persist_download_root else "",
+            ),
+        )
+
+    def _submit_download_task(
+        self,
+        *,
+        item_key: str,
+        display_name: str,
+        work: Callable[[threading.Event, Callable[[Any], None]], Any],
+        on_verified: Callable[[Any], None],
+    ) -> bool:
+        cancel_ev = threading.Event()
+        self._model_import_busy = True
+        self._active_download_key = item_key
+        self._download_cancel_event = cancel_ev
+        self.model_import_busy_changed.emit(True)
+        self.asset_download_started.emit(item_key)
+        self.model_import_status.emit(
+            self.tr("Downloading {name}…").format(name=display_name)
+        )
+
+        def on_progress(prog: Any) -> None:
+            done = int(getattr(prog, "bytes_downloaded", 0) or 0)
+            total = int(getattr(prog, "total_bytes", 0) or 0)
+            phase = str(getattr(prog, "phase", "downloading") or "downloading")
+            ratio = (done / total) if total > 0 else -1.0
+            if phase == "verifying":
+                text = self.tr("Verifying {name}…").format(name=display_name)
+            elif phase == "extracting":
+                text = self.tr("Extracting {name}…").format(name=display_name)
+            elif total > 0:
+                text = self.tr("Downloading {name}: {done:.1f} / {total:.1f} MB").format(
+                    name=display_name,
+                    done=done / (1024.0 * 1024.0),
+                    total=total / (1024.0 * 1024.0),
+                )
+            else:
+                text = self.tr("Downloading {name}: {done:.1f} MB").format(
+                    name=display_name,
+                    done=done / (1024.0 * 1024.0),
+                )
+            self.asset_download_progress.emit(item_key, float(ratio), text)
+            self.model_import_status.emit(text)
+
+        def run_work() -> Any:
+            return work(cancel_ev, on_progress)
+
+        def succeeded(_task_id: str, result: Any) -> None:
+            self._model_import_busy = False
+            self._active_download_key = ""
+            self._download_cancel_event = None
+            self.model_import_busy_changed.emit(False)
+            ok = bool(getattr(result, "ok", False))
+            message = str(getattr(result, "message", "") or "")
+            if ok and getattr(result, "dest_path", None) is not None:
+                on_verified(result)
+                self.model_import_status.emit(
+                    self.tr("Ready: {name}").format(name=display_name)
+                )
+                self.asset_download_finished.emit(item_key, True, message)
+            else:
+                self.model_import_status.emit(message or self.tr("Download failed."))
+                self.asset_download_finished.emit(item_key, False, message)
+
+        def failed(_task_id: str, error: Any) -> None:
+            self._model_import_busy = False
+            self._active_download_key = ""
+            self._download_cancel_event = None
+            self.model_import_busy_changed.emit(False)
+            message = getattr(error, "message", None) or str(error)
+            self.model_import_status.emit(
+                self.tr("Download failed: {message}").format(message=message)
+            )
+            self.asset_download_finished.emit(item_key, False, message)
+
+        try:
+            self._task_runner.submit(
+                run_work,
+                task_id=_DOWNLOAD_TASK_ID,
+                on_succeeded=succeeded,
+                on_failed=failed,
+            )
+        except Exception:
+            self._model_import_busy = False
+            self._active_download_key = ""
+            self._download_cancel_event = None
+            self.model_import_busy_changed.emit(False)
+            raise
+        return True
+
+    def _commit_downloaded_model_link(
+        self,
+        asset_key: str,
+        resolved_path: str,
+        *,
+        custom_root: str = "",
+    ) -> None:
+        new_link = ModelImportLink(
+            path=str(resolved_path),
+            sha256_verified=True,
+            linked_at_utc=_utc_now_iso(),
+        )
+        self._persist_model_import_change(
+            update_fn=lambda mi: replace(
+                mi,
+                links={**dict(mi.links or {}), asset_key: new_link},
+                download_root=custom_root or mi.download_root,
+            )
+        )
+
+    def _commit_downloaded_third_party_link(
+        self,
+        component_id: str,
+        resolved_path: str,
+        *,
+        revision: str = "",
+        custom_root: str = "",
+    ) -> None:
+        new_link = ThirdPartySourceLink(
+            path=str(resolved_path),
+            revision=revision,
+            installed_at_utc=_utc_now_iso(),
+        )
+        self._persist_model_import_change(
+            update_fn=lambda mi: replace(
+                mi,
+                third_party_links={
+                    **dict(getattr(mi, "third_party_links", {}) or {}),
+                    component_id: new_link,
+                },
+                download_root=custom_root or mi.download_root,
+            )
+        )
+
+    def _persist_model_import_change(
+        self,
+        *,
+        update_fn: Callable[[Any], Any],
+    ) -> None:
+        """Persist ONLY ``model_import`` onto committed preferences.
+
+        Unrelated dirty draft changes in other tabs stay intact in ``_draft``.
+        """
+        next_committed = normalize_preferences(
+            replace(
+                self._committed,
+                model_import=update_fn(self._committed.model_import),
+            )
+        )
+        saved, error = self._service.save_or_keep(next_committed)
+        if saved is None:
+            # Keep link in draft so the user can retry saving cleanly.
+            self._draft = normalize_preferences(
+                replace(
+                    self._draft,
+                    model_import=update_fn(self._draft.model_import),
+                )
+            )
+            self.save_failed.emit(error or self.tr("Saving model link failed"))
+            self._publish()
+            self.model_import_changed.emit()
+            return
+
+        self._committed = saved
+        self._draft = normalize_preferences(
+            replace(
+                self._draft,
+                model_import=update_fn(self._draft.model_import),
+            )
+        )
+        self.model_links_persisted.emit(saved)
+        self._publish()
+        self.model_import_changed.emit()

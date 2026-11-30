@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from headgaze_v01.application.jobs import CancellationToken
+from headgaze_v01.api.jobs import CancellationToken
 
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 

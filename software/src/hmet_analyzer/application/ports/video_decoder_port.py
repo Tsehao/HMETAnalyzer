@@ -7,7 +7,7 @@ from hmet_analyzer.application.dto.sync_preview import (
     DecodedVideoFrame,
     SceneVideoDescriptorView,
 )
-from hmet_analyzer.core.video.frame_timeline import VideoFrameTimeline
+from headgaze_v01.api.media import VideoFrameTimeline
 
 
 class VideoDecoderPort(Protocol):

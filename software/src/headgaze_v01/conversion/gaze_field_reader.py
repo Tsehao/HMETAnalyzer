@@ -4,11 +4,13 @@ import csv
 import logging
 import math
 import re
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Optional, Protocol, TypedDict
 
+from headgaze_v01.adapters.mindlink_mapping import discover_mindlink_segments
 from headgaze_v01.domain.gaze_schema import AIS_BLINK_MAX_SAMPLE_GAP_NS
 
 _log = logging.getLogger(__name__)
@@ -848,8 +850,183 @@ class AisClass4FieldReader:
             else {name: None for name in self.BLINK_RAW_COLUMNS}
         )
 
+def _parse_seconds_to_us(value: Optional[str]) -> Optional[int]:
+    flt = parse_float(value)
+    if flt is None or not math.isfinite(flt):
+        return None
+    return int(round(flt * 1_000_000.0))
+
+
+def _finite_positive_float(value: Optional[str]) -> Optional[float]:
+    flt = parse_float(value)
+    if flt is None or not math.isfinite(flt) or flt <= 0.0:
+        return None
+    return flt
+
+
+def _finite_float(value: Optional[str]) -> Optional[float]:
+    flt = parse_float(value)
+    if flt is None or not math.isfinite(flt):
+        return None
+    return flt
+
+
+class MindLinkFieldReader:
+    """AdHawk MindLink gaze_data-*.csv row mapping.
+
+    Maps MindLink seconds timestamps to integer microseconds, scales normalized
+    ``Image_X`` / ``Image_Y`` coordinates into scene pixels, converts meters
+    3D combined gaze point to millimeters, joins millimeter pupil diameters from
+    ``pupil_diameter_data-*.csv``, and labels vendor blink intervals from
+    ``blink_data-*.csv``.
+    """
+
+    vendor_enabled = True
+    provides_vendor_fields = True
+
+    def __init__(self, source_dir: Optional[Path] = None) -> None:
+        self._pupil_by_ts_us: dict[int, tuple[Optional[float], Optional[float]]] = {}
+        self._blink_onsets_us: list[int] = []
+        self._blink_offsets_us: list[int] = []
+        self._blink_numbers: list[int] = []
+        self._blink_durations_ms: list[float] = []
+        if source_dir is not None:
+            inv = discover_mindlink_segments(source_dir, allow_symlinks=True)
+            self._load_pupil_tables(source_dir, inv.pupil_diameter_files)
+            self._load_blink_tables(source_dir, inv.blink_files)
+
+    def _load_pupil_tables(
+        self, source_dir: Path, pupil_files: tuple[str, ...]
+    ) -> None:
+        for name in pupil_files:
+            path = source_dir / name
+            if not path.is_file():
+                continue
+            with path.open("r", encoding="utf-8-sig", newline="") as fh:
+                reader = csv.DictReader(fh)
+                for row in reader:
+                    ts_us = _parse_seconds_to_us(row.get("Timestamp"))
+                    if ts_us is None:
+                        continue
+                    left_mm = _finite_positive_float(row.get("Pupil_Size_Left"))
+                    right_mm = _finite_positive_float(row.get("Pupil_Size_Right"))
+                    if left_mm is None and right_mm is None:
+                        continue
+                    self._pupil_by_ts_us[ts_us] = (left_mm, right_mm)
+
+    def _load_blink_tables(
+        self, source_dir: Path, blink_files: tuple[str, ...]
+    ) -> None:
+        intervals: list[tuple[int, int, float]] = []
+        for name in blink_files:
+            path = source_dir / name
+            if not path.is_file():
+                continue
+            with path.open("r", encoding="utf-8-sig", newline="") as fh:
+                reader = csv.DictReader(fh)
+                for row in reader:
+                    onset_us = _parse_seconds_to_us(row.get("Timestamp"))
+                    dur_s = _finite_float(row.get("Duration"))
+                    if onset_us is None or dur_s is None or dur_s < 0.0:
+                        continue
+                    dur_us = int(round(dur_s * 1_000_000.0))
+                    intervals.append((onset_us, onset_us + dur_us, dur_s * 1000.0))
+        intervals.sort(key=lambda item: (item[0], item[1]))
+        for idx, (onset_us, offset_us, dur_ms) in enumerate(intervals, start=1):
+            self._blink_onsets_us.append(onset_us)
+            self._blink_offsets_us.append(offset_us)
+            self._blink_numbers.append(idx)
+            self._blink_durations_ms.append(dur_ms)
+
+    def _lookup_blink(self, ts_us: int) -> Optional[tuple[int, int, int, float]]:
+        if not self._blink_onsets_us:
+            return None
+        idx = bisect_right(self._blink_onsets_us, ts_us) - 1
+        if idx >= 0 and ts_us <= self._blink_offsets_us[idx]:
+            return (
+                self._blink_numbers[idx],
+                self._blink_onsets_us[idx],
+                self._blink_offsets_us[idx],
+                self._blink_durations_ms[idx],
+            )
+        return None
+
+    def read(
+        self, row: dict[str, str], scene_width: int, scene_height: int
+    ) -> NormalizedGazeSample:
+        ts_us = _parse_seconds_to_us(row.get("Timestamp"))
+        if ts_us is None:
+            raise ValueError(f"Invalid MindLink Timestamp: {row.get('Timestamp')!r}")
+        ts_ms = ts_us // 1000
+        ts_ns = ts_us * 1000
+
+        ix = _finite_float(row.get("Image_X"))
+        iy = _finite_float(row.get("Image_Y"))
+        is_valid = ix is not None and iy is not None
+        gx = ix * float(scene_width) if ix is not None and is_valid else None
+        gy = iy * float(scene_height) if iy is not None and is_valid else None
+        in_bounds = (
+            is_valid
+            and gx is not None
+            and gy is not None
+            and 0.0 <= gx <= float(scene_width)
+            and 0.0 <= gy <= float(scene_height)
+        )
+
+        lx = _finite_float(row.get("Gaze_X_Left"))
+        ly = _finite_float(row.get("Gaze_Y_Left"))
+        lz = _finite_float(row.get("Gaze_Z_Left"))
+        left_dir_valid = lx is not None and ly is not None and lz is not None
+
+        rx = _finite_float(row.get("Gaze_X_Right"))
+        ry = _finite_float(row.get("Gaze_Y_Right"))
+        rz = _finite_float(row.get("Gaze_Z_Right"))
+        right_dir_valid = rx is not None and ry is not None and rz is not None
+
+        cx = _finite_float(row.get("Gaze_X"))
+        cy = _finite_float(row.get("Gaze_Y"))
+        cz = _finite_float(row.get("Gaze_Z"))
+        combined_valid = cx is not None and cy is not None and cz is not None
+
+        left_pupil, right_pupil = self._pupil_by_ts_us.get(ts_us, (None, None))
+        blink = self._lookup_blink(ts_us)
+
+        return NormalizedGazeSample(
+            occurrence_key=ts_us,
+            source_timestamp_ms=ts_ms,
+            source_timestamp_ns=ts_ns,
+            gaze_valid=is_valid,
+            gaze_x_px=gx,
+            gaze_y_px=gy,
+            gaze_in_bounds=in_bounds,
+            left_pupil_size=left_pupil,
+            right_pupil_size=right_pupil,
+            left_dir_valid=left_dir_valid,
+            left_dir_x=lx if left_dir_valid else None,
+            left_dir_y=ly if left_dir_valid else None,
+            left_dir_z=lz if left_dir_valid else None,
+            right_dir_valid=right_dir_valid,
+            right_dir_x=rx if right_dir_valid else None,
+            right_dir_y=ry if right_dir_valid else None,
+            right_dir_z=rz if right_dir_valid else None,
+            combined_valid=combined_valid,
+            combined_pos_x=cx * 1000.0 if combined_valid and cx is not None else None,
+            combined_pos_y=cy * 1000.0 if combined_valid and cy is not None else None,
+            combined_pos_z=cz * 1000.0 if combined_valid and cz is not None else None,
+            vendor_event_type="blink" if blink is not None else None,
+            vendor_event_number_raw=blink[0] if blink is not None else None,
+            vendor_timestamp_ms=ts_ms if blink is not None else None,
+            vendor_gaze_valid=is_valid if blink is not None else None,
+            vendor_onset_timestamp_ms=blink[1] // 1000 if blink is not None else None,
+            vendor_offset_timestamp_ms=blink[2] // 1000 if blink is not None else None,
+            vendor_duration_raw=blink[3] if blink is not None else None,
+        )
+
+
 def get_field_reader(adapter_id: str, source_dir: Optional[Path] = None) -> GazeFieldReader:
     """Return the field reader for an adapter id; Sol Glasses is the default."""
     if adapter_id == "ais_class4":
         return AisClass4FieldReader(source_dir)
+    if adapter_id == "mindlink":
+        return MindLinkFieldReader(source_dir)
     return SolGlassesFieldReader()

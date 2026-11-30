@@ -6,69 +6,96 @@
 
 # HMET Analyzer
 
-HMET Analyzer 是一款离线运行的桌面软件，用于分析**真实驾驶场景下的头戴式眼动记录**。它把眼镜的注视数据、高清外部摄像机视频和 GPS 轨迹结合起来，把一段记录从原始文件处理成基于注视点（fixation）、细化到兴趣区（AOI）的统计结果，可直接用于 SPSS 或其他统计软件。
+HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**真实驾驶等自然场景下的头戴式眼动记录分析**。它把眼动仪数据与外部高清摄像机视频、GPS 轨迹结合起来，完成数据导入、事件检测，以及 AOI 映射与人工审核、Epoch 标注等流程，最终导出可用于 SPSS、Python 或 R 的注视点统计结果。
 
 <p align="center">
-  <img src="docs/images/home.png" alt="HMET Analyzer 首页" width="860">
+  <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta 欢迎页" width="860">
 </p>
 
-> [!WARNING]
-> **Alpha 测试版（v0.1.4）。** HMET Analyzer 目前处于早期 Alpha 测试阶段，可能存在较多 bug 和尚未完成的功能，界面与数据格式在版本之间也可能调整，升级后已生成的结果可能需要重新计算。软件不会修改你的原始记录，但请自行备份数据，重要结果在使用前请用独立方法核对。欢迎在 [Issues](../../issues) 中反馈问题和建议。
+> [!NOTE]
+> **Beta 测试版（`v0.1.5-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入 Rust 计算加速、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
 >
 > 仅支持 Windows 10/11（64 位）。
 
-> **许可：** 仅限非商业科研用途（[PolyForm Noncommercial 1.0.0](LICENSE)）。随附的第三方组件各有独立许可，其中多个为非商业许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+> **许可：** 仅限非商业科研用途（[PolyForm Noncommercial 1.0.0](LICENSE)）。随附第三方组件各自适用独立许可，其中多项限制商业用途，详见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)。
 
-## 为什么用 HMET Analyzer
+## v0.1.5-beta 主要更新
 
-- **高清视频同步。** 头戴式眼动仪的前置摄像头分辨率有限。HMET 把眼动记录与第二路高清摄像机视频对齐，并把每一个注视采样点投影到该视频上。行车记录仪或车内摄像头也可以使用，但佩戴在头上的摄像机与驾驶员视角最接近，匹配效果最好，推荐 Insta360 GO 3S 这类拇指相机，或 GoPro 这类运动相机。这一点在驾驶场景中尤其重要：车辆从明亮的道路驶入地下车库，或在夜间光线变暗时，眼动仪自带的小型前置摄像头会丢失大量场景细节，画面往往已无法用于分析，而独立的高清相机传感器更好，仍能记录驾驶员看到的画面。
+1. **全面升级桌面界面。** 基于 PySide6 与 QML 重构了全部页面，提供可折叠左侧导航、后台任务监控、多轨道同步时间轴，以及软件内中英文实时切换。
+2. **新增交互式新手引导。** 每个主要页面提供聚光灯分步引导，可用方向键切换步骤、按 `Esc` 关闭或按 `F1` 重播，并支持单页关闭或全局跳过。
+
+   <p align="center">
+     <img src="docs/images/onboarding-guide.png" alt="交互式新手引导界面" width="760">
+   </p>
+
+3. **部分计算迁移至 Rust 原生内核（`hmet_native`）。** 将 I-VT 空间与角速度事件分类、滑窗滤波统计、缺口插值，以及 AOI 掩码 RLE 编解码、包围盒面积与 IoU 等高频数值计算迁移到 Rust（PyO3）扩展中执行，显著提升处理效率；未编译扩展时自动回退至 NumPy 路径。
+4. **新增数据管理链路树。** 在“概览 → 数据管理”抽屉中以因果树形态展示每条录制的派生关系（`录制 → 同步 → 事件 → AOI → Epoch → 统计`），支持按依赖关系查看并把不需要的结果移入 `.trash`，同时严格锁定原始录制与厂商原生事件以防误删。
+
+   <p align="center">
+     <img src="docs/images/data-lineage.png" alt="数据管理因果链路树抽屉" width="760">
+   </p>
+
+5. **支持软件内依赖下载与 `.exe` 可执行安装包。** 可直接在“设置 → 模型权重”中查看第三方来源与许可后在线下载，权重文件会做 SHA-256 校验，省去手动配置各路源码和权重的步骤；同时提供 Windows 64 位 `.exe` 安装程序，安装后在软件内下载所需组件即可使用。
+
+早期 `v0.1.4-alpha` 版本的基础特性（AIS/Sol 导入、I-VT 事件检测、双路视频同步、三种 AOI 映射、Epoch/GPS Epoch 标注与统计导出）保留记录在 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md#014---2026-10-31-alpha)。
+
+## 为什么选择 HMET Analyzer
+
+- **高清视频同步。** 头戴式眼动仪前置摄像头分辨率和动态范围有限。HMET 把眼动数据与第二路高清摄像机对齐，并把每个注视点投影到高清画面中。推荐把 Insta360 GO 3S 等轻量运动相机佩戴在头部或使用车内高清记录仪：车辆驶入地下车库、隧道或进入夜间路段后，眼动仪自带镜头容易丢失细节，外部高清相机仍能稳定保留驾驶员视角。
 
   <p align="center">
-    <img src="docs/images/hmet-setup.jpg" alt="采集设备：头戴式眼动仪与佩戴在头带上的外部高清相机（Insta360 GO 3S）" width="760">
+    <img src="docs/images/hmet-setup.jpg" alt="采集设备示例：头戴式眼动仪与佩戴在头带上的外部高清相机（Insta360 GO 3S）" width="760">
   </p>
 
-- **面向驾驶场景的 AOI 自动映射。** 可按物体的特点选择合适的方式定义兴趣区，HMET 会把它映射到整段视频中的每一个注视点，之后你可以逐个注视点审核和修正。三种方式见下文。
+- **面向驾驶场景的 AOI 自动映射。** 支持在视频帧上点击分割、使用参考照片匹配或调用预训练驾驶目标检测模型，在整段录像上完成自动映射，随后可在审核页逐条确认与修正。
 
   <p align="center">
-    <img src="docs/images/aoi-define.png" alt="AOI 页：在视频帧上定义兴趣区，右侧为 AOI 库和映射设置" width="760">
+    <img src="docs/images/aoi-define.png" alt="AOI 定义页：视频画面标注、AOI 库与 V3 映射参数" width="760">
   </p>
 
-- **基于注视点的统计。** 事件检测（注视、扫视、眨眼）、AOI 驻留、进入与转移，共 22 项指标，可按记录、被试、Epoch 和 AOI 组织。数据集导出为 CSV/Parquet，并附数据字典和 SPSS 语法文件。本软件只输出描述性统计。
-- **GPS 同步。** 在离线地图上回放 GPS 轨迹，与视频联动，并提供速度和加速度曲线，用于标注道路或场景区间（Epoch）。目前 GPS 数据从 AIS Glasses 的记录中读取；使用其他眼动仪时，可以并行记录 GPS 再做同步。用于记录 GPS 的配套 Android 应用正在计划中，之后会公开发布。
+- **注视点统计与 GPS Epoch。** 集成注视/扫视/眨眼事件检测；在离线卫星与路网底图上回放 GPS 轨迹、绘制地理围栏并与速度和加速度曲线联动标注实验阶段；最终导出包含 22 项描述性指标的 CSV/Parquet 数据集、数据字典和 SPSS 语法文件。
 
   <p align="center">
-    <img src="docs/images/gps-epoch.png" alt="GPS Epoch 页：场景视频、卫星地图上的 GPS 轨迹，以及速度和加速度曲线" width="760">
+    <img src="docs/images/gps-epoch.png" alt="GPS Epoch 页面：离线卫星地图地理围栏、画中画视角与同步时间轴" width="760">
   </p>
 
-- **离线、可复现。** 不依赖云服务。原始记录不会被修改，每个结果都作为带版本的产物保存，并附参数和来源信息。
+- **离线运行、过程可复现。** 不依赖云端服务。原始录制目录保持只读不被改动，每一步分析结果都附带参数摘要和来源追溯信息。
 
-## 三种定义和映射 AOI 的方式
+## 三种定义与映射 AOI 的方式
 
-| 方式 | 如何定义 AOI | 速度 | 适用场景 |
+| 方式 | 定义方法 | 速度 | 适用场景 |
 | --- | --- | --- | --- |
-| **在视频上直接选取**（Frame AOI） | 暂停在任意一帧，点击物体。SAM2 完成分割，HMET 在整段记录中追踪并匹配它。 | 较慢 | 研究中特有的物体（手机、仪表台、某个特定标志）。准确度最高。 |
-| **用参考照片匹配**（Photo AOI） | 提供物体的照片（最多可附 20 张），HMET 通过特征匹配在视频中找到同一个物体。用多张照片训练专用 YOLO 模型的功能正在计划中。 | 中等 | 可以提前拍照的物体。 |
-| **使用预训练的 YOLO 模型**（语义 AOI） | 选择车辆、交通标志等驾驶类别。HMET 使用预训练的驾驶场景检测器（基于 BDD100K 的 YOLO26s）。权重下载一次，在“设置 → 模型与权重”中关联即可。 | 快 | 多段记录中常见的道路物体。支持更多预训练模型的功能正在计划中。 |
+| **视频帧点选**（Frame AOI） | 暂停在任意视频帧上点击目标，由 SAM2 分割并在全视频中跟踪匹配。 | 较慢 | 研究专用物体（手机、仪表盘、特定路标），精度最高。 |
+| **参考照片匹配**（Photo AOI） | 导入目标物体照片（每个 AOI 最多 20 张），通过特征匹配在视频中定位。 | 中等 | 适合事先可单独拍照的目标。 |
+| **预训练 YOLO 模型**（语义 AOI） | 直接勾选车辆、交通标志等驾驶类别（基于 BDD100K 的 YOLO26s），在**设置 → 模型权重**中关联权重即可。 | 快 | 多条录像共有的常见交通要素。 |
 
-三种方式可以在同一个项目里组合使用。同一个注视点被多种方式同时命中时，更具体的方式优先（基于参考的结果优先于通用检测器）。
+同一项目可混合使用三种方式。如果有多个结果同时命中同一个注视点，以高特异度的参考匹配为准，优先于通用目标检测。
 
-## 推荐配置
+## 推荐硬件配置
 
-视频同步和 AOI 映射需要 **NVIDIA 显卡**。下表是开发机的配置，在这台机器上包括 Frame AOI 在内的所有功能都能流畅运行：
+视频同步与 AOI 映射依赖 **NVIDIA 显卡**。下表为开发验证配置，包括 Frame AOI 在内的全流程均可流畅运行：
 
-| 项目 | 推荐 |
+| 组件 | 推荐配置 |
 | --- | --- |
 | 操作系统 | Windows 10/11，64 位 |
 | CPU | Intel Core i7-12700KF |
 | 内存 | 32 GB |
 | 显卡 | NVIDIA GeForce RTX 3070 Ti，8 GB |
-| 硬盘 | 能容纳原始视频，并额外预留约 4–6 GB 存放模型权重 |
+| 磁盘空间 | 满足原始视频存储，并额外预留约 4–6 GB 存放模型权重（使用 `.exe` 安装包时另需约 3 GB 存放 PyTorch） |
 
-4 GB 显存的显卡可以运行 YOLO 和 Photo AOI，Frame AOI 需要更多空闲显存。事件检测、Epoch 标注和统计不需要显卡。详见[安装指南](docs/INSTALL.md#hardware-tiers)。
+4 GB 显存显卡可运行 YOLO 与 Photo AOI；开启 Frame AOI（SAM2）需至少 3.6 GiB 空闲显存。事件检测、Epoch 标注和统计导出仅需 CPU 即可运行。显存分档详情见 [docs/INSTALL.zh-CN.md#硬件与显存分档](docs/INSTALL.zh-CN.md#硬件与显存分档)。
 
 ## 快速开始
 
-环境要求：Windows 10/11（64 位）、Python 3.11，视频同步和 AOI 映射需要 NVIDIA 显卡。
+### 方式 A：使用 Windows `.exe` 安装包
+
+1. 前往 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.5-beta` 安装包文件（如有分卷 `.bin` 文件，请与 `setup.exe` 放在同一目录），运行完成安装。
+2. 启动 **HMET Analyzer**。
+3. 打开 **设置 → 模型权重**，按提示在软件内下载模型权重与第三方组件，权重会做 SHA-256 校验（也可在离线环境下使用**扫描文件夹…**导入已下载权重）。
+
+### 方式 B：从源码运行
+
+运行环境要求：Windows 10/11（64 位）、Python 3.11，如需运行视频同步和 AOI 映射需配备 NVIDIA 显卡。
 
 ```powershell
 git clone https://github.com/Tsehao/HMETAnalyzer.git
@@ -80,21 +107,29 @@ pip install -r requirements-aoi-env.txt
 software\run_hmet.bat
 ```
 
-仓库**不包含**模型权重、`ffmpeg` 以及第三方源码（SAM 2、DINOv2、LightGlue、Cutie、MASt3R/DUSt3R/CroCo、CoTracker）；`fetch_third_party.py` 会按固定版本从上游项目下载这些源码。使用视频同步和 AOI 映射之前，需要从官方来源下载它们，并在软件中关联。详细步骤见 **[docs/INSTALL.md](docs/INSTALL.md)**（目前为英文）。
+代码仓库和 Windows 安装包都不包含模型权重、`ffmpeg`、`ultralytics` 运行库以及第三方源码树（`SAM 2`、`DINOv2`、`LightGlue`、`Cutie`、`MASt3R/DUSt3R/CroCo`、`CoTracker`）。除了使用 `fetch_third_party.py`，也可以启动后在 **设置 → 模型权重** 中直接下载并校验。完整步骤见 **[docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)**。
 
-## 文档
+**可选 Rust 加速扩展（`hmet_native`）。** 源码运行如需从本地构建 Rust 加速内核，可参考 [software/native/hmet_native/README.zh-CN.md](software/native/hmet_native/README.zh-CN.md)；未构建时程序自动使用 NumPy 实现。
 
-| 文档 | 内容 |
-| --- | --- |
-| [安装指南](docs/INSTALL.md)（英文） | 运行环境、PyTorch/CUDA、ffmpeg、模型权重、离线地图、显存分档、常见问题 |
-| [使用指南](docs/USER_GUIDE.md)（英文） | 典型流程、支持的设备与输入文件、各页面功能介绍 |
-| [数据格式](docs/DATA_FORMAT.md) | HMET 标准数据格式（注视采样、事件、标记），中文 |
-| [第三方组件声明](THIRD_PARTY_NOTICES.md) | 组件、许可与再分发条件，中文 |
+## 文档索引
 
-## 其他眼动仪
+所有用户文档均已提供英文与简体中文双语版本：
 
-目前支持两款设备：**AIS Glasses（万有引力（宁波）电子科技）**和 **Sol Glasses（见臻科技）**。所有分析都建立在 HMET 标准数据格式之上，所以只要为其他眼动仪写一个适配器，把它的注视采样、场景视频和帧时间表转换成该格式，就可以使用全部功能。如果你希望支持自己的设备，欢迎[提交 issue](../../issues)，附上设备名称和一小段样例导出数据，我们会尽快适配。
+| 中文文档 | 内容摘要 | English |
+| --- | --- | --- |
+| [更新日志](CHANGELOG.zh-CN.md) | `v0.1.5-beta` 与 `v0.1.4-alpha` 版本变更记录 | [Changelog](CHANGELOG.md) |
+| [安装指南](docs/INSTALL.zh-CN.md) | 安装包部署、源码环境、CUDA/ffmpeg、软件内下载、离线地图与排障 | [Installation guide](docs/INSTALL.md) |
+| [使用指南](docs/USER_GUIDE.zh-CN.md) | 典型流程、新手引导、数据管理链路树、支持设备与各页面说明 | [User guide](docs/USER_GUIDE.md) |
+| [数据格式规范](docs/DATA_FORMAT.zh-CN.md) | HMET 标准表结构（`gaze_samples`、`events`、`markers`）与派生关系 | [Data format](docs/DATA_FORMAT.md) |
+| [Rust 原生内核说明](software/native/hmet_native/README.zh-CN.md) | `hmet_native` 算子列表、本地编译与打包配置 | [Rust native kernels](software/native/hmet_native/README.md) |
+| [离线卫星底图指南](software/basemaps/README.zh-CN.md) | 为 GPS Epoch 准备本地 `.mbtiles` 地图包 | [Offline basemaps](software/basemaps/README.md) |
+| [参与贡献](CONTRIBUTING.zh-CN.md) | 问题反馈、新增眼动仪设备适配与本地测试命令 | [Contributing](CONTRIBUTING.md) |
+| [第三方组件声明](THIRD_PARTY_NOTICES.zh-CN.md) | 全部依赖源码、权重与工具的开源协议及限制条件 | [Third-party notices](THIRD_PARTY_NOTICES.md) |
 
-## 引用
+## 其他眼动仪支持
 
-在论文和版本 DOI 发布之前，请引用你所使用的 GitHub Release 版本。引用元数据见 [CITATION.cff](CITATION.cff)。
+当前原生支持 **AIS Glasses（万有引力（宁波）电子科技）** 和 **Sol Glasses（见臻科技）**。所有分析管线均基于统一的 HMET 标准数据格式运行，因此只需新增一个输入适配器将设备的注视采样、场景视频与帧时间戳转换到该格式即可复用全部功能。如需适配新设备，欢迎[提交 Issue](../../issues) 并附带设备型号和一段小规模样例导出数据。
+
+## 引用方式
+
+在正式学术论文和版本 DOI 发布前，请引用你实际使用的 GitHub Release 版本。标准引用元数据见 [CITATION.cff](CITATION.cff)，也可以直接在软件内 **设置 → 关于** 中一键复制 APA 或 BibTeX 引用文本。

@@ -24,6 +24,7 @@ from hmet_analyzer.application.ports.recording_batch_port import RecordingBatchP
 from hmet_analyzer.application.services.recording_batch_service import (
     RecordingBatchService,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 class BatchCancellationToken:
@@ -108,8 +109,8 @@ class RecordingBatchController(QObject):
         if self._active_batch_id is not None:
             err = UserError(
                 "BATCH_ALREADY_RUNNING",
-                "批量任务运行中",
-                "当前已有批量任务正在运行，请等待完成或先取消。",
+                self.tr("Batch task running"),
+                self.tr("A batch task is already running; wait for it to finish or cancel it first."),
                 False,
             )
             self.batch_failed.emit(plan.batch_run_id, err)
@@ -245,17 +246,16 @@ class RecordingBatchController(QObject):
     def format_status_summary(summary: RecordingBatchSummary) -> str:
         """Format a concise Chinese status summary string for page status badges."""
         if summary.status == RecordingBatchStatus.COMPLETED:
-            return f"已完成 {summary.completed_count}/{summary.total_count} 条 recording"
+            return QCoreApplication.translate("RecordingBatchController", "Completed {completed_count}/{total_count} recordings").format(completed_count=summary.completed_count, total_count=summary.total_count)
         if summary.status == RecordingBatchStatus.COMPLETED_WITH_ISSUES:
-            parts = [f"已完成 {summary.completed_count}/{summary.total_count} 条"]
+            parts = [QCoreApplication.translate("RecordingBatchController", "Completed {completed_count}/{total_count}").format(completed_count=summary.completed_count, total_count=summary.total_count)]
             if summary.failed_count:
-                parts.append(f"失败 {summary.failed_count} 条")
+                parts.append(QCoreApplication.translate("RecordingBatchController", "{failed_count} failed").format(failed_count=summary.failed_count))
             if summary.skipped_count:
-                parts.append(f"跳过 {summary.skipped_count} 条")
+                parts.append(QCoreApplication.translate("RecordingBatchController", "{skipped_count} skipped").format(skipped_count=summary.skipped_count))
             return " · ".join(parts)
         if summary.status == RecordingBatchStatus.CANCELLED:
             return (
-                f"已取消：已完成 {summary.completed_count}/{summary.total_count} 条，"
-                f"未运行 {summary.not_run_count} 条"
+                QCoreApplication.translate("RecordingBatchController", "Cancelled: completed {completed_count}/{total_count}, {not_run_count} not run").format(completed_count=summary.completed_count, total_count=summary.total_count, not_run_count=summary.not_run_count)
             )
-        return f"运行失败：失败 {summary.failed_count}/{summary.total_count} 条"
+        return QCoreApplication.translate("RecordingBatchController", "Run failed: {failed_count}/{total_count} failed").format(failed_count=summary.failed_count, total_count=summary.total_count)

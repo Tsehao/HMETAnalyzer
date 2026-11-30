@@ -190,8 +190,8 @@ class AoiTrackingController(QObject):
         if not project_id or not recordings or not aois or not tracker_id:
             self.error_occurred.emit(UserError(
                 code="AOI_TRACKING_SCOPE_INVALID",
-                title="Mapping scope is incomplete",
-                message="Select at least one recording, one AOI, and a tracker before starting.",
+                title=self.tr("Mapping scope is incomplete"),
+                message=self.tr("Select at least one recording, one AOI, and a tracker before starting."),
                 retryable=False,
             ))
             return None
@@ -221,8 +221,8 @@ class AoiTrackingController(QObject):
                 )
             self.error_occurred.emit(UserError(
                 code="AOI_TRACKING_PREFLIGHT_BLOCKED",
-                title="Mapping preflight blocked",
-                message="\n".join(reasons) or "Resolve the mapping readiness issues before starting.",
+                title=self.tr("Mapping preflight blocked"),
+                message="\n".join(reasons) or self.tr("Resolve the mapping readiness issues before starting."),
                 retryable=False,
             ))
             return None
@@ -252,11 +252,11 @@ class AoiTrackingController(QObject):
         )
         self.progress_changed.emit(ProgressView(
             task_id=task_id,
-            stage="AOI mapping",
+            stage=self.tr("AOI mapping"),
             completed=0,
             total=initial_total or len(recordings),
             percent=0.0,
-            message=f"Preparing {len(recordings)} recording(s)…",
+            message=self.tr("Preparing {recordings} recording(s)…").format(recordings=len(recordings)),
         ))
 
         def work() -> dict[str, object]:
@@ -286,14 +286,12 @@ class AoiTrackingController(QObject):
                 )
                 self.progress_changed.emit(ProgressView(
                     task_id=task_id,
-                    stage="AOI mapping",
+                    stage=self.tr("AOI mapping"),
                     completed=overall_completed,
                     total=provisional_total,
                     percent=percent,
                     message=(
-                        f"Mapping {recording_id}: frame {int(frame_idx)} "
-                        f"({bounded_completed}/{bounded_total}) · "
-                        f"batch {overall_completed}/{provisional_total}"
+                        self.tr("Mapping {recording_id}: frame {frame_idx} ({bounded_completed}/{bounded_total}) · batch {overall_completed}/{provisional_total}").format(recording_id=recording_id, frame_idx=int(frame_idx), bounded_completed=bounded_completed, bounded_total=bounded_total, overall_completed=overall_completed, provisional_total=provisional_total)
                     ),
                 ))
 
@@ -362,7 +360,7 @@ class AoiTrackingController(QObject):
                 overall_completed = sum(completed_by_recording.values())
                 self.progress_changed.emit(ProgressView(
                     task_id=task_id,
-                    stage="AOI mapping",
+                    stage=self.tr("AOI mapping"),
                     completed=overall_completed,
                     total=overall_total,
                     percent=(
@@ -371,8 +369,7 @@ class AoiTrackingController(QObject):
                         else overall_completed / overall_total * 100.0
                     ),
                     message=(
-                        f"Mapped {recording_id} · batch "
-                        f"{overall_completed}/{overall_total}"
+                        self.tr("Mapped {recording_id} · batch {overall_completed}/{overall_total}").format(recording_id=recording_id, overall_completed=overall_completed, overall_total=overall_total)
                     ),
                 ))
             return {"batch_id": batch_id, "runs": tuple(runs)}

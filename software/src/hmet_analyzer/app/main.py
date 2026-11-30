@@ -1,6 +1,5 @@
 """Main Application Entry Point for HMET Analyzer."""
 
-import importlib.metadata
 import os
 import sys
 from time import perf_counter
@@ -11,6 +10,11 @@ from PySide6.QtWidgets import QApplication
 from hmet_analyzer.app.application_icon import install_application_icon
 from hmet_analyzer.app.bootstrap import ApplicationBootstrap
 from hmet_analyzer.app.windows.main_window import MainWindow
+from hmet_analyzer.app.theme.fonts import (
+    configure_qt_font_engine,
+    install_application_fonts,
+)
+from hmet_analyzer.app.theme.qss import apply_tokens
 from hmet_analyzer.app.windows.splash_screen import HmetSplashScreen
 from hmet_analyzer.infrastructure.logging.logger import (
     install_qt_message_handler,
@@ -18,15 +22,11 @@ from hmet_analyzer.infrastructure.logging.logger import (
     setup_logging,
     shutdown_logging,
 )
+from hmet_analyzer.version import APP_VERSION, app_version_display
 
 
 def _resolve_app_version() -> str:
-    try:
-        return importlib.metadata.version("hmet-analyzer")
-    except Exception:
-        # Frozen builds carry no dist-info; keep the packaged version in sync
-        # with scripts/packaging/installer/hmet_analyzer.iss.
-        return "0.1.4 alpha"
+    return app_version_display()
 
 
 def run() -> None:
@@ -65,14 +65,23 @@ def run() -> None:
     # failed before the splash was created.
     splash: HmetSplashScreen | None = None
     try:
-        # Create QApplication before installing the Qt message bridge so
+        # Configure Windows FreeType font engine before creating QApplication,
+        # and create QApplication before installing the Qt message bridge so
         # warnings emitted during widget construction are persisted too.
+        configure_qt_font_engine()
         t_qapp_start = perf_counter()
         app = QApplication(sys.argv)
         app.setApplicationName("HMET Analyzer")
+        app.setApplicationVersion(APP_VERSION)
         app.setOrganizationName("HMET")
         install_application_icon(app)
         install_qt_message_handler()
+        install_application_fonts(app)
+        # Install the saved UI language's catalogue before any QML page or
+        # the splash is built, so their first qsTr() evaluation is translated.
+        from hmet_analyzer.app.i18n import activate_language
+
+        activate_language(startup_preferences.general.ui_language)
         # Opt-in (HMET_GUI_STALL=1) GUI-thread freeze recorder; no-op otherwise.
         from hmet_analyzer.infrastructure.observability.gui_stall_monitor import (
             install_gui_stall_monitor,
@@ -85,7 +94,7 @@ def run() -> None:
         theme_path = os.path.join(os.path.dirname(__file__), "themes", "dark_theme.qss")
         if os.path.exists(theme_path):
             with open(theme_path, "r", encoding="utf-8") as f:
-                app.setStyleSheet(f.read())
+                app.setStyleSheet(apply_tokens(f.read()))
             log_event(
                 "ui.theme_loaded",
                 "Loaded application stylesheet",

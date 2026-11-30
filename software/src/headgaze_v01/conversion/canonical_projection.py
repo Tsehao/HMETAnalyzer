@@ -8,6 +8,7 @@ from typing import Callable
 
 from headgaze_v01.adapters.base import CanonicalFileProjection, ConversionPlan
 from headgaze_v01.application.relative_media import create_relative_symlink, is_video_media
+from headgaze_v01.conversion.mindlink_staging import stage_mindlink_canonical_files
 
 _TIME_UNIT_TO_MS: dict[str, int] = {
     "ns": 1_000_000,
@@ -75,6 +76,8 @@ def apply_canonical_projections(
     warnings; a failed required projection raises.
     """
     warnings: list[str] = []
+    if plan.adapter_id == "mindlink":
+        warnings.extend(stage_mindlink_canonical_files(source_dir))
     for projection in plan.canonical_projections:
         source = source_dir / projection.source_file
         target = source_dir / projection.canonical_name

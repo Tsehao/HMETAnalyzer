@@ -10,6 +10,7 @@ from headgaze_v01.api.contracts import (
     GetExperimentMarkersRequest,
     GetMarkerRuleSetRequest,
     ImportExperimentMarkersRequest,
+    InitializeExperimentMarkersRequest,
     ListMarkerCandidatesRequest,
     SaveMarkerRuleSetRequest,
     UpdateManualMarkerRequest,
@@ -104,6 +105,26 @@ class V01MarkerAdapter(MarkerPort):
                     video_sha256=video_sha256,
                     file_path=file_path,
                     profile=profile,
+                )
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+        return self._revision_view(revision)
+
+    def initialize_markers(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str,
+        video_sha256: str,
+    ) -> MarkerRevisionView:
+        try:
+            revision = self._engine.initialize_experiment_markers(
+                InitializeExperimentMarkersRequest(
+                    project_id=project_id,
+                    recording_id=recording_id,
+                    analysis_source_id=analysis_source_id,
+                    video_sha256=video_sha256,
                 )
             )
         except HeadGazeError as error:

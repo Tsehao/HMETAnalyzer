@@ -258,7 +258,7 @@ class ReviewController(QObject):
             if not isinstance(error, UserError):
                 error = UserError(
                     code="REVIEW_GAZE_LOAD_FAILED",
-                    title="Gaze data load failed",
+                    title=self.tr("Gaze data load failed"),
                     message=str(error),
                     retryable=True,
                 )
@@ -311,7 +311,7 @@ class ReviewController(QObject):
             if not isinstance(error, UserError):
                 error = UserError(
                     code="REVIEW_EVENTS_LOAD_FAILED",
-                    title="Event timeline load failed",
+                    title=self.tr("Event timeline load failed"),
                     message=str(error),
                     retryable=True,
                 )
@@ -461,7 +461,7 @@ class ReviewController(QObject):
                     read_errors.append(error)
             if not requested_versions_read:
                 raise RuntimeError(
-                    "The selected mapping run's version history could not be read."
+                    self.tr("The selected mapping run's version history could not be read.")
                 ) from requested_versions_error
             if not any(
                 str(getattr(version, "mapping_run_id", "") or "")
@@ -469,11 +469,11 @@ class ReviewController(QObject):
                 for version in all_versions
             ):
                 raise RuntimeError(
-                    "The selected mapping run has no version history to review."
+                    self.tr("The selected mapping run has no version history to review.")
                 )
             if not all_versions and read_errors:
                 raise RuntimeError(
-                    "No mapping version history could be read for the selected recording."
+                    self.tr("No mapping version history could be read for the selected recording.")
                 ) from read_errors[0]
             return self._build_review_version_history(
                 project_id,
@@ -493,7 +493,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_VERSION_HISTORY_FAILED",
-                        title="Review 版本历史读取失败",
+                        title=self.tr("Reading the review version history failed"),
                         retryable=True,
                     )
                 )
@@ -524,8 +524,8 @@ class ReviewController(QObject):
             if not versions:
                 raise UserError(
                     code="REVIEW_NO_VERSION",
-                    title="没有可审阅的 Mapping version",
-                    message="当前 Mapping Run 没有可供 Review 的版本。",
+                    title=self.tr("No mapping version to review"),
+                    message=self.tr("The current mapping run has no version available for review."),
                     retryable=False,
                 )
             branches = self.review_port.list_mapping_branches(project_id, recording_id, mapping_run_id)
@@ -974,7 +974,7 @@ class ReviewController(QObject):
             if not isinstance(error, UserError):
                 error = UserError(
                     code="REVIEW_MAPPING_FRAME_LOAD_FAILED",
-                    title="Mapping overlay load failed",
+                    title=self.tr("Mapping overlay load failed"),
                     message=str(error),
                     retryable=True,
                 )
@@ -1743,7 +1743,7 @@ class ReviewController(QObject):
                 self._as_review_error(
                     error,
                     code="REVIEW_VERSIONED_FRAME_LOAD_FAILED",
-                    title="版本化 Mapping overlay unavailable",
+                    title=self.tr("Versioned mapping overlay unavailable"),
                     retryable=True,
                 )
             )
@@ -1792,8 +1792,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_CONTEXT_UNAVAILABLE",
-                    title="Review 暂停上下文不可用",
-                    message="当前 Review 数据源尚未提供 fixation context 接口。",
+                    title=self.tr("Review paused context unavailable"),
+                    message=self.tr("The current review data source provides no fixation context interface."),
                     retryable=False,
                 )
             )
@@ -1818,7 +1818,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_FIXATION_CONTEXT_FAILED",
-                        title="暂停帧无法定位 fixation",
+                        title=self.tr("The paused frame cannot be matched to a fixation"),
                         retryable=True,
                     )
                 )
@@ -1836,7 +1836,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_FIXATION_CONTEXT_FAILED",
-                        title="暂停帧无法定位 fixation",
+                        title=self.tr("The paused frame cannot be matched to a fixation"),
                         retryable=True,
                     )
                 )
@@ -1897,7 +1897,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_FIXATIONS_LOAD_FAILED",
-                        title="Review fixation 读取失败",
+                        title=self.tr("Reading review fixations failed"),
                         retryable=True,
                     )
                 )
@@ -1936,8 +1936,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_UNASSIGN_UNAVAILABLE",
-                    title="解除 AOI 关联不可用",
-                    message="当前 Review 数据源尚未提供版本化修订接口。",
+                    title=self.tr("AOI unlink unavailable"),
+                    message=self.tr("The current review data source provides no versioned revision interface."),
                     retryable=False,
                 )
             )
@@ -1971,7 +1971,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_UNASSIGN_FAILED",
-                        title="无法暂存解除 AOI 关联",
+                        title=self.tr("Cannot stage the AOI unlink"),
                         retryable=False,
                     )
                 )
@@ -1994,7 +1994,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_UNASSIGN_FAILED",
-                        title="无法暂存解除 AOI 关联",
+                        title=self.tr("Cannot stage the AOI unlink"),
                         retryable=False,
                     )
                 )
@@ -2019,8 +2019,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_REFERENCE_UNAVAILABLE",
-                    title="Review reference 不可用",
-                    message="当前 Review 数据源尚未提供 reference 接口。",
+                    title=self.tr("Review reference unavailable"),
+                    message=self.tr("The current review data source provides no reference interface."),
                     retryable=False,
                 )
             )
@@ -2050,7 +2050,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_REFERENCE_ACCEPT_FAILED",
-                        title="无法保存 Review reference",
+                        title=self.tr("Cannot save the review reference"),
                         retryable=False,
                     )
                 )
@@ -2091,8 +2091,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_REBUILD_UNAVAILABLE",
-                    title="AOI 重建不可用",
-                    message="当前 Review 数据源尚未提供重建草稿接口。",
+                    title=self.tr("AOI rebuild unavailable"),
+                    message=self.tr("The current review data source provides no rebuild draft interface."),
                     retryable=False,
                 )
             )
@@ -2130,7 +2130,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_REBUILD_FAILED",
-                        title="无法暂存 AOI 重建",
+                        title=self.tr("Cannot stage AOI rebuild"),
                         retryable=False,
                     )
                 )
@@ -2168,8 +2168,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_FIXATION_DECISION_UNAVAILABLE",
-                    title="Fixation 修订不可用",
-                    message="当前 Review 数据源尚未提供 fixation 修订接口。",
+                    title=self.tr("Fixation revision unavailable"),
+                    message=self.tr("The current review data source provides no fixation revision interface."),
                     retryable=False,
                 )
             )
@@ -2202,7 +2202,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_FIXATION_DECISION_FAILED",
-                        title="无法暂存 fixation 修订",
+                        title=self.tr("Cannot stage the fixation revision"),
                         retryable=False,
                     )
                 )
@@ -2278,7 +2278,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_DRAFTS_LOAD_FAILED",
-                        title="Review 待处理项读取失败",
+                        title=self.tr("Reading pending review items failed"),
                         retryable=True,
                     )
                 )
@@ -2290,7 +2290,7 @@ class ReviewController(QObject):
                 self._as_review_error(
                     error,
                     code="REVIEW_DRAFTS_LOAD_FAILED",
-                    title="Review 待处理项读取失败",
+                    title=self.tr("Reading pending review items failed"),
                     retryable=True,
                 )
             )
@@ -2320,8 +2320,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_DRAFT_WITHDRAW_UNAVAILABLE",
-                    title="待处理项撤回不可用",
-                    message="当前 Review 数据源尚未提供草稿撤回接口。",
+                    title=self.tr("Withdrawing pending items unavailable"),
+                    message=self.tr("The current review data source provides no draft withdrawal interface."),
                     retryable=False,
                 )
             )
@@ -2335,7 +2335,7 @@ class ReviewController(QObject):
                 self._as_review_error(
                     error,
                     code="REVIEW_DRAFT_WITHDRAW_FAILED",
-                    title="Review 待处理项撤回失败",
+                    title=self.tr("Withdrawing the pending review item failed"),
                     retryable=False,
                 )
             )
@@ -2352,8 +2352,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_DRAFT_RETRY_UNAVAILABLE",
-                    title="待处理项重试不可用",
-                    message="当前 Review 数据源尚未提供草稿重试接口。",
+                    title=self.tr("Retrying pending items unavailable"),
+                    message=self.tr("The current review data source provides no draft retry interface."),
                     retryable=False,
                 )
             )
@@ -2367,7 +2367,7 @@ class ReviewController(QObject):
                 self._as_review_error(
                     error,
                     code="REVIEW_DRAFT_RETRY_FAILED",
-                    title="Review 待处理项重试失败",
+                    title=self.tr("Retrying the pending review item failed"),
                     retryable=False,
                 )
             )
@@ -2384,8 +2384,8 @@ class ReviewController(QObject):
         if not callable(creator):
             error = UserError(
                 code="REVIEW_BATCH_UNAVAILABLE",
-                title="Review 批次不可用",
-                message="当前 Review 数据源尚未提供批次接口。",
+                title=self.tr("Review batch unavailable"),
+                message=self.tr("The current review data source provides no batch interface."),
                 retryable=False,
             )
             self.error_occurred.emit(error)
@@ -2403,7 +2403,7 @@ class ReviewController(QObject):
             user_error = self._as_review_error(
                 error,
                 code="REVIEW_BATCH_INVALID",
-                title="Review 批次创建失败",
+                title=self.tr("Creating the review batch failed"),
                 retryable=False,
             )
             self.error_occurred.emit(user_error)
@@ -2422,8 +2422,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_BATCH_EXECUTION_UNAVAILABLE",
-                    title="Review 批次执行不可用",
-                    message="当前 Review 数据源尚未提供批次执行接口。",
+                    title=self.tr("Running review batches unavailable"),
+                    message=self.tr("The current review data source provides no batch run interface."),
                     retryable=False,
                 )
             )
@@ -2448,7 +2448,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_BATCH_EXECUTION_FAILED",
-                        title="Review 批次执行失败",
+                        title=self.tr("Running the review batch failed"),
                         retryable=True,
                     )
                 )
@@ -2505,7 +2505,7 @@ class ReviewController(QObject):
             self._as_review_error(
                 error,
                 code="REVIEW_BATCH_EXECUTION_FAILED",
-                title="Review 批次执行失败",
+                title=self.tr("Running the review batch failed"),
                 retryable=True,
             )
         )
@@ -2577,7 +2577,7 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_VERSION_DELETE_FAILED",
-                    title="无法删除 Mapping 版本",
+                    title=self.tr("Cannot delete the mapping version"),
                     message=str(e),
                 )
             )
@@ -2603,7 +2603,7 @@ class ReviewController(QObject):
             if not isinstance(error, UserError):
                 error = UserError(
                     code="CORRECTION_INVALID",
-                    title="Correction request 无效",
+                    title=self.tr("Invalid correction request"),
                     message=str(error),
                     retryable=False,
                 )
@@ -2626,7 +2626,7 @@ class ReviewController(QObject):
             if not isinstance(error, UserError):
                 error = UserError(
                     code="MASK_PREVIEW_FAILED",
-                    title="Mask preview failed",
+                    title=self.tr("Mask preview failed"),
                     message=str(error),
                     retryable=True,
                 )
@@ -2668,8 +2668,8 @@ class ReviewController(QObject):
         if not correction_ids:
             self.error_occurred.emit(UserError(
                 code="REVIEW_NO_REVISIONS",
-                title="没有待处理修正",
-                message="请先添加至少一个 pending correction。",
+                title=self.tr("No pending corrections"),
+                message=self.tr("Add at least one pending correction first."),
                 retryable=False,
             ))
             return
@@ -2760,8 +2760,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_FIXATION_COMMIT_UNAVAILABLE",
-                    title="Fixation 提交不可用",
-                    message="当前 Review 数据源尚未提供单条 fixation 提交接口。",
+                    title=self.tr("Fixation submission unavailable"),
+                    message=self.tr("The current review data source provides no single-fixation submission interface."),
                     retryable=False,
                 )
             )
@@ -2788,7 +2788,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_FIXATION_COMMIT_FAILED",
-                        title="无法保存 fixation 修订",
+                        title=self.tr("Cannot save the fixation revision"),
                         retryable=False,
                     )
                 )
@@ -2821,8 +2821,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_SESSION_SUMMARY_UNAVAILABLE",
-                    title="Review 进度不可用",
-                    message="当前 Review 数据源尚未提供 review 进度接口。",
+                    title=self.tr("Review progress unavailable"),
+                    message=self.tr("The current review data source provides no review progress interface."),
                     retryable=False,
                 )
             )
@@ -2871,7 +2871,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_SESSION_SUMMARY_FAILED",
-                        title="无法读取 Review 进度",
+                        title=self.tr("Cannot read review progress"),
                         retryable=True,
                     )
                 )
@@ -2899,8 +2899,8 @@ class ReviewController(QObject):
             self.error_occurred.emit(
                 UserError(
                     code="REVIEW_PUBLISH_UNAVAILABLE",
-                    title="发布不可用",
-                    message="当前 Review 数据源尚未提供发布接口。",
+                    title=self.tr("Publishing unavailable"),
+                    message=self.tr("The current review data source provides no publishing interface."),
                     retryable=False,
                 )
             )
@@ -2926,7 +2926,7 @@ class ReviewController(QObject):
                     self._as_review_error(
                         error,
                         code="REVIEW_PUBLISH_FAILED",
-                        title="无法发布 review 结果",
+                        title=self.tr("Cannot publish review results"),
                         retryable=False,
                     )
                 )

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
 from headgaze_v01 import HeadGazeEngine
-from headgaze_v01.api.contracts import StartPreprocessingRequest
+from headgaze_v01.api.contracts import JobStatus, StartPreprocessingRequest
 from headgaze_v01.api.errors import HeadGazeError
-from headgaze_v01.domain.enums import JobStatus
-from headgaze_v01.preprocessing.config import (
+from headgaze_v01.api.preprocessing import (
     InterpolationConfig,
     PreprocessingConfig,
     SmoothingConfig,
@@ -21,6 +21,8 @@ from headgaze_v01.preprocessing.config import (
 from hmet_analyzer.application.dto.analysis import (
     InputStatusView,
     PreprocessingConfigView,
+    PreprocessingMethodView,
+    PreprocessingParameterView,
     PreprocessingRunSummaryView,
     ProvenanceView,
 )
@@ -30,23 +32,61 @@ from hmet_analyzer.application.ports.analysis_port import PreprocessingPort
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.infrastructure.v01.cancellation_adapter import to_v01_cancellation_token
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from PySide6.QtCore import QCoreApplication
+
+# Method parameter names that map onto stage config fields. Derived from the Core
+# models so a new registry parameter that is also a config field needs no change here.
+_STAGE_BOOKKEEPING_FIELDS = frozenset({"schema_version", "enabled", "method", "window_unit", "max_gap_unit"})
+_SMOOTHING_PARAM_FIELDS = frozenset(SmoothingConfig.model_fields) - _STAGE_BOOKKEEPING_FIELDS
+_INTERPOLATION_PARAM_FIELDS = frozenset(InterpolationConfig.model_fields) - _STAGE_BOOKKEEPING_FIELDS
+
+
+def _stage_params_to_fields(params: dict[str, Any], allowed: frozenset[str]) -> dict[str, Any]:
+    """Keep only parameters that are config fields and carry a value."""
+    return {key: value for key, value in params.items() if key in allowed and value is not None}
+
+
+def _config_fields_to_params(config: Any, allowed: frozenset[str]) -> dict[str, float | int]:
+    """Collect the non-empty method parameter fields of a stage config."""
+    result: dict[str, float | int] = {}
+    for name in sorted(allowed):
+        value = getattr(config, name, None)
+        if value is not None:
+            result[name] = value
+    return result
 
 
 def to_v01_preprocessing_config(view: PreprocessingConfigView) -> PreprocessingConfig:
-    """Convert GUI PreprocessingConfigView to V01 PreprocessingConfig domain model."""
+    """Convert GUI PreprocessingConfigView to V01 PreprocessingConfig domain model.
+
+    Parameter values come from ``*_params`` when present; otherwise the legacy
+    scalar fields are used, so views without ``*_params`` map exactly as before.
+    """
     validity = ValidityFilterConfig(
         enabled=view.validity_filter_enabled,
         method="gaze_valid" if view.validity_filter_enabled and view.validity_filter_method == "gaze_valid" else "none",
     )
+    smoothing_fields: dict[str, Any] = {
+        "window_ms": view.smoothing_window_ms if view.smoothing_enabled else None,
+    }
+    if view.smoothing_enabled:
+        smoothing_fields.update(_stage_params_to_fields(view.smoothing_params, _SMOOTHING_PARAM_FIELDS))
     smoothing = SmoothingConfig(
         enabled=view.smoothing_enabled,
         method=view.smoothing_filter if view.smoothing_enabled else "none",
-        window_ms=view.smoothing_window_ms if view.smoothing_enabled else None,
+        **smoothing_fields,
     )
+    interpolation_fields: dict[str, Any] = {
+        "max_gap_ms": view.interpolation_max_gap_ms if view.interpolation_enabled else None,
+    }
+    if view.interpolation_enabled:
+        interpolation_fields.update(
+            _stage_params_to_fields(view.interpolation_params, _INTERPOLATION_PARAM_FIELDS)
+        )
     interpolation = InterpolationConfig(
         enabled=view.interpolation_enabled,
         method=view.interpolation_method if view.interpolation_enabled else "none",
-        max_gap_ms=view.interpolation_max_gap_ms if view.interpolation_enabled else None,
+        **interpolation_fields,
     )
     return PreprocessingConfig(
         validity=validity,
@@ -69,6 +109,36 @@ def _from_v01_preprocessing_config(config: PreprocessingConfig) -> Preprocessing
         interpolation_enabled=interpolation.enabled,
         interpolation_method=interpolation.method if interpolation.enabled else "linear",
         interpolation_max_gap_ms=interpolation.max_gap_ms or 100,
+        smoothing_params=_config_fields_to_params(smoothing, _SMOOTHING_PARAM_FIELDS) if smoothing.enabled else {},
+        interpolation_params=(
+            _config_fields_to_params(interpolation, _INTERPOLATION_PARAM_FIELDS) if interpolation.enabled else {}
+        ),
+    )
+
+
+def _to_method_view(method: Any) -> PreprocessingMethodView:
+    """Map one Core ``PreprocessingMethodDTO`` onto the GUI method view."""
+    return PreprocessingMethodView(
+        stage=str(method.stage),
+        method_id=str(method.method_id),
+        display_name=str(method.display_name),
+        description=str(method.description or ""),
+        parameters=tuple(
+            PreprocessingParameterView(
+                name=str(p.name),
+                label=str(p.label),
+                kind=str(p.kind),
+                unit=p.unit,
+                default=p.default,
+                minimum=p.minimum,
+                maximum=p.maximum,
+                required=bool(p.required),
+                description=str(p.description or ""),
+            )
+            for p in method.parameters
+        ),
+        available=bool(method.available),
+        unavailable_reason=method.unavailable_reason,
     )
 
 
@@ -91,15 +161,22 @@ class V01PreprocessingAdapter(PreprocessingPort):
             issues.append(
                 UserError(
                     code="INVALID_PREPROCESSING_CONFIG",
-                    title="预处理配置无效",
+                    title=QCoreApplication.translate("V01PreprocessingAdapter", "Invalid preprocessing configuration"),
                     message=str(e),
                     retryable=True,
                 )
             )
         return issues
 
+    def list_preprocessing_methods(self) -> list[PreprocessingMethodView]:
+        try:
+            response = self._engine.list_preprocessing_methods()
+        except HeadGazeError as e:
+            raise map_v01_error(e) from e
+        return [_to_method_view(method) for method in response.methods]
+
     def _draft_path(self, project_id: str, recording_id: str) -> Path:
-        rec_dir = self._engine.filesystem_store.recording_path(project_id, recording_id)
+        rec_dir = self._engine.recording_path(project_id, recording_id)
         return rec_dir / "preprocessing_draft.json"
 
     def get_config(self, project_id: str, recording_id: str) -> PreprocessingConfigView:
@@ -114,8 +191,8 @@ class V01PreprocessingAdapter(PreprocessingPort):
             except (OSError, ValueError, ValidationError, json.JSONDecodeError) as e:
                 raise UserError(
                     code="PREPROCESSING_DRAFT_CORRUPTED",
-                    title="预处理草稿文件损坏",
-                    message=f"无法读取草稿文件 {path.name}，请检查或重置后再试。",
+                    title=QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing draft file corrupt"),
+                    message=QCoreApplication.translate("V01PreprocessingAdapter", "Cannot read the draft file {name}. Check or reset it and try again.").format(name=path.name),
                     retryable=True,
                 ) from e
         return PreprocessingConfigView()
@@ -182,16 +259,16 @@ class V01PreprocessingAdapter(PreprocessingPort):
             if summary.status == JobStatus.CANCELLED:
                 raise UserError(
                     code="PREPROCESSING_CANCELLED",
-                    title="预处理已取消",
-                    message="用户已取消预处理操作",
+                    title=QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing cancelled"),
+                    message=QCoreApplication.translate("V01PreprocessingAdapter", "The preprocessing was cancelled by the user"),
                     retryable=True,
                 )
 
             if summary.preprocess_run_id is None:
                 raise UserError(
                     code=summary.error_code or "PREPROCESSING_FAILED",
-                    title="预处理未完成",
-                    message=summary.error_message or "预处理未生成有效产物",
+                    title=QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing not finished"),
+                    message=summary.error_message or QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing produced no valid output"),
                     retryable=True,
                 )
 
@@ -205,8 +282,6 @@ class V01PreprocessingAdapter(PreprocessingPort):
         recording_id: str,
         preprocess_run_id: str | None = None,
     ) -> InputStatusView:
-        import pyarrow.parquet as pq
-
         try:
             processed_rows = None
             excluded_rows = None
@@ -214,62 +289,31 @@ class V01PreprocessingAdapter(PreprocessingPort):
             actual_prep_run_id = None
 
             if preprocess_run_id:
-                run_dir = self._engine.derived_run_store.preprocessing_run_dir(project_id, recording_id, preprocess_run_id)
+                run_dir = self._engine.preprocessing_run_dir(project_id, recording_id, preprocess_run_id)
                 parquet_path = run_dir / "gaze_samples_processed.parquet"
                 if not parquet_path.exists():
-                    raise UserError("INPUT_NOT_FOUND", "预处理产物未找到", f"未找到预处理数据: {parquet_path}", False)
-                meta = pq.read_metadata(parquet_path)
+                    raise UserError("INPUT_NOT_FOUND", QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing output not found"), QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessed data not found: {parquet_path}").format(parquet_path=parquet_path), False)
+                row_count = self._engine.read_parquet_row_count(parquet_path)
                 data_kind = "preprocessed"
                 actual_prep_run_id = preprocess_run_id
-                run_json_path = run_dir / "run.json"
-                if run_json_path.exists():
-                    try:
-                        with open(run_json_path, "r", encoding="utf-8") as f:
-                            run_info = json.load(f)
-                        processed_rows = run_info.get("processed_rows")
-                        excluded_rows = run_info.get("excluded_rows")
-                        reconstructed_rows = run_info.get("reconstructed_rows")
-                    except Exception:
-                        pass
+                run_counts = self._engine.read_preprocessing_run_counts(run_dir / "run.json")
+                processed_rows = run_counts.processed_rows
+                excluded_rows = run_counts.excluded_rows
+                reconstructed_rows = run_counts.reconstructed_rows
             else:
-                rec_dir = self._engine.filesystem_store.recording_path(project_id, recording_id)
+                rec_dir = self._engine.recording_path(project_id, recording_id)
                 parquet_path = rec_dir / "gaze_samples.parquet"
                 if not parquet_path.exists():
-                    raise UserError("INPUT_NOT_FOUND", "原始数据未找到", f"未找到录制数据: {parquet_path}", False)
-                meta = pq.read_metadata(parquet_path)
+                    raise UserError("INPUT_NOT_FOUND", QCoreApplication.translate("V01PreprocessingAdapter", "Raw data not found"), QCoreApplication.translate("V01PreprocessingAdapter", "Recording data not found: {parquet_path}").format(parquet_path=parquet_path), False)
+                row_count = self._engine.read_parquet_row_count(parquet_path)
                 data_kind = "canonical_raw"
 
-            row_count = meta.num_rows
-
             # Derive real duration from timestamp column rather than assuming 50Hz
-            duration_s = 0.0
-            if row_count > 0:
-                try:
-                    ts_table = pq.read_table(parquet_path, columns=["t_session_us"])
-                    ts_col = ts_table["t_session_us"]
-                    if len(ts_col) > 1:
-                        t_min = ts_col[0].as_py()
-                        t_max = ts_col[-1].as_py()
-                        if t_max > t_min:
-                            duration_s = (t_max - t_min) / 1_000_000.0
-                except Exception:
-                    duration_s = 0.0
+            duration_s = self._engine.read_session_duration_seconds(parquet_path, row_count)
 
             # Read true scene resolution from recording manifest if present
-            scene_res: tuple[int, int] | None = None
-            rec_dir = self._engine.filesystem_store.recording_path(project_id, recording_id)
-            manifest_file = rec_dir / "manifest.json"
-            if manifest_file.exists():
-                try:
-                    with open(manifest_file, "r", encoding="utf-8") as f:
-                        m_data = json.load(f)
-                    imp_run = m_data.get("import_run") or {}
-                    w = imp_run.get("scene_width_px")
-                    h = imp_run.get("scene_height_px")
-                    if w is not None and h is not None and w > 0 and h > 0:
-                        scene_res = (int(w), int(h))
-                except Exception:
-                    scene_res = None
+            rec_dir = self._engine.recording_path(project_id, recording_id)
+            scene_res = self._engine.read_scene_resolution_px(rec_dir / "manifest.json")
 
             return InputStatusView(
                 data_kind=data_kind,
@@ -287,14 +331,14 @@ class V01PreprocessingAdapter(PreprocessingPort):
         except Exception as e:
             if isinstance(e, UserError):
                 raise
-            raise UserError("INPUT_STATUS_FAILED", "读取数据状态失败", str(e), True) from e
+            raise UserError("INPUT_STATUS_FAILED", QCoreApplication.translate("V01PreprocessingAdapter", "Reading the data status failed"), str(e), True) from e
 
     def list_runs(
         self,
         project_id: str,
         recording_id: str,
     ) -> list[PreprocessingRunSummaryView]:
-        runs_dict = self._engine.derived_run_store.list_preprocessing_runs(project_id, recording_id)
+        runs_dict = self._engine.list_preprocessing_runs(project_id, recording_id)
         result: list[PreprocessingRunSummaryView] = []
         for d in runs_dict:
             result.append(
@@ -320,4 +364,4 @@ class V01PreprocessingAdapter(PreprocessingPort):
         for r in runs:
             if r.preprocess_run_id == preprocess_run_id:
                 return r
-        raise UserError("RUN_NOT_FOUND", "预处理记录未找到", f"未找到预处理 run '{preprocess_run_id}'", False)
+        raise UserError("RUN_NOT_FOUND", QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing record not found"), QCoreApplication.translate("V01PreprocessingAdapter", "Preprocessing run '{preprocess_run_id}' not found").format(preprocess_run_id=preprocess_run_id), False)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, List, Literal, Optional, TypeVar
+from typing import Any, List, Literal, Optional, TypeVar, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from headgaze_v01.domain.enums import JobStatus, PackageStatus, Severity
 from headgaze_v01.domain.validation import validate_utc_datetime
@@ -745,6 +745,33 @@ class PreprocessingJobSummary(JobSummary):
             raise ValueError("Succeeded preprocessing job must return preprocess_run_id")
         return self
 
+class PreprocessingParameterDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    label: str
+    kind: Literal["int", "float"]
+    unit: Optional[str] = None
+    default: Optional[Union[int, float]] = None
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
+    required: bool
+    description: str = ""
+
+class PreprocessingMethodDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal["validity", "smoothing", "interpolation"]
+    method_id: str
+    display_name: str
+    description: str
+    parameters: list[PreprocessingParameterDTO] = Field(default_factory=list)
+    available: bool
+    unavailable_reason: Optional[str] = None
+    source: str
+
+class PreprocessingMethodListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    methods: list[PreprocessingMethodDTO]
+
 class ListPreprocessingRunsRequest(BaseDTO):
     project_id: str
     recording_id: str
@@ -830,6 +857,7 @@ class SyncPreviewRecordingChoiceDTO(BaseDTO):
     event_run_available: bool = False
     has_external_video: bool = False
     mapping_available: bool = False
+    sync_transfer_available: bool = False
     unavailable_reason: Optional[str] = None
 
 class SyncPreviewRecordingChoiceListResponse(BaseDTO):
@@ -888,7 +916,7 @@ class SyncPreviewSettingsDTO(BaseDTO):
         "cross_fixation_keyframe_mast3r",
         "visual_control_cotracker",
         "legacy_anchor_tracking",
-    ] = "keyframe_mast3r"
+    ] = "cross_fixation_keyframe_mast3r"
     mapping_output_profile: Literal["standard", "results_only", "preview"] = "preview"
     enable_cotracker: bool = False
     local_homography_ransac_threshold_norm: float = Field(0.025, gt=0.0, le=0.2)
@@ -1001,7 +1029,7 @@ class RunSyncGazeTransferRequest(BaseDTO):
         "cross_fixation_keyframe_mast3r",
         "visual_control_cotracker",
         "legacy_anchor_tracking",
-    ] = "keyframe_mast3r"
+    ] = "cross_fixation_keyframe_mast3r"
     mapping_output_profile: Literal["standard", "results_only", "preview"] = "preview"
     local_homography_ransac_threshold_norm: float = Field(0.025, gt=0.0, le=0.2)
     enable_cotracker: bool = False
@@ -1236,6 +1264,13 @@ class SummaryRecordingDTO(BaseDTO):
     adapter_id: str
     created_at_utc: str
     gaze_rows_total: int = Field(0, ge=0)
+    # Share of imported gaze rows flagged valid; None when it cannot be read.
+    gaze_valid_percent: Optional[float] = Field(None, ge=0, le=100)
+    duration_s: Optional[float] = Field(None, ge=0)
+    native_events_available: bool = False
+    event_run_count: int = Field(0, ge=0)
+    mapping_status: Literal["none", "mapped", "published"] = "none"
+    epoch_status: Literal["none", "draft", "needs_review", "finalized"] = "none"
     scene_frames_total: Optional[int] = Field(None, ge=0)
     data_version: Optional[str] = None
     size_bytes: int = Field(0, ge=0)
@@ -1246,10 +1281,23 @@ class SummaryRecordingDTO(BaseDTO):
     external_video_reason: Optional[str] = None
 
 
+class SummaryActivityDTO(BaseDTO):
+    """One persisted project milestone, newest first in the Summary response."""
+
+    kind: Literal["import", "events", "aoi", "epoch"]
+    recording_id: str
+    participant_id: Optional[str] = None
+    at_utc: str
+    status: str = ""
+
+
 class SummaryRecordingListResponse(BaseDTO):
     project_id: str
     recordings: list[SummaryRecordingDTO] = Field(default_factory=list)
     total_count: int = Field(0, ge=0)
+    # Common raw-data folder of linked recordings; None when it was not recorded.
+    source_root: Optional[str] = None
+    recent_activity: list[SummaryActivityDTO] = Field(default_factory=list)
 
 
 class DiscoverImportRecordingsRequest(BaseDTO):
@@ -1428,11 +1476,38 @@ class EmptyProjectTrashRequest(BaseDTO):
     confirmation_token: str
 
 
+class ListProjectTrashRequest(BaseDTO):
+    project_id: str
+
+
+class TrashedRecordingDTO(BaseDTO):
+    """One whole recording that can be moved back out of project trash."""
+
+    trash_id: str
+    recording_id: str
+    participant_id: Optional[str] = None
+    trashed_at_utc: Optional[str] = None
+    size_bytes: int = Field(0, ge=0)
+    can_restore: bool = True
+    blocked_reason: Optional[str] = None
+
+
+class ProjectTrashResponse(BaseDTO):
+    project_id: str
+    recordings: list[TrashedRecordingDTO] = Field(default_factory=list)
+
+
+class RestoreRecordingRequest(BaseDTO):
+    project_id: str
+    trash_id: str
+    recording_id: str
+
+
 class RecordingDeletionReceiptDTO(BaseDTO):
     operation_id: str
     project_id: str
     recording_id: str
-    status: Literal["trashed", "purged", "blocked", "failed"]
+    status: Literal["trashed", "purged", "restored", "blocked", "failed"]
     deleted_source_ids: list[str] = Field(default_factory=list)
     trashed_paths: list[str] = Field(default_factory=list)
     cleaned_selection_recording_ids: list[str] = Field(default_factory=list)
@@ -1527,6 +1602,12 @@ class EpochSectionDTO(BaseDTO):
     created_at_utc: str
     supersedes_section_id: Optional[str] = None
     note: Optional[str] = None
+    origin: str = "manual"
+    review_status: str = "unreviewed"
+    source_zone_id: Optional[str] = None
+    source_zone_name: Optional[str] = None
+    overlap_trimmed: bool = False
+    can_restore_gps: bool = False
 
     @model_validator(mode="after")
     def validate_range(self) -> "EpochSectionDTO":
@@ -1648,6 +1729,33 @@ class FinalizeEpochSectionsRequest(BaseDTO):
     analysis_source_id: str = "original_scene"
 
 
+class SetEpochSectionReviewStatusRequest(BaseDTO):
+    project_id: str
+    recording_id: str
+    epoch_revision_id: str
+    section_id: str
+    review_status: Literal["unreviewed", "confirmed"]
+    analysis_source_id: str = "original_scene"
+
+
+class RestoreGpsEpochSectionRequest(BaseDTO):
+    project_id: str
+    recording_id: str
+    based_on_revision_id: str
+    section_id: str
+    video_sha256: str
+    total_frames: int = Field(ge=0)
+    frame_rate: float = Field(30.0, gt=0.0)
+    analysis_source_id: str = "original_scene"
+
+
+class PublishEpochReviewRequest(BaseDTO):
+    project_id: str
+    recording_id: str
+    epoch_revision_id: str
+    analysis_source_id: str = "original_scene"
+
+
 class ReopenEpochSectionsRequest(BaseDTO):
     project_id: str
     recording_id: str
@@ -1752,6 +1860,13 @@ class ImportExperimentMarkersRequest(BaseDTO):
     video_sha256: str = ""
     file_path: str
     profile: Optional[dict[str, Any]] = None
+
+
+class InitializeExperimentMarkersRequest(BaseDTO):
+    project_id: str
+    recording_id: str
+    analysis_source_id: str = "original_scene"
+    video_sha256: str = ""
 
 
 class AddManualMarkerRequest(BaseDTO):
@@ -1940,3 +2055,111 @@ class GpsTrackResponse(BaseDTO):
     origin_ns: Optional[int] = None
     failure_reason: Optional[str] = None
     skipped_rows: int = Field(0, ge=0)
+
+
+# GPS Geofence-driven Epoch segmentation contracts.
+class LatLonPointDTO(BaseDTO):
+    lat: float = Field(ge=-90.0, le=90.0)
+    lon: float = Field(ge=-180.0, le=180.0)
+
+
+class GeofenceZoneDTO(BaseDTO):
+    zone_id: str = ""
+    name: str
+    shape: Literal["circle", "polygon"]
+    center: Optional[LatLonPointDTO] = None
+    radius_m: Optional[float] = None
+    vertices: list[LatLonPointDTO] = Field(default_factory=list)
+    factor_id: str = ""
+    level_id: str = ""
+    priority: int = Field(1, ge=1)
+    min_dwell_ms: int = Field(500, ge=0)
+    gap_merge_ms: int = Field(1500, ge=0)
+    buffer_m: float = Field(3.0, ge=0.0)
+    color_hex: str = "#F59E0B"
+    enabled: bool = True
+
+
+class ProjectGeofenceSetDTO(BaseDTO):
+    schema_version: int = 1
+    project_id: str
+    geofence_revision_id: str = ""
+    design_revision_id: Optional[str] = None
+    updated_at_utc: str = ""
+    zones: list[GeofenceZoneDTO] = Field(default_factory=list)
+
+
+class GetGeofenceSetRequest(BaseDTO):
+    project_id: str
+
+
+class SaveGeofenceSetRequest(BaseDTO):
+    project_id: str
+    design_revision_id: Optional[str] = None
+    zones: list[GeofenceZoneDTO] = Field(default_factory=list)
+
+
+class GeofenceIntervalCandidateDTO(BaseDTO):
+    candidate_id: str
+    zone_id: str
+    zone_name: str
+    factor_id: str
+    level_id: str
+    display_name: str
+    color_hex: str = "#F59E0B"
+    start_frame_idx: int = Field(ge=0)
+    end_frame_idx: int = Field(ge=0)
+    start_time_us: int = Field(ge=0)
+    end_time_exclusive_us: int = Field(ge=0)
+    duration_ms: int = Field(ge=0)
+    point_count: int = Field(ge=0)
+    overlap_trimmed: bool = False
+
+
+class PreviewGeofenceEpochsRequest(BaseDTO):
+    project_id: str
+    recording_id: str
+    analysis_source_id: str = "original_scene"
+    total_frames: int = Field(0, ge=0)
+    frame_rate: Optional[float] = None
+    zones: Optional[list[GeofenceZoneDTO]] = None
+
+
+class GeofenceEpochPreviewDTO(BaseDTO):
+    project_id: str
+    recording_id: str
+    analysis_source_id: str = "original_scene"
+    aligned: bool = True
+    candidates: list[GeofenceIntervalCandidateDTO] = Field(default_factory=list)
+    zone_hit_counts: dict[str, int] = Field(default_factory=dict)
+    zone_duration_ms: dict[str, int] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class CommitGeofenceEpochsRequest(BaseDTO):
+    project_id: str
+    recording_id: str = ""
+    recording_ids: list[str] = Field(default_factory=list)
+    analysis_source_id: str = "original_scene"
+    design_revision_id: Optional[str] = None
+    replace_previous_gps: bool = True
+    zones: Optional[list[GeofenceZoneDTO]] = None
+
+
+class RecordingGeofenceCommitDTO(BaseDTO):
+    recording_id: str
+    status: Literal["committed", "skipped", "failed"]
+    epoch_revision_id: Optional[str] = None
+    added_count: int = Field(0, ge=0)
+    kept_manual_count: int = Field(0, ge=0)
+    replaced_gps_count: int = Field(0, ge=0)
+    reason: Optional[str] = None
+
+
+class CommitGeofenceEpochsResultDTO(BaseDTO):
+    project_id: str
+    primary_recording_id: str
+    results: list[RecordingGeofenceCommitDTO] = Field(default_factory=list)
+    primary_revision: Optional[EpochSectionRevisionDTO] = None
+    total_added_count: int = Field(0, ge=0)
+    warnings: list[str] = Field(default_factory=list)

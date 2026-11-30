@@ -10,6 +10,9 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
+from headgaze_v01 import native
+from headgaze_v01.application.aoi._native_masks import is_native_mask
+
 
 # ---------------------------------------------------------------------------
 # Spatial Support Helpers (P4S and Phase 7N)
@@ -57,8 +60,30 @@ def compute_signed_mask_distance(
 
 
 def compute_mask_core_iou(mask: np.ndarray | None, core_mask: np.ndarray) -> float:
+    return _compute_mask_core_iou_impl(mask, core_mask, use_native=True)
+
+
+def _compute_mask_core_iou_numpy(mask: np.ndarray | None, core_mask: np.ndarray) -> float:
+    """NumPy reference for :func:`compute_mask_core_iou`."""
+    return _compute_mask_core_iou_impl(mask, core_mask, use_native=False)
+
+
+def _compute_mask_core_iou_impl(
+    mask: np.ndarray | None, core_mask: np.ndarray, *, use_native: bool
+) -> float:
     if mask is None:
         return 0.0
+    # Same-shape 2-D bool/uint8 pairs only: NumPy would broadcast other shapes.
+    if (
+        use_native
+        and is_native_mask(mask)
+        and is_native_mask(core_mask)
+        and mask.shape == core_mask.shape
+    ):
+        counts = native.run("mask_iou_counts", (mask, core_mask), lambda: None)
+        if counts is not None:
+            inter, union = counts
+            return float(inter / union) if union > 0 else 0.0
     inter = np.logical_and(mask, core_mask).sum()
     union = np.logical_or(mask, core_mask).sum()
     return float(inter / union) if union > 0 else 0.0

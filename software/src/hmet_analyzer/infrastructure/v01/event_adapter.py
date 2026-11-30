@@ -6,8 +6,6 @@ from datetime import datetime, timezone
 import threading
 
 import numpy as np
-import pyarrow as pa
-import pyarrow.parquet as pq
 
 from headgaze_v01 import HeadGazeEngine
 from headgaze_v01.api.contracts import (
@@ -50,6 +48,8 @@ from hmet_analyzer.infrastructure.v01.cancellation_adapter import (
     to_v01_cancellation_token,
 )
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from hmet_analyzer.application.core_text import translate_core
+from PySide6.QtCore import QCoreApplication
 
 
 def _event_run_sort_key(run: EventRunDetailView) -> tuple[datetime, str]:
@@ -111,7 +111,7 @@ class V01EventAdapter(EventPort):
                     detector_kind=d.detector_kind,
                     requires_columns=tuple(d.requires_columns),
                     availability=d.availability,
-                    unavailable_reason=d.unavailable_reason,
+                    unavailable_reason=translate_core(d.unavailable_reason),
                 )
                 for d in res.detectors
             ]
@@ -135,7 +135,7 @@ class V01EventAdapter(EventPort):
                 issues=tuple(
                     UserError(
                         code=issue.code,
-                        title="事件检测输入问题",
+                        title=QCoreApplication.translate("V01EventAdapter", "Event detection input problem"),
                         message=issue.message,
                         retryable=True,
                     )
@@ -183,8 +183,8 @@ class V01EventAdapter(EventPort):
             if summary.event_run_id is None:
                 raise UserError(
                     code=summary.error_code or "EVENT_DETECTION_INCOMPLETE",
-                    title="事件检测未完成",
-                    message=summary.error_message or "事件检测没有生成结果。",
+                    title=QCoreApplication.translate("V01EventAdapter", "Event detection not finished"),
+                    message=summary.error_message or QCoreApplication.translate("V01EventAdapter", "Event detection produced no result."),
                     retryable=True,
                 )
             latest_run = self._engine.get_event_run(GetEventRunRequest(
@@ -342,7 +342,7 @@ class V01EventAdapter(EventPort):
                         denominator=m.denominator,
                         source=m.source,
                         available=m.available,
-                        unavailable_reason=m.unavailable_reason,
+                        unavailable_reason=translate_core(m.unavailable_reason),
                     )
                     for m in res.quality_metrics
                 ),
@@ -428,7 +428,6 @@ class V01EventAdapter(EventPort):
         project_id: str,
     ) -> list[RecordingEligibilityView]:
         try:
-            store = getattr(self._engine, "store", None) or getattr(self._engine, "filesystem_store", None)
             with self._eligibility_lock(project_id):
                 source_values = tuple(
                     self._engine.list_sync_preview_recording_choices(
@@ -439,7 +438,7 @@ class V01EventAdapter(EventPort):
                 signature_parts: list[object] = []
                 for source in source_values:
                     rec_id = str(source.recording_id)
-                    rec_path = store.recording_path(project_id, rec_id)
+                    rec_path = self._engine.recording_path(project_id, rec_id)
                     gaze_path = rec_path / "gaze_samples.parquet"
                     signature_parts.append(
                         (
@@ -458,7 +457,7 @@ class V01EventAdapter(EventPort):
                 # The lightweight sync catalog enumerates recording identity
                 # and video availability without probing or hashing scene media.
                 for r_id in (str(source.recording_id) for source in source_values):
-                    rec_path = store.recording_path(project_id, r_id)
+                    rec_path = self._engine.recording_path(project_id, r_id)
                     gaze_path = rec_path / "gaze_samples.parquet"
                     has_gaze = gaze_path.exists()
                     subject_id = r_id
@@ -468,39 +467,28 @@ class V01EventAdapter(EventPort):
                     invalid_percent = 0.0
                     gaze_readable = False
                     if has_gaze:
-                        try:
-                            table = pq.read_table(gaze_path, columns=["t_session_us", "gaze_valid", "participant_label"])
-                            times = np.asarray(table["t_session_us"].to_numpy(), dtype=np.int64)
-                            valid = np.asarray(table["gaze_valid"].to_numpy(), dtype=bool)
-                            if table.num_rows:
-                                gaze_readable = True
-                                label = table["participant_label"][0].as_py()
-                                if label:
-                                    subject_id = str(label)
-                                valid_percent = float(valid.mean() * 100.0)
-                                invalid_percent = 100.0 - valid_percent
-                                if len(times) > 1:
-                                    delta_us = np.diff(times)
-                                    positive = delta_us[delta_us > 0]
-                                    if len(positive):
-                                        sampling_rate = float(1_000_000.0 / np.median(positive))
-                                duration_us = max(0, int(times.max()) - int(times.min()))
-                                total_seconds = duration_us / 1_000_000.0
-                                minutes, seconds = divmod(int(total_seconds), 60)
-                                duration_str = f"{minutes // 60:02d}:{minutes % 60:02d}:{seconds:02d}"
-                        except (OSError, ValueError, KeyError, pa.ArrowInvalid):
-                            gaze_readable = False
+                        summary = self._engine.summarize_gaze_samples(gaze_path)
+                        gaze_readable = summary.readable
+                        if summary.subject_label:
+                            subject_id = summary.subject_label
+                        valid_percent = summary.valid_percent
+                        invalid_percent = summary.invalid_percent
+                        sampling_rate = summary.sampling_rate_hz
+                        if summary.duration_us is not None:
+                            total_seconds = summary.duration_us / 1_000_000.0
+                            minutes, seconds = divmod(int(total_seconds), 60)
+                            duration_str = f"{minutes // 60:02d}:{minutes % 60:02d}:{seconds:02d}"
 
                     source = source_by_recording.get(r_id)
                     video_available = bool(source and source.video_available)
                     is_ready = bool(has_gaze and gaze_readable)
                     reasons = []
                     if not has_gaze:
-                        reasons.append("gaze_samples.parquet missing")
+                        reasons.append(QCoreApplication.translate("V01EventAdapter", "gaze_samples.parquet missing"))
                     elif not gaze_readable:
-                        reasons.append("gaze_samples.parquet is empty or unreadable")
+                        reasons.append(QCoreApplication.translate("V01EventAdapter", "gaze_samples.parquet is empty or unreadable"))
                     if not video_available:
-                        reasons.append("scene video unavailable")
+                        reasons.append(QCoreApplication.translate("V01EventAdapter", "scene video unavailable"))
                     rec_views.append(
                         RecordingEligibilityView(
                             recording_id=r_id,
@@ -525,7 +513,7 @@ class V01EventAdapter(EventPort):
         except Exception as exc:
             raise UserError(
                 "ELIGIBILITY_BACKEND_FAILED",
-                "无法读取录制资格",
+                QCoreApplication.translate("V01EventAdapter", "Cannot read recording eligibility"),
                 str(exc),
                 True,
             ) from exc
@@ -557,7 +545,7 @@ class V01EventAdapter(EventPort):
         
         if batch_run_id:
             try:
-                batch_file = self._engine.derived_store.batch_run_file(project_id, batch_run_id)
+                batch_file = self._engine.batch_run_file(project_id, batch_run_id)
                 if batch_file.exists():
                     with open(batch_file, "r", encoding="utf-8") as f:
                         bdata = json.load(f)
@@ -592,17 +580,17 @@ class V01EventAdapter(EventPort):
                     batch_rec_err = bres["error_message"]
                     if batch_rec_status == "COMPLETED" and not target_event_run_id:
                         batch_rec_status = "FAILED"
-                        batch_rec_err = batch_rec_err or "Batch marked completed without an event run artifact"
+                        batch_rec_err = batch_rec_err or QCoreApplication.translate("V01EventAdapter", "Batch marked completed without an event run artifact")
                 elif batch_run_id:
                     if batch_status in {"RUNNING", "PENDING"}:
                         batch_rec_status = "PENDING"
-                        batch_rec_err = "Batch is still running or was interrupted before this result was persisted"
+                        batch_rec_err = QCoreApplication.translate("V01EventAdapter", "Batch is still running or was interrupted before this result was persisted")
                     elif batch_status == "CANCELLED":
                         batch_rec_status = "CANCELLED"
-                        batch_rec_err = "Batch was cancelled before this result was persisted"
+                        batch_rec_err = QCoreApplication.translate("V01EventAdapter", "Batch was cancelled before this result was persisted")
                     else:
                         batch_rec_status = "FAILED"
-                        batch_rec_err = "No result was persisted for this recording in the batch run"
+                        batch_rec_err = QCoreApplication.translate("V01EventAdapter", "No result was persisted for this recording in the batch run")
 
                 if not batch_run_id and not target_event_run_id:
                     runs = self.list_event_runs(project_id, r_id)
@@ -631,10 +619,10 @@ class V01EventAdapter(EventPort):
                     warning = ""
                     if inv_pct > 15.0:
                         status = "Warning"
-                        warning = f"High invalid samples ({inv_pct:.1f}%)"
+                        warning = QCoreApplication.translate("V01EventAdapter", "High invalid samples ({inv_pct:.1f}%)").format(inv_pct=inv_pct)
                     elif fix_cnt < 50:
                         status = "Warning"
-                        warning = f"Unusually low fixation count ({fix_cnt})"
+                        warning = QCoreApplication.translate("V01EventAdapter", "Unusually low fixation count ({fix_cnt})").format(fix_cnt=fix_cnt)
 
                     dur_str = "—"
                     if getattr(qa, "time_window_us", None) and len(qa.time_window_us) == 2:
@@ -666,7 +654,7 @@ class V01EventAdapter(EventPort):
                         "CANCELLED": "Cancelled",
                         "FAILED": "Failed",
                     }.get(str(batch_rec_status).upper(), "Pending")
-                    warning = batch_rec_err or f"Batch target status: {batch_rec_status}"
+                    warning = batch_rec_err or QCoreApplication.translate("V01EventAdapter", "Batch target status: {batch_rec_status}").format(batch_rec_status=batch_rec_status)
                     row = RecordingResultRowView(
                         subject_id=subject_by_recording.get(r_id, r_id),
                         recording_id=r_id,
@@ -692,7 +680,7 @@ class V01EventAdapter(EventPort):
                         mean_fix_dur_ms=0.0,
                         invalid_percent=0.0,
                         status="Failed",
-                        warning_reason="Could not retrieve run data",
+                        warning_reason=QCoreApplication.translate("V01EventAdapter", "Could not retrieve run data"),
                         event_run_id="",
                     )
                     rows.append(row)
@@ -722,12 +710,12 @@ class V01EventAdapter(EventPort):
                 recordings=(),
                 latest_event_run=None,
                 is_ready_for_analysis=False,
-                gatekeeping_reason="No completed event runs are available",
+                gatekeeping_reason=QCoreApplication.translate("V01EventAdapter", "No completed event runs are available"),
                 metric_unavailable_reasons={
-                    "fixations": "No completed event run contains fixation metrics",
-                    "fixation_duration": "No completed event run contains fixation-duration metrics",
-                    "saccades": "No completed event run contains saccade metrics",
-                    "invalid_samples": "No completed event run contains invalid-sample metrics",
+                    "fixations": QCoreApplication.translate("V01EventAdapter", "No completed event run contains fixation metrics"),
+                    "fixation_duration": QCoreApplication.translate("V01EventAdapter", "No completed event run contains fixation-duration metrics"),
+                    "saccades": QCoreApplication.translate("V01EventAdapter", "No completed event run contains saccade metrics"),
+                    "invalid_samples": QCoreApplication.translate("V01EventAdapter", "No completed event run contains invalid-sample metrics"),
                 },
             )
 
@@ -751,13 +739,13 @@ class V01EventAdapter(EventPort):
 
         metric_reasons = {}
         if not fixations_list:
-            metric_reasons["fixations"] = "No completed event run contains fixation metrics"
+            metric_reasons["fixations"] = QCoreApplication.translate("V01EventAdapter", "No completed event run contains fixation metrics")
         if not durations_list:
-            metric_reasons["fixation_duration"] = "No completed event run contains fixation-duration metrics"
+            metric_reasons["fixation_duration"] = QCoreApplication.translate("V01EventAdapter", "No completed event run contains fixation-duration metrics")
         if not saccades_list:
-            metric_reasons["saccades"] = "No completed event run contains saccade metrics"
+            metric_reasons["saccades"] = QCoreApplication.translate("V01EventAdapter", "No completed event run contains saccade metrics")
         if not invalid_list:
-            metric_reasons["invalid_samples"] = "No completed event run contains invalid-sample metrics"
+            metric_reasons["invalid_samples"] = QCoreApplication.translate("V01EventAdapter", "No completed event run contains invalid-sample metrics")
         
         if not batch_id_to_report:
             batch_id_to_report = latest_run.event_run_id if latest_run else (rows[0].event_run_id if rows else "")
@@ -801,9 +789,9 @@ class V01EventAdapter(EventPort):
                 ""
                 if len(comps) > 0
                 else (
-                    "Batch is still running or incomplete"
+                    QCoreApplication.translate("V01EventAdapter", "Batch is still running or incomplete")
                     if batch_status in {"RUNNING", "PENDING"}
-                    else "No successfully completed recordings"
+                    else QCoreApplication.translate("V01EventAdapter", "No successfully completed recordings")
                 )
             ),
             metric_unavailable_reasons=metric_reasons,

@@ -6,6 +6,7 @@ from typing import Protocol, Sequence
 
 from hmet_analyzer.application.dto.summary_recording import (
     AnalysisSourceArtifactInventoryView,
+    ProjectTrashView,
     RecordingDeletionPreviewView,
     RecordingDeletionReceiptView,
 )
@@ -63,4 +64,17 @@ class RecordingManagementPort(Protocol):
         confirmation_token: str,
     ) -> RecordingDeletionReceiptView:
         """Permanently remove only this project's recoverable trash."""
+        ...
+
+    def list_project_trash(self, project_id: str) -> ProjectTrashView:
+        """List whole recordings that can be restored from project trash."""
+        ...
+
+    def restore_recording(
+        self,
+        project_id: str,
+        trash_id: str,
+        recording_id: str,
+    ) -> RecordingDeletionReceiptView:
+        """Move one trashed recording back without overwriting anything."""
         ...

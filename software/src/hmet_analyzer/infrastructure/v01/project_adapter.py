@@ -38,7 +38,7 @@ class V01ProjectAdapter(ProjectPort):
                 recording_count=summary.recording_count,
                 last_active_recording_id=summary.last_active_recording_id,
                 description=summary.description,
-                project_path=str(self._engine.filesystem_store.project_path(summary.project_id)),
+                project_path=str(self._engine.project_path(summary.project_id)),
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e
@@ -58,7 +58,7 @@ class V01ProjectAdapter(ProjectPort):
                     recording_count=p.recording_count,
                     last_active_recording_id=p.last_active_recording_id,
                     description=p.description,
-                    project_path=str(self._engine.filesystem_store.project_path(p.project_id)),
+                    project_path=str(self._engine.project_path(p.project_id)),
                 )
                 for p in res.projects
             ]
@@ -76,7 +76,7 @@ class V01ProjectAdapter(ProjectPort):
                 recording_count=summary.recording_count,
                 last_active_recording_id=summary.last_active_recording_id,
                 description=summary.description,
-                project_path=str(self._engine.filesystem_store.project_path(summary.project_id)),
+                project_path=str(self._engine.project_path(summary.project_id)),
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e
@@ -99,7 +99,7 @@ class V01ProjectAdapter(ProjectPort):
                 recording_count=summary.recording_count,
                 last_active_recording_id=summary.last_active_recording_id,
                 description=summary.description,
-                project_path=str(self._engine.filesystem_store.project_path(summary.project_id)),
+                project_path=str(self._engine.project_path(summary.project_id)),
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e

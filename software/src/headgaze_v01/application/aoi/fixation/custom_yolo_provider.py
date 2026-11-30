@@ -92,7 +92,15 @@ class CustomYoloProvider:
 
     @staticmethod
     def _default_factory(weights_path: Path) -> Any:
-        from ultralytics import YOLO
+        from headgaze_v01.application.asset_paths import prepare_ultralytics_import
+
+        prepare_ultralytics_import()
+        try:
+            from ultralytics import YOLO
+        except ImportError as exc:
+            raise RuntimeError(
+                "Ultralytics library is missing; download it from Settings > Model checkpoints."
+            ) from exc
 
         return YOLO(str(weights_path))
 

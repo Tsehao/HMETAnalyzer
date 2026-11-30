@@ -7,6 +7,7 @@ from typing import Protocol
 from hmet_analyzer.application.dto.analysis import (
     InputStatusView,
     PreprocessingConfigView,
+    PreprocessingMethodView,
     PreprocessingRunSummaryView,
     ProvenanceView,
 )
@@ -25,6 +26,10 @@ class PreprocessingPort(Protocol):
 
     def validate_config(self, config: PreprocessingConfigView) -> list[UserError]:
         """Validate preprocessing parameters returning UserErrors if any."""
+        ...
+
+    def list_preprocessing_methods(self) -> list[PreprocessingMethodView]:
+        """Return every registered validity/smoothing/interpolation method with its parameters."""
         ...
 
     def get_config(self, project_id: str, recording_id: str) -> PreprocessingConfigView:

@@ -16,6 +16,9 @@ from headgaze_v01.domain.manifests import RecordingManifest
 VIDEO_EXTENSIONS = frozenset(
     {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".mpg", ".mpeg", ".ts"}
 )
+AUDIO_EXTENSIONS = frozenset(
+    {".aac", ".wav", ".m4a", ".mp3", ".flac", ".ogg"}
+)
 MEDIA_MANIFEST_NAME = "media_links.json"
 
 
@@ -23,9 +26,19 @@ def is_video_media(path: Path) -> bool:
     return Path(path).suffix.casefold() in VIDEO_EXTENSIONS
 
 
+def is_audio_media(path: Path) -> bool:
+    return Path(path).suffix.casefold() in AUDIO_EXTENSIONS
+
+
+def is_relative_linked_media(path: Path) -> bool:
+    return is_video_media(path) or is_audio_media(path)
+
+
 def media_role_for_path(path: Path) -> str:
+    if is_audio_media(path):
+        return "audio"
     stem = Path(path).stem.casefold().replace("-", "_")
-    if stem in {"scene", "sceneview", "scene_video", "world"}:
+    if stem in {"scene", "sceneview", "scene_video", "world", "session_merged"}:
         return "scene"
     if stem in {"eye", "eyevideo", "eye_video", "pupil", "pupil_video"}:
         return "eye"

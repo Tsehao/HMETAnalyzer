@@ -1,0 +1,551 @@
+"""Stdlib-only HTTPS asset downloader with first-party host verification.
+
+Provides:
+- Official upstream domain allowlist validation (including redirect hops).
+- Dual-mode writable directory resolution: Mode A (Windows EXE install dir if
+  writable, else %LOCALAPPDATA% fallback) and Mode B (GitHub source checkout).
+- HTTP Range resume onto a ``*.part`` temporary file, free-disk precheck,
+  streaming SHA-256 verification, cancellation, and atomic ``os.replace``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import os
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from headgaze_v01.application.asset_paths import software_root
+
+logger = logging.getLogger(__name__)
+
+_CHUNK_BYTES = 64 * 1024
+_PROGRESS_INTERVAL_SEC = 0.15
+_USER_AGENT = "HMETAnalyzer/0.1.5"
+
+ALLOWED_DOWNLOAD_HOSTS: frozenset[str] = frozenset(
+    {
+        "github.com",
+        "codeload.github.com",
+        "raw.githubusercontent.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "dl.fbaipublicfiles.com",
+        "download.europe.naverlabs.com",
+        "download.pytorch.org",
+        "huggingface.co",
+        "hf.co",
+    }
+)
+
+ALLOWED_DOWNLOAD_HOST_SUFFIXES: tuple[str, ...] = (
+    ".cdn.hf.co",
+    ".xethub.hf.co",
+    ".githubusercontent.com",
+)
+
+
+class UnsafeDownloadUrlError(ValueError):
+    """Raised when a URL or HTTP redirect targets a non-HTTPS or non-official host."""
+
+
+@dataclass(frozen=True)
+class DownloadProgress:
+    """Progress update emitted while downloading, verifying, or extracting."""
+
+    bytes_downloaded: int
+    total_bytes: int
+    speed_bps: float
+    phase: str = "downloading"  # "downloading" | "verifying" | "extracting"
+
+
+@dataclass(frozen=True)
+class DownloadResult:
+    """Outcome of one official-source download operation."""
+
+    ok: bool
+    dest_path: Path | None
+    reason: str  # "ok"|"cancelled"|"unsafe_url"|"disk_full"|"network_error"|"size_mismatch"|"hash_mismatch"|"permission_error"
+    message: str
+    bytes_downloaded: int = 0
+    sha256: str = ""
+
+
+def _is_localhost(hostname: str) -> bool:
+    return hostname in {"127.0.0.1", "localhost", "::1"}
+
+
+def validate_official_url(
+    url: str,
+    *,
+    allow_untrusted_localhost: bool = False,
+) -> str:
+    """Validate that *url* uses HTTPS and points to an allowlisted official host."""
+    raw = str(url or "").strip()
+    if not raw:
+        raise UnsafeDownloadUrlError("Download URL is empty.")
+    parsed = urllib.parse.urlparse(raw)
+    scheme = parsed.scheme.lower()
+    host = (parsed.hostname or "").lower()
+    if not host:
+        raise UnsafeDownloadUrlError(f"Download URL has no host: {raw}")
+
+    if allow_untrusted_localhost and _is_localhost(host) and scheme in {"http", "https"}:
+        return raw
+
+    if scheme != "https":
+        raise UnsafeDownloadUrlError(
+            f"Only HTTPS official URLs are permitted (got scheme '{scheme}'): {raw}"
+        )
+    if host in ALLOWED_DOWNLOAD_HOSTS or any(
+        host.endswith(suffix) for suffix in ALLOWED_DOWNLOAD_HOST_SUFFIXES
+    ):
+        return raw
+    raise UnsafeDownloadUrlError(
+        f"Host '{host}' is not in the verified first-party download allowlist: {raw}"
+    )
+
+
+class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Reject HTTP redirects whose target host leaves the official allowlist."""
+
+    def __init__(self, *, allow_untrusted_localhost: bool = False) -> None:
+        super().__init__()
+        self._allow_untrusted_localhost = allow_untrusted_localhost
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        absolute_target = urllib.parse.urljoin(req.full_url, str(newurl))
+        validate_official_url(
+            absolute_target,
+            allow_untrusted_localhost=self._allow_untrusted_localhost,
+        )
+        return super().redirect_request(req, fp, code, msg, headers, absolute_target)
+
+
+def _default_user_assets_dir() -> Path:
+    if sys.platform == "win32":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app_data:
+            return (Path(local_app_data) / "HMET Analyzer" / "assets").resolve()
+    xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
+    if xdg_data:
+        return (Path(xdg_data) / "HMET Analyzer" / "assets").resolve()
+    return (Path.home() / ".hmet_analyzer" / "assets").resolve()
+
+
+def probe_directory_writable(directory: str | Path) -> bool:
+    """Return True if a temporary probe file can actually be written & deleted."""
+    try:
+        candidate = Path(directory).expanduser().resolve()
+    except OSError:
+        return False
+
+    probe_dir = candidate
+    created_probe_dir = False
+    while not probe_dir.exists():
+        parent = probe_dir.parent
+        if parent == probe_dir:
+            return False
+        probe_dir = parent
+
+    # If the target itself already exists, test inside it directly; if we had to
+    # walk up, verify we can create directories or write into the nearest parent.
+    if not probe_dir.is_dir():
+        return False
+
+    if not candidate.exists():
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            created_probe_dir = True
+            probe_dir = candidate
+        except OSError:
+            return False
+
+    probe_file = probe_dir / f".hmet_write_probe_{os.getpid()}_{time.monotonic_ns()}.tmp"
+    try:
+        with probe_file.open("wb") as handle:
+            handle.write(b"1")
+        return True
+    except OSError:
+        return False
+    finally:
+        try:
+            if probe_file.exists():
+                probe_file.unlink()
+        except OSError:
+            pass
+        if created_probe_dir:
+            # Remove empty directory we created only for probing if convenient;
+            # ignore errors if anything else is inside.
+            try:
+                candidate.rmdir()
+            except OSError:
+                pass
+
+
+def resolve_default_download_root(
+    *,
+    custom_root: str | Path | None = None,
+    frozen: bool | None = None,
+    app_root: str | Path | None = None,
+    user_data_root: str | Path | None = None,
+) -> tuple[Path, str]:
+    """Determine the target root directory for downloaded assets.
+
+    Returns ``(resolved_root, mode)`` where ``mode`` is one of:
+    - ``"custom"``: explicit user-configured directory
+    - ``"exe_install_dir"``: Mode A writable Windows EXE install root
+    - ``"source_repo"``: Mode B GitHub source checkout ``software/`` root
+    - ``"user_fallback"``: ``%LOCALAPPDATA%\\HMET Analyzer\\assets`` fallback
+      when install dir / source dir is read-only
+    """
+    custom = str(custom_root or "").strip()
+    if custom:
+        return Path(custom).expanduser().resolve(), "custom"
+
+    fallback = (
+        Path(user_data_root).expanduser().resolve()
+        if user_data_root
+        else _default_user_assets_dir()
+    )
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else bool(frozen)
+
+    if is_frozen:
+        exe_root = (
+            Path(app_root).expanduser().resolve()
+            if app_root
+            else Path(sys.executable).resolve().parent
+        )
+        if probe_directory_writable(exe_root):
+            return exe_root, "exe_install_dir"
+        return fallback, "user_fallback"
+
+    src_root = (
+        Path(app_root).expanduser().resolve()
+        if app_root
+        else software_root().resolve()
+    )
+    if probe_directory_writable(src_root):
+        return src_root, "source_repo"
+    return fallback, "user_fallback"
+
+
+def _free_space_bytes(path: Path) -> int | None:
+    target = path
+    while not target.exists():
+        parent = target.parent
+        if parent == target:
+            break
+        target = parent
+    try:
+        return int(shutil.disk_usage(target).free)
+    except OSError:
+        return None
+
+
+def _streaming_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            chunk = handle.read(_CHUNK_BYTES)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _unlink_quiet(path: Path) -> None:
+    try:
+        if path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def download_file(
+    url: str,
+    dest_path: str | Path,
+    *,
+    expected_size: int | None = None,
+    expected_sha256: str | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    progress_cb: Callable[[DownloadProgress], None] | None = None,
+    timeout_sec: float = 30.0,
+    max_retries: int = 2,
+    allow_untrusted_localhost: bool = False,
+) -> DownloadResult:
+    """Download *url* to *dest_path* using HTTPS allowlist, Range resume, & SHA-256."""
+    try:
+        validated_url = validate_official_url(
+            url, allow_untrusted_localhost=allow_untrusted_localhost
+        )
+    except UnsafeDownloadUrlError as error:
+        return DownloadResult(
+            ok=False, dest_path=None, reason="unsafe_url", message=str(error)
+        )
+
+    target = Path(dest_path).expanduser().resolve()
+    if not probe_directory_writable(target.parent):
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="permission_error",
+            message=f"Destination directory is not writable: {target.parent}",
+        )
+
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="permission_error",
+            message=f"Could not create directory {target.parent}: {error}",
+        )
+
+    part_path = target.with_name(target.name + ".part")
+    existing_part_size = part_path.stat().st_size if part_path.is_file() else 0
+
+    if expected_size is not None and expected_size > 0:
+        if existing_part_size > expected_size:
+            _unlink_quiet(part_path)
+            existing_part_size = 0
+        free_bytes = _free_space_bytes(target.parent)
+        needed_bytes = int(expected_size * 1.25) - existing_part_size
+        if free_bytes is not None and free_bytes < max(0, needed_bytes):
+            return DownloadResult(
+                ok=False,
+                dest_path=None,
+                reason="disk_full",
+                message=(
+                    f"Insufficient disk space in {target.parent} "
+                    f"(free={free_bytes} B, required>={needed_bytes} B)."
+                ),
+            )
+
+    if cancel_check is not None and cancel_check():
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="cancelled",
+            message="Download cancelled before starting.",
+            bytes_downloaded=existing_part_size,
+        )
+
+    opener = urllib.request.build_opener(
+        _ValidatingRedirectHandler(
+            allow_untrusted_localhost=allow_untrusted_localhost
+        )
+    )
+
+    last_error: Exception | None = None
+    for attempt in range(max(0, int(max_retries)) + 1):
+        if cancel_check is not None and cancel_check():
+            return DownloadResult(
+                ok=False,
+                dest_path=None,
+                reason="cancelled",
+                message="Download cancelled by user.",
+                bytes_downloaded=part_path.stat().st_size if part_path.is_file() else 0,
+            )
+
+        resume_from = part_path.stat().st_size if part_path.is_file() else 0
+        headers = {"User-Agent": _USER_AGENT}
+        if resume_from > 0 and (expected_size is None or resume_from < expected_size):
+            headers["Range"] = f"bytes={resume_from}-"
+        elif expected_size is not None and resume_from == expected_size and expected_size > 0:
+            # Part file is already full size; skip straight to verification below.
+            break
+
+        req = urllib.request.Request(validated_url, headers=headers)
+        try:
+            with opener.open(req, timeout=timeout_sec) as resp:
+                status = getattr(resp, "status", 200) or 200
+                final_url = resp.geturl()
+                validate_official_url(
+                    final_url, allow_untrusted_localhost=allow_untrusted_localhost
+                )
+
+                appending = status == 206 and resume_from > 0
+                if not appending:
+                    resume_from = 0
+
+                content_len_hdr = resp.headers.get("Content-Length")
+                try:
+                    stream_len = int(content_len_hdr) if content_len_hdr else 0
+                except ValueError:
+                    stream_len = 0
+
+                total_bytes = (
+                    int(expected_size)
+                    if expected_size and expected_size > 0
+                    else (resume_from + stream_len if stream_len > 0 else 0)
+                )
+
+                # If Content-Length was unknown before request, check disk now.
+                if expected_size is None and total_bytes > 0:
+                    free_bytes = _free_space_bytes(target.parent)
+                    needed = int(total_bytes * 1.25) - resume_from
+                    if free_bytes is not None and free_bytes < max(0, needed):
+                        return DownloadResult(
+                            ok=False,
+                            dest_path=None,
+                            reason="disk_full",
+                            message=(
+                                f"Insufficient disk space in {target.parent} "
+                                f"(free={free_bytes} B, required>={needed} B)."
+                            ),
+                        )
+
+                downloaded = resume_from
+                started_at = time.monotonic()
+                session_bytes = 0
+                last_progress_at = 0.0
+
+                mode = "ab" if appending else "wb"
+                with part_path.open(mode) as handle:
+                    while True:
+                        if cancel_check is not None and cancel_check():
+                            return DownloadResult(
+                                ok=False,
+                                dest_path=None,
+                                reason="cancelled",
+                                message="Download cancelled by user.",
+                                bytes_downloaded=downloaded,
+                            )
+                        chunk = resp.read(_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                        downloaded += len(chunk)
+                        session_bytes += len(chunk)
+                        now = time.monotonic()
+                        if progress_cb is not None and (
+                            now - last_progress_at >= _PROGRESS_INTERVAL_SEC
+                        ):
+                            elapsed = max(0.001, now - started_at)
+                            progress_cb(
+                                DownloadProgress(
+                                    bytes_downloaded=downloaded,
+                                    total_bytes=total_bytes,
+                                    speed_bps=session_bytes / elapsed,
+                                    phase="downloading",
+                                )
+                            )
+                            last_progress_at = now
+
+                if progress_cb is not None:
+                    elapsed = max(0.001, time.monotonic() - started_at)
+                    progress_cb(
+                        DownloadProgress(
+                            bytes_downloaded=downloaded,
+                            total_bytes=total_bytes or downloaded,
+                            speed_bps=session_bytes / elapsed,
+                            phase="downloading",
+                        )
+                    )
+                last_error = None
+                break
+        except UnsafeDownloadUrlError as error:
+            _unlink_quiet(part_path)
+            return DownloadResult(
+                ok=False, dest_path=None, reason="unsafe_url", message=str(error)
+            )
+        except urllib.error.HTTPError as error:
+            if error.code == 416 and part_path.is_file():
+                _unlink_quiet(part_path)
+            last_error = error
+        except (OSError, urllib.error.URLError) as error:
+            last_error = error
+
+        if attempt < max_retries:
+            backoff = 0.5 * (2**attempt)
+            deadline = time.monotonic() + backoff
+            while time.monotonic() < deadline:
+                if cancel_check is not None and cancel_check():
+                    return DownloadResult(
+                        ok=False,
+                        dest_path=None,
+                        reason="cancelled",
+                        message="Download cancelled by user.",
+                        bytes_downloaded=part_path.stat().st_size if part_path.is_file() else 0,
+                    )
+                time.sleep(0.05)
+
+    if last_error is not None:
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="network_error",
+            message=f"Download failed from {validated_url}: {last_error}",
+            bytes_downloaded=part_path.stat().st_size if part_path.is_file() else 0,
+        )
+
+    actual_size = part_path.stat().st_size if part_path.is_file() else 0
+    if expected_size is not None and expected_size > 0 and actual_size != expected_size:
+        _unlink_quiet(part_path)
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="size_mismatch",
+            message=(
+                f"Downloaded size mismatch for {target.name}: "
+                f"expected {expected_size} B, got {actual_size} B."
+            ),
+            bytes_downloaded=actual_size,
+        )
+
+    if progress_cb is not None:
+        progress_cb(
+            DownloadProgress(
+                bytes_downloaded=actual_size,
+                total_bytes=expected_size or actual_size,
+                speed_bps=0.0,
+                phase="verifying",
+            )
+        )
+
+    actual_sha256 = _streaming_sha256(part_path)
+    expected_norm = str(expected_sha256 or "").strip().lower()
+    if expected_norm and actual_sha256 != expected_norm:
+        _unlink_quiet(part_path)
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="hash_mismatch",
+            message=(
+                f"SHA-256 mismatch for {target.name}: "
+                f"expected {expected_norm[:12]}..., got {actual_sha256[:12]}..."
+            ),
+            bytes_downloaded=actual_size,
+            sha256=actual_sha256,
+        )
+
+    try:
+        os.replace(part_path, target)
+    except OSError as error:
+        return DownloadResult(
+            ok=False,
+            dest_path=None,
+            reason="permission_error",
+            message=f"Could not place verified file {target}: {error}",
+            bytes_downloaded=actual_size,
+            sha256=actual_sha256,
+        )
+
+    return DownloadResult(
+        ok=True,
+        dest_path=target,
+        reason="ok",
+        message=f"Downloaded and verified {target.name}.",
+        bytes_downloaded=actual_size,
+        sha256=actual_sha256,
+    )

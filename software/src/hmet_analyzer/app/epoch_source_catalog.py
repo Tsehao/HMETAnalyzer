@@ -14,6 +14,7 @@ from hmet_analyzer.app.analysis_source_display import (
     analysis_source_tooltip,
 )
 from hmet_analyzer.application.dto.analysis import NATIVE_EVENT_RUN_ID
+from PySide6.QtCore import QCoreApplication
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,12 @@ def epoch_source_choice_key(source_id: str, event_run_id: str | None = None) -> 
     return "original_scene" if event == NATIVE_EVENT_RUN_ID else f"event:{event}"
 
 
+def _run_val(run: object, key: str, default: object = "") -> object:
+    if isinstance(run, dict):
+        return run.get(key, default)
+    return getattr(run, key, default)
+
+
 def build_epoch_source_choices(
     recording_id: str,
     sources,
@@ -41,13 +48,9 @@ def build_epoch_source_choices(
     catalog_failed: bool = False,
 ) -> tuple[EpochSourceChoice, ...]:
     """Apply the AOI menu's provenance/status rules to one recording only."""
-    # Reuse AOI's existing normalization rather than interpreting provenance
-    # and run-source identities differently on the two Epoch surfaces.
-    from hmet_analyzer.app.pages.analysis.aoi_page import _Page6AoiLibrarySurface
-
     choices = [EpochSourceChoice(
-        "original_scene", "原厂视频 + 原厂 Event", "original_scene", NATIVE_EVENT_RUN_ID,
-        tooltip="视频来源：original_scene\n事件来源：原厂 Event",
+        "original_scene", QCoreApplication.translate("EpochSourceChoice", "Vendor video + vendor events"), "original_scene", NATIVE_EVENT_RUN_ID,
+        tooltip=QCoreApplication.translate("EpochSourceChoice", 'Video source: original_scene\nEvent source: vendor events'),
     )]
     seen = {"original_scene"}
     for source in tuple(sources or ()):
@@ -65,26 +68,29 @@ def build_epoch_source_choices(
             tooltip=str(getattr(source, "unavailable_reason", "") or analysis_source_tooltip(source)),
         ))
     for run in tuple(runs or ()):
-        run_id = _Page6AoiLibrarySurface._event_run_id(run)
+        run_id = str(_run_val(run, "event_run_id") or _run_val(run, "run_id") or "")
+        rec_id = str(_run_val(run, "recording_id") or "")
+        kind = str(_run_val(run, "source_kind") or _run_val(run, "kind") or "").upper()
+        status = str(_run_val(run, "status") or "").lower()
         if (not run_id or run_id == NATIVE_EVENT_RUN_ID or f"event:{run_id}" in seen
-                or _Page6AoiLibrarySurface._event_run_recording_id(run) != str(recording_id)
-                or _Page6AoiLibrarySurface._event_run_source_kind(run) != "RECOMPUTED"
-                or _Page6AoiLibrarySurface._event_run_status(run) not in {"completed", "succeeded", "success"}):
+                or rec_id != str(recording_id)
+                or kind != "RECOMPUTED"
+                or status not in {"completed", "succeeded", "success"}):
             continue
         key = f"event:{run_id}"
         seen.add(key)
-        created = str(_Page6AoiLibrarySurface._event_run_value(run, "created_at_utc", "") or "")
-        algorithm = str(_Page6AoiLibrarySurface._event_run_value(run, "algorithm_id", "") or "event")
+        created = str(_run_val(run, "created_at_utc", "") or "")
+        algorithm = str(_run_val(run, "algorithm_id", "") or "event")
         suffix = created[:19] or run_id
         choices.append(EpochSourceChoice(
-            key, f"原厂视频 + 计算 Event · {algorithm} · {suffix}",
+            key, QCoreApplication.translate("EpochSourceChoice", "Vendor video + computed events · {algorithm} · {suffix}").format(algorithm=algorithm, suffix=suffix),
             "original_scene", run_id,
-            tooltip=f"视频来源：original_scene\nevent_run_id: {run_id}\n算法：{algorithm}\n创建时间：{created or '—'}",
+            tooltip=QCoreApplication.translate("EpochSourceChoice", 'Video source: original_scene\nevent_run_id: {run_id}\nAlgorithm: {algorithm}\nCreated: {value}').format(run_id=run_id, algorithm=algorithm, value=created or '—'),
         ))
     if catalog_failed:
         choices.append(EpochSourceChoice(
-            "catalog_error", "事件目录读取失败，重新进入页面可重试", "", "",
-            available=False, tooltip="本地事件目录读取失败；不代表该录制没有计算结果。",
+            "catalog_error", QCoreApplication.translate("EpochSourceChoice", "Reading the event catalogue failed; reopen the page to retry"), "", "",
+            available=False, tooltip=QCoreApplication.translate("EpochSourceChoice", "Reading the local event catalogue failed; this does not mean the recording has no computed results."),
         ))
     return tuple(choices)
 

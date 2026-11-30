@@ -12,6 +12,8 @@ from headgaze_v01.api.contracts import (
     GetAnalysisSourceArtifactInventoryRequest,
     GetRecordingDeletionPreviewRequest,
     EmptyProjectTrashRequest,
+    ListProjectTrashRequest,
+    RestoreRecordingRequest,
 )
 from headgaze_v01.api.errors import HeadGazeError
 
@@ -19,12 +21,15 @@ from hmet_analyzer.application.dto.summary_recording import (
     AnalysisSourceArtifactInventoryView,
     AnalysisSourceArtifactView,
     AnalysisSourceDeletionItemView,
+    ProjectTrashView,
     RecordingDeletionPreviewView,
     RecordingDeletionReceiptView,
     RecordingDependencyView,
+    TrashedRecordingView,
 )
 from hmet_analyzer.application.ports.recording_management_port import RecordingManagementPort
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from hmet_analyzer.application.core_text import translate_core
 
 
 class V01RecordingManagementAdapter(RecordingManagementPort):
@@ -38,7 +43,7 @@ class V01RecordingManagementAdapter(RecordingManagementPort):
         return RecordingDependencyView(
             dependency_id=item.dependency_id,
             kind=item.kind,
-            display_name=item.display_name,
+            display_name=translate_core(item.display_name),
             source_id=item.source_id,
             recording_id=item.recording_id,
             artifact_count=item.artifact_count,
@@ -53,7 +58,7 @@ class V01RecordingManagementAdapter(RecordingManagementPort):
     def _source_item(cls, item) -> AnalysisSourceDeletionItemView:
         return AnalysisSourceDeletionItemView(
             source_id=item.source_id,
-            display_name=item.display_name,
+            display_name=translate_core(item.display_name),
             kind=item.kind,
             status=item.status,
             created_at_utc=getattr(item, "created_at_utc", "") or "",
@@ -97,13 +102,13 @@ class V01RecordingManagementAdapter(RecordingManagementPort):
             recording_id=item.recording_id,
             analysis_source_id=item.analysis_source_id,
             kind=item.kind,
-            display_name=item.display_name,
+            display_name=translate_core(item.display_name),
             root_relative_path=item.root_relative_path,
             created_at_utc=item.created_at_utc,
             file_count=item.file_count,
             size_bytes=item.size_bytes,
             deletable=item.deletable,
-            protected_reason=item.protected_reason,
+            protected_reason=translate_core(item.protected_reason),
             dependencies=tuple(item.dependencies),
         )
 
@@ -255,6 +260,47 @@ class V01RecordingManagementAdapter(RecordingManagementPort):
                 EmptyProjectTrashRequest(
                     project_id=project_id,
                     confirmation_token=confirmation_token,
+                )
+            )
+            return self._receipt(result)
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def list_project_trash(self, project_id: str) -> ProjectTrashView:
+        try:
+            result = self._engine.list_project_trash(
+                ListProjectTrashRequest(project_id=project_id)
+            )
+            return ProjectTrashView(
+                project_id=result.project_id,
+                recordings=tuple(
+                    TrashedRecordingView(
+                        trash_id=item.trash_id,
+                        recording_id=item.recording_id,
+                        participant_id=item.participant_id,
+                        trashed_at_utc=item.trashed_at_utc,
+                        size_bytes=item.size_bytes,
+                        can_restore=item.can_restore,
+                        blocked_reason=item.blocked_reason,
+                    )
+                    for item in result.recordings
+                ),
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def restore_recording(
+        self,
+        project_id: str,
+        trash_id: str,
+        recording_id: str,
+    ) -> RecordingDeletionReceiptView:
+        try:
+            result = self._engine.restore_recording(
+                RestoreRecordingRequest(
+                    project_id=project_id,
+                    trash_id=trash_id,
+                    recording_id=recording_id,
                 )
             )
             return self._receipt(result)

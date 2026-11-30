@@ -13,8 +13,8 @@
 #endif
 
 #define MyAppName "HMET Analyzer"
-#define MyAppVersion "0.1.4"
-#define MyAppLabel "alpha"
+#define MyAppVersion "0.1.5"
+#define MyAppLabel "beta"
 #define MyAppExeName "HMETAnalyzer.exe"
 
 [Setup]
@@ -32,15 +32,19 @@ SetupIconFile={#ManagedTmpRoot}\build\windows\hmet.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesInstallIn64BitMode=x64compatible
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ChangesEnvironment=no
-; The compressed payload exceeds the 4.2 GB single-Setup.exe limit; span it
-; across setup.exe + setup-N.bin slices that must stay in the same folder.
+; The public slim bundle (--without-third-party-assets, no PyTorch) fits in a
+; single Setup.exe. A full internal bundle exceeds the 4.2 GB single-file
+; limit: compile it with `ISCC /DFullBundle ...` to span setup.exe + .bin slices.
+#ifdef FullBundle
 DiskSpanning=yes
 DiskSliceSize=2100000000
+#endif
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

@@ -47,7 +47,7 @@ from hmet_analyzer.application.aoi_photo_service import (
     file_sha256,
     validate_confirmed_mask,
 )
-from hmet_analyzer.application.aoi_reference_assets import decode_rle_mask
+from headgaze_v01.api.aoi_assets import decode_rle_mask
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.dto.aoi import (
     AoiPhotoReferenceInput,
@@ -56,6 +56,8 @@ from hmet_analyzer.application.dto.aoi import (
 from hmet_analyzer.application.ports.aoi_port import AOIPort
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.app.workers.task_runner import TaskRunner
+from hmet_analyzer.app.theme.palette import AOI_DEFAULT
+from PySide6.QtCore import QCoreApplication
 
 
 def _utc_now() -> str:
@@ -162,15 +164,15 @@ class AoiPhotoController(QObject):
         canonical_recording_id: str,
         name: str,
         description: str = "",
-        color_hex: str = "#3B82F6",
+        color_hex: str = AOI_DEFAULT,
         photo_paths: Sequence[str] = (),
     ) -> str:
         """Create a session and decode the photos in the background."""
         if self._save_task_id is not None:
             raise UserError(
                 code="PHOTO_SAVE_IN_PROGRESS",
-                title="\u7167\u7247 AOI \u6b63\u5728\u4fdd\u5b58",
-                message="\u8bf7\u7b49\u5f85\u5f53\u524d AOI \u5e93\u4fdd\u5b58\u5b8c\u6210\u540e\u518d\u5f00\u59cb\u53e6\u4e00\u4e2a\u7167\u7247\u4f1a\u8bdd\u3002",
+                title=self.tr("Photo AOI is being saved"),
+                message=self.tr("Wait for the current AOI library save to finish before starting another photo session."),
                 retryable=True,
             )
         if self._session is not None and self._draft_directory is not None:
@@ -242,7 +244,7 @@ class AoiPhotoController(QObject):
         except Exception as error:
             self.error_occurred.emit(UserError(
                 code="PHOTO_CHECKPOINT_FAILED",
-                title="照片草稿保存失败",
+                title=self.tr("Saving the photo draft failed"),
                 message=str(error),
                 retryable=True,
             ))
@@ -295,7 +297,7 @@ class AoiPhotoController(QObject):
                 self._checkpoint_waiters.pop(draft_id, None)
                 self.error_occurred.emit(UserError(
                     code="PHOTO_CHECKPOINT_FAILED",
-                    title="照片草稿保存失败",
+                    title=self.tr("Saving the photo draft failed"),
                     message=str(error),
                     retryable=True,
                 ))
@@ -335,7 +337,7 @@ class AoiPhotoController(QObject):
                 return None
             self.error_occurred.emit(UserError(
                 code="PHOTO_CHECKPOINT_DELETE_FAILED",
-                title="照片草稿删除失败",
+                title=self.tr("Deleting the photo draft failed"),
                 message=str(error),
                 retryable=True,
             ))
@@ -366,7 +368,7 @@ class AoiPhotoController(QObject):
                 return
             self.error_occurred.emit(UserError(
                 code="PHOTO_CHECKPOINT_DELETE_FAILED",
-                title="照片草稿删除失败",
+                title=self.tr("Deleting the photo draft failed"),
                 message=str(error),
                 retryable=True,
             ))
@@ -432,7 +434,7 @@ class AoiPhotoController(QObject):
                 self.draft_recovery_scan_completed.emit(None)
                 self.error_occurred.emit(UserError(
                     code="PHOTO_RECOVERY_SCAN_FAILED",
-                    title="检查照片草稿失败",
+                    title=self.tr("Checking the photo draft failed"),
                     message=str(error),
                     retryable=True,
                 ))
@@ -465,17 +467,17 @@ class AoiPhotoController(QObject):
                     before = _file_signature(photo.source_path)
                     sha = file_sha256(photo.source_path)
                     if sha != photo.source_sha256:
-                        raise PhotoDecodeError(photo.original_file_name, "源文件内容已变化，请重新编辑该照片。")
+                        raise PhotoDecodeError(photo.original_file_name, self.tr("The source file content changed. Edit this photo again."))
                     image = decode_photo_file(photo.source_path)
                     after = _file_signature(photo.source_path)
                     sha_after = file_sha256(photo.source_path)
                     if before != after or sha_after != sha:
-                        raise PhotoDecodeError(photo.original_file_name, "读取期间源文件发生变化，请重新导入该照片。")
+                        raise PhotoDecodeError(photo.original_file_name, self.tr("The source file changed while it was being read. Import this photo again."))
                     height, width = image.shape[:2]
                     if width != photo.width_px or height != photo.height_px:
                         raise PhotoDecodeError(
                             photo.original_file_name,
-                            "规范化图片尺寸与草稿记录不一致，请重新导入该照片。",
+                            self.tr("The normalized image size does not match the draft record. Import this photo again."),
                         )
                     photo.image = image
                 except PhotoDecodeError as error:
@@ -490,7 +492,7 @@ class AoiPhotoController(QObject):
                     continue
                 except OSError:
                     photo.state = PhotoReferenceState.FAILED
-                    photo.error = "源文件不存在或已被删除，请重新导入该照片。"
+                    photo.error = self.tr("The source file does not exist or was deleted. Import this photo again.")
                     photo.candidate = None
                     photo.confirmed_mask_rle = None
                     photo.confirmed_points = ()
@@ -528,7 +530,7 @@ class AoiPhotoController(QObject):
                         photo.confirmed_model = ""
                         photo.state = PhotoReferenceState.FAILED
                         photo.recovered_confirmed_mask_invalid = True
-                        photo.error = f"已确认 mask 草稿损坏，已要求重新分割：{error}"
+                        photo.error = self.tr("The confirmed mask draft is corrupt; re-segmentation is required: {error}").format(error=error)
                         failures.append((photo.original_file_name, photo.error))
                         continue
                 if was_confirmed and photo.confirmed_mask_rle:
@@ -568,7 +570,7 @@ class AoiPhotoController(QObject):
             self._restore_task_id = None
             self.error_occurred.emit(UserError(
                 code="PHOTO_DRAFT_RESTORE_FAILED",
-                title="照片草稿恢复失败",
+                title=self.tr("Restoring the photo draft failed"),
                 message=str(error),
                 retryable=True,
             ))
@@ -580,16 +582,16 @@ class AoiPhotoController(QObject):
     def _validate_restore_context(session: PhotoEditSession, expected: dict[str, Any]) -> None:
         for field in ("project_id", "analysis_source_id", "canonical_recording_id"):
             if field in expected and str(getattr(session, field)) != str(expected[field]):
-                raise ValueError(f"照片草稿的 {field} 与当前项目上下文不匹配。")
+                raise ValueError(QCoreApplication.translate("AoiPhotoController", "The {field} of the photo draft does not match the current project context.").format(field=field))
         if "recording_ids" in expected:
             if tuple(str(value) for value in session.recording_ids) != tuple(
                 str(value) for value in expected["recording_ids"]
             ):
-                raise ValueError("照片草稿的 recording 范围与当前选择不匹配。")
+                raise ValueError(QCoreApplication.translate("AoiPhotoController", "The recording scope of the photo draft does not match the current selection."))
         if "available_recording_ids" in expected:
             available = {str(value) for value in expected["available_recording_ids"]}
             if not set(session.recording_ids).issubset(available):
-                raise ValueError("照片草稿包含当前项目中不可用的 recording。")
+                raise ValueError(QCoreApplication.translate("AoiPhotoController", "The photo draft contains recordings that are not available in the current project."))
 
     def update_session_metadata(
         self,
@@ -660,10 +662,10 @@ class AoiPhotoController(QObject):
                     if cancellation.is_cancel_requested():
                         return None
                 except OSError:
-                    failures.append((name, "源文件不存在或已被删除。"))
+                    failures.append((name, self.tr("The source file does not exist or was deleted.")))
                     continue
                 if sha in seen_sha:
-                    failures.append((name, f"与 {seen_sha[sha]} 内容重复，已跳过。"))
+                    failures.append((name, self.tr("Duplicate of {value}; skipped.").format(value=seen_sha[sha])))
                     continue
                 try:
                     image = decode_photo_file(path)
@@ -672,12 +674,12 @@ class AoiPhotoController(QObject):
                     after = _file_signature(path)
                     sha_after = file_sha256(path)
                     if before != after or sha_after != sha:
-                        raise PhotoDecodeError(name, "读取期间源文件发生变化，请重新导入该照片。")
+                        raise PhotoDecodeError(name, self.tr("The source file changed while it was being read. Import this photo again."))
                 except PhotoDecodeError as error:
                     failures.append((name, error.reason))
                     continue
                 except OSError:
-                    failures.append((name, "读取期间源文件已被删除或替换，请重新导入。"))
+                    failures.append((name, self.tr("The source file was deleted or replaced while it was being read. Import it again.")))
                     continue
                 seen_sha[sha] = name
                 height, width = image.shape[:2]
@@ -722,7 +724,7 @@ class AoiPhotoController(QObject):
             self._decode_cancellation = None
             self.error_occurred.emit(UserError(
                 code="PHOTO_DECODE_FAILED",
-                title="参考图片读取失败",
+                title=self.tr("Reading the reference image failed"),
                 message=str(err),
                 retryable=True,
             ))
@@ -755,7 +757,7 @@ class AoiPhotoController(QObject):
 
     def add_point(self, reference_id: str, x_px: float, y_px: float, *, label: int) -> None:
         if int(label) not in (0, 1):
-            raise ValueError("Photo prompt labels must be 0 (negative) or 1 (positive).")
+            raise ValueError(self.tr("Photo prompt labels must be 0 (negative) or 1 (positive)."))
         session = self._require_editable_session()
         if session is None:
             return
@@ -800,7 +802,7 @@ class AoiPhotoController(QObject):
             return
         if photo.image is None:
             photo.state = PhotoReferenceState.FAILED
-            photo.error = photo.error or "源图片不可用，请重新导入该照片。"
+            photo.error = photo.error or self.tr("The source image is unavailable. Import this photo again.")
             self._emit_photo_state(photo)
             return
         photo.points = []
@@ -851,7 +853,7 @@ class AoiPhotoController(QObject):
             photo.confirmed_points = ()
             photo.confirmed_model = ""
             photo.state = PhotoReferenceState.FAILED
-            photo.error = photo.error or "源图片不可用，已确认 mask 不能恢复；请重新导入该照片。"
+            photo.error = photo.error or self.tr("The source image is unavailable, so the confirmed mask cannot be restored. Import this photo again.")
             self._invalidate_segmentation(reference_id)
             self._emit_photo_state(photo)
             self._refresh_confirm_progress()
@@ -882,7 +884,7 @@ class AoiPhotoController(QObject):
             return False
         if photo.image is None:
             photo.state = PhotoReferenceState.FAILED
-            photo.error = "源图片未加载，无法确认。"
+            photo.error = self.tr("The source image is not loaded, so it cannot be confirmed.")
             self._emit_photo_state(photo)
             return False
         candidate = photo.candidate
@@ -964,8 +966,8 @@ class AoiPhotoController(QObject):
             self._emit_photo_state(current_photo)
             self.error_occurred.emit(UserError(
                 code="PHOTO_MASK_VALIDATION_FAILED",
-                title="确认图片失败",
-                message=current_photo.error or "mask 校验失败，请重试。",
+                title=self.tr("Confirming the image failed"),
+                message=current_photo.error or self.tr("Mask validation failed. Try again."),
                 retryable=True,
             ))
 
@@ -1001,8 +1003,8 @@ class AoiPhotoController(QObject):
         if mode is PhotoMatchMode.YOLO_MODEL and not rules["allow_yolo_training"]:
             self.error_occurred.emit(UserError(
                 code="PHOTO_MATCH_MODE_INVALID",
-                title="无法选择 YOLO 模式",
-                message="仅一张确认图时保持现有单参考匹配策略，本轮不扩展单张训练。",
+                title=self.tr("Cannot select YOLO mode"),
+                message=self.tr("With only one confirmed image the existing single-reference matching is kept; single-image training is not added in this round."),
                 retryable=False,
             ))
             return
@@ -1011,8 +1013,8 @@ class AoiPhotoController(QObject):
             if primary_reference_id not in valid_ids:
                 self.error_occurred.emit(UserError(
                     code="PHOTO_MATCH_MODE_INVALID",
-                    title="需要指定唯一生效图片",
-                    message="多张参考图使用现有匹配时，必须指定唯一一张生效图片。",
+                    title=self.tr("Select a single effective image"),
+                    message=self.tr("When several reference images use existing matching, exactly one effective image must be selected."),
                     retryable=False,
                 ))
                 return
@@ -1038,7 +1040,7 @@ class AoiPhotoController(QObject):
             return self._save_task_id
         session = self._session
         if session is None:
-            self._emit_save_error("\u6ca1\u6709\u53ef\u4fdd\u5b58\u7684\u7167\u7247 AOI \u4f1a\u8bdd\u3002")
+            self._emit_save_error(self.tr("There is no photo AOI session to save."))
             return None
         if session.state is PhotoSessionState.SAVED or session.draft_id in self._committed_drafts:
             return None
@@ -1142,13 +1144,13 @@ class AoiPhotoController(QObject):
 
     def _build_photo_save_request(self, session: PhotoEditSession) -> AoiPhotoSaveRequest:
         if not session.all_confirmed():
-            raise ValueError("\u8bf7\u5148\u786e\u8ba4\u6bcf\u5f20\u7167\u7247\u7684\u6709\u6548 mask\u3002")
+            raise ValueError(self.tr("Confirm a valid mask for each photo first."))
         if not session.name.strip():
-            raise ValueError("\u4fdd\u5b58\u524d\u8bf7\u8f93\u5165\u7167\u7247 AOI \u540d\u79f0\u3002")
+            raise ValueError(self.tr("Enter a photo AOI name before saving."))
 
         confirmed = list(session.photos)
         if not confirmed:
-            raise ValueError("\u81f3\u5c11\u6dfb\u52a0\u4e00\u5f20\u5df2\u786e\u8ba4\u7684\u7167\u7247\u3002")
+            raise ValueError(self.tr("Add at least one confirmed photo."))
         matching_mode = session.match_mode or (
             PhotoMatchMode.EXISTING_REFERENCE
             if len(confirmed) == 1
@@ -1156,7 +1158,7 @@ class AoiPhotoController(QObject):
         )
         rules = match_mode_rules(len(confirmed))
         if matching_mode is PhotoMatchMode.YOLO_MODEL and not rules["allow_yolo_training"]:
-            raise ValueError("YOLO \u6a21\u5f0f\u81f3\u5c11\u9700\u8981\u4e24\u5f20\u5df2\u786e\u8ba4\u7684\u7167\u7247\u3002")
+            raise ValueError(self.tr("YOLO mode needs at least two confirmed photos."))
         if (
             matching_mode is PhotoMatchMode.EXISTING_REFERENCE
             and rules["existing_requires_primary"]
@@ -1164,7 +1166,7 @@ class AoiPhotoController(QObject):
                 item.reference_draft_id for item in confirmed
             }
         ):
-            raise ValueError("\u8bf7\u9009\u62e9\u4e00\u5f20\u5df2\u786e\u8ba4\u7684\u7167\u7247\u4f5c\u4e3a\u6807\u51c6\u53c2\u8003\u3002")
+            raise ValueError(self.tr("Select one confirmed photo as the standard reference."))
 
         canonical_id = (
             session.primary_reference_id
@@ -1176,7 +1178,7 @@ class AoiPhotoController(QObject):
         identity_photos: list[dict[str, Any]] = []
         for photo in confirmed:
             if photo.image is None or not photo.confirmed_mask_rle:
-                raise ValueError(f"{photo.original_file_name} \u7684\u5df2\u786e\u8ba4\u56fe\u7247\u6216 mask \u4e22\u5931\u3002")
+                raise ValueError(self.tr("The confirmed image or mask of {original_file_name} is missing.").format(original_file_name=photo.original_file_name))
             # The decoded source image is session-owned and is never edited;
             # mark it read-only now, then make the isolated save copy above
             # on the TaskRunner thread.
@@ -1235,8 +1237,8 @@ class AoiPhotoController(QObject):
     def _emit_save_error(self, message: str) -> None:
         self.error_occurred.emit(UserError(
             code="PHOTO_AOI_SAVE_FAILED",
-            title="\u7167\u7247 AOI \u4fdd\u5b58\u5931\u8d25",
-            message=message or "\u4fdd\u5b58\u5230 AOI \u5e93\u5931\u8d25\u3002\u5df2\u786e\u8ba4\u7684 mask \u4ecd\u4fdd\u7559\u5728\u8349\u7a3f\u4e2d\u3002",
+            title=self.tr("Saving the photo AOI failed"),
+            message=message or self.tr("Saving to the AOI library failed. The confirmed masks are kept in the draft."),
             retryable=True,
         ))
 
@@ -1349,8 +1351,8 @@ class AoiPhotoController(QObject):
             self._emit_photo_state(photo_now)
             self.error_occurred.emit(UserError(
                 code="PHOTO_SEGMENTATION_FAILED",
-                title="SAM2 分割失败",
-                message=photo_now.error or "分割失败，请重试。",
+                title=self.tr("SAM2 segmentation failed"),
+                message=photo_now.error or self.tr("Segmentation failed. Try again."),
                 retryable=True,
             ))
 
@@ -1426,8 +1428,8 @@ class AoiPhotoController(QObject):
         if self._session is None:
             raise UserError(
                 code="PHOTO_SESSION_MISSING",
-                title="没有进行中的照片 AOI 编辑",
-                message="请先从定义页选择参考图片再进行编辑。",
+                title=self.tr("No photo AOI edit in progress"),
+                message=self.tr("Select a reference image on the Define page before editing."),
                 retryable=False,
             )
         return self._session

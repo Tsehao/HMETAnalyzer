@@ -140,6 +140,12 @@ class EpochSectionView:
     supersedes_section_id: Optional[str] = None
     note: Optional[str] = None
     event_projection_id: Optional[str] = None
+    origin: str = "manual"
+    review_status: str = "unreviewed"
+    source_zone_id: Optional[str] = None
+    source_zone_name: Optional[str] = None
+    overlap_trimmed: bool = False
+    can_restore_gps: bool = False
 
 
 @dataclass(frozen=True)

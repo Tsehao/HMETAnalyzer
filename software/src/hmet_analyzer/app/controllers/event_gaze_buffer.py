@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import math
 import time
 from typing import Callable, Iterable
+from PySide6.QtCore import QCoreApplication
 
 
 @dataclass(frozen=True)
@@ -229,8 +230,7 @@ class EventGazeWindowBuffer:
         if len(materialized) > self.max_window_samples:
             self.fail(request)
             raise ValueError(
-                f"gaze window returned {len(materialized):,} samples; "
-                f"the playback window limit is {self.max_window_samples:,}"
+                QCoreApplication.translate("EventGazePlaybackContext", "gaze window returned {materialized:,} samples; the playback window limit is {max_window_samples:,}").format(materialized=len(materialized), max_window_samples=self.max_window_samples)
             )
         self._active_request = None
         self._store_window(

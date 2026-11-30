@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -23,6 +24,48 @@ def sha256_file(path: Path, chunk_size: int = 8 * 1024 * 1024) -> str:
         while chunk := f.read(chunk_size):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+def link_with_sha256(
+    source: Path,
+    target: Path,
+    cancellation: Optional[CancellationToken] = None,
+    chunk_size: int = 8 * 1024 * 1024,
+) -> Optional[CopyResult]:
+    """Hard-link ``source`` to ``target`` and hash it, avoiding a data write.
+
+    Returns ``None`` when the filesystem cannot link these paths (another
+    volume, link limit, no support) so the caller can fall back to a copy.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, target)
+    except OSError:
+        return None
+
+    hasher = hashlib.sha256()
+    total_bytes = 0
+    try:
+        with open(target, "rb") as linked:
+            while chunk := linked.read(chunk_size):
+                if cancellation and cancellation.is_cancelled():
+                    raise HeadGazeError(ErrorCode.JOB_CANCELLED, "File link cancelled")
+                hasher.update(chunk)
+                total_bytes += len(chunk)
+    except Exception as error:
+        target.unlink(missing_ok=True)
+        if isinstance(error, HeadGazeError):
+            raise
+        raise HeadGazeError(
+            ErrorCode.SOURCE_NOT_READABLE,
+            f"Failed hashing linked file '{target}': {error}",
+        ) from error
+    return CopyResult(
+        source_path=source,
+        target_path=target,
+        size_bytes=total_bytes,
+        sha256=hasher.hexdigest(),
+    )
+
 
 def copy_with_sha256(
     source: Path,

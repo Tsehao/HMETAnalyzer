@@ -1,23 +1,25 @@
+**English** · [简体中文](CONTRIBUTING.zh-CN.md)
+
 # Contributing
 
-HMET Analyzer is an alpha research tool maintained by one person. Bug reports, device recordings formats and ideas are very welcome.
+HMET Analyzer (`v0.1.5-beta`) is a research tool maintained independently. Bug reports, device recording format specifications, and improvement suggestions are very welcome.
 
 ## Reporting a problem
 
-Open an [issue](../../issues/new/choose) and pick the matching form. Please include the HMET version, your Windows and GPU details, what you did and what happened. Logs help most: see [docs/architecture/LOGGING.md](docs/architecture/LOGGING.md) for where they are written.
+Open an [issue](../../issues/new/choose) and pick the matching form. Include the HMET version, your Windows and GPU details, steps to reproduce, and what happened. Logs are especially helpful: see [docs/architecture/LOGGING.md](docs/architecture/LOGGING.md) for log paths.
 
-**Do not attach recordings that show people, faces, number plates or private GPS tracks.** A short description or a cropped screenshot is enough.
+**Do not attach recordings that show people, faces, licence plates, or private GPS tracks.** A short text description or a cropped screenshot is sufficient.
 
 ## Support for another eye tracker
 
-Open a "New eye tracker support" issue. The format that HMET expects is described in [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md); a short description of what your device exports (file names and columns) is the best starting point.
+Open a "New eye tracker support" issue. The canonical format expected by HMET is documented in [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md); sharing your device's exported file names and sample column headers is the best starting point.
 
 ## Pull requests
 
-Please open an issue first for anything beyond a small fix, so we can agree on the approach. In the pull request, describe what changed and how you checked it. The repository does not ship an automated test suite, so say which pages or workflows you tried.
+Please open an issue first for anything beyond a small fix so we can align on the approach. In your pull request, describe what changed and how you verified it (for example, `software\scripts\dev_env.bat pytest` and `software\scripts\dev_env.bat app --check`).
 
 By submitting a contribution you agree that it may be distributed under the project's license ([PolyForm Noncommercial 1.0.0](LICENSE)).
 
 ## Third-party code
 
-Do not add third-party source or model weights to the repository. Add or update a fetch entry in `software/scripts/fetch_third_party.py` and describe the component in `THIRD_PARTY_NOTICES.md`.
+Do not commit third-party source trees or model weights directly to git. Add or update entries in `software/scripts/fetch_third_party.py` or the `MODEL_ASSETS_MANIFEST.json` manifests and document licensing terms in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

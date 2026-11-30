@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Callable, Iterator, Optional
 import numpy as np
 
@@ -29,17 +30,41 @@ class CutieAdapter(VideoObjectTracker):
         device: Optional[str] = None,
         runtime_provider: Optional[object] = None,
         runtime_error: Optional[str] = None,
+        *,
+        runtime_resolver: Optional[Callable[[], tuple[Optional[object], Optional[str]]]] = None,
     ) -> None:
         self._checkpoint_path = checkpoint_path
         self._device = device
-        self._runtime_provider = runtime_provider
-        self._runtime_error = runtime_error
+        self._bound_provider = runtime_provider
+        self._bound_error = runtime_error
+        # Called once, on first access to the runtime, to probe the official
+        # runtime and build its provider. Cleared after it has run.
+        self._runtime_resolver = runtime_resolver
+        self._runtime_lock = threading.Lock()
         self._video_path: Optional[str] = None
         self._anchor_frame: int = 0
         self._initial_masks: dict[str, np.ndarray] = {}
         self._is_initialized: bool = False
         self._model = None
         self._processor = None
+
+    def _resolve_runtime(self) -> None:
+        with self._runtime_lock:
+            resolver = self._runtime_resolver
+            if resolver is None:
+                return
+            self._bound_provider, self._bound_error = resolver()
+            self._runtime_resolver = None
+
+    @property
+    def _runtime_provider(self) -> Optional[object]:
+        self._resolve_runtime()
+        return self._bound_provider
+
+    @property
+    def _runtime_error(self) -> Optional[str]:
+        self._resolve_runtime()
+        return self._bound_error
 
     @property
     def capabilities(self) -> TrackerCapabilities:
@@ -48,10 +73,12 @@ class CutieAdapter(VideoObjectTracker):
             return self._unavailable("Cutie checkpoint is not configured.")
         if not Path(checkpoint).is_file():
             return self._unavailable(f"Cutie checkpoint does not exist: {checkpoint}")
-        if self._runtime_provider is None:
+        runtime_provider = self._runtime_provider
+        if runtime_provider is None:
             reason = "Official Cutie runtime bridge is not configured."
-            if self._runtime_error:
-                reason = f"Official Cutie runtime import failed: {self._runtime_error}"
+            runtime_error = self._runtime_error
+            if runtime_error:
+                reason = f"Official Cutie runtime import failed: {runtime_error}"
             return self._unavailable(reason)
         return TrackerCapabilities(
             tracker_id="cutie",

@@ -3,7 +3,7 @@
 QMainWindow {
     background-color: #F7F7F5;
     color: #111111;
-    font-family: "Segoe UI", Arial, sans-serif;
+    font-family: "Nunito", "Resource Han Rounded CN", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", Arial, sans-serif;
 }
 
 /* Shared light-shell scrollbar. Keep the track quiet and let the lavender
@@ -419,14 +419,12 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #welcomeTitle {
     color: #18181B;
-    font-family: "Segoe UI", sans-serif;
     font-size: 76px;
     font-weight: 800;
     line-height: 1.2;
 }
 #welcomeDescription {
     color: #64748B;
-    font-family: "Segoe UI", sans-serif;
     font-size: 15px;
     line-height: 24px;
 }
@@ -438,7 +436,6 @@ QLabel#analysisTimelineActionTooltipLabel {
             border: none;
             border-radius: 27px;
             padding: 0 28px;
-            font-family: "Segoe UI", sans-serif;
             font-size: 18px;
             font-weight: 600;
         }
@@ -459,19 +456,16 @@ QLabel#analysisTimelineActionTooltipLabel {
         }
 #welcomeRecentTitle {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 20px;
     font-weight: 700;
 }
 #welcomeRecentSubtitle {
     color: #94A3B8;
-    font-family: sans-serif;
     font-size: 13px;
     font-weight: 500;
 }
 #welcomeRecentEmpty {
     color: #94A3B8;
-    font-family: sans-serif;
     font-size: 14px;
     padding: 16px 8px;
 }
@@ -491,20 +485,17 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #welcomeRecentName {
     color: #1E293B;
-    font-family: sans-serif;
     font-size: 14px;
     font-weight: 600;
 }
 #welcomeRecentDesc {
     color: #94A3B8;
-    font-family: sans-serif;
     font-size: 13px;
     font-weight: 500;
     line-height: 1.2;
 }
 #welcomeRecentDate {
     color: #1E293B;
-    font-family: sans-serif;
     font-size: 13px;
     font-weight: 600;
 }
@@ -582,13 +573,11 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #createProjectTitle {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 32px;
     font-weight: 700;
 }
 #createProjectSubtitle {
     color: #64748B;
-    font-family: sans-serif;
     font-size: 14px;
 }
 #createProjectCircleBackButton {
@@ -609,7 +598,6 @@ QLabel#analysisTimelineActionTooltipLabel {
     color: #334155;
     border: 1px solid #CBD5E1;
     border-radius: 8px;
-    font-family: sans-serif;
     font-size: 12px;
     font-weight: 400;
     padding: 0;
@@ -638,18 +626,15 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #projectSectionTitle {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 18px;
     font-weight: 700;
 }
 #projectSectionDescription {
     color: #64748B;
-    font-family: sans-serif;
     font-size: 13px;
 }
 #projectFieldLabel {
     color: #1E293B;
-    font-family: sans-serif;
     font-size: 13px;
     font-weight: 600;
     padding: 0;
@@ -879,13 +864,11 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #projectSelectionTitle {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 32px;
     font-weight: 700;
 }
 #projectSelectionDescription {
     color: #64748B;
-    font-family: sans-serif;
     font-size: 14px;
 }
 #projectSelectionSearch {
@@ -946,7 +929,6 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #projectSelectionEmptyTitle {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 18px;
     font-weight: 700;
 }
@@ -978,7 +960,6 @@ QLabel#analysisTimelineActionTooltipLabel {
 }
 #projectSelectionCardName {
     color: #18181B;
-    font-family: sans-serif;
     font-size: 18px;
     font-weight: 700;
 }
@@ -2058,7 +2039,7 @@ QDialog#epochDesignDialog QDialogButtonBox QPushButton:hover {
 #runCancelTaskButton { min-height: 28px; background: #FFF0F2; color: #B6394D; border: 1px solid #F2C5CD; border-radius: 6px; font-size: 10px; }
 #runLogPanel { background: #101B2A; border: 1px solid #26374E; border-radius: 10px; }
 #runLogTitle { color: #EAF1F8; font-size: 12px; font-weight: 700; }
-#runLogText { color: #AABDD1; font-family: "Consolas", "Courier New", monospace; font-size: 11px; }
+#runLogText { color: #AABDD1; font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Resource Han Rounded CN", "Microsoft YaHei UI", monospace; font-size: 11px; }
 
 /* Review: a single risk-driven human review workbench. */
 #reviewWorkspace, #reviewColumns { background: #FAFBFC; }
@@ -7264,7 +7245,7 @@ QLineEdit#epochMarkerIgnoreCodes {
     color: #5F5D56;
     font-size: 12px;
     font-weight: 600;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Resource Han Rounded CN", "Microsoft YaHei UI", monospace;
 }
 
 
@@ -7511,7 +7492,7 @@ QListView#eventPage5SettingsPopupView[page5Theme="true"]::item:disabled {
 #eventDetectionPage #eventPage5TimelineReadout {
     color: #5F5D56;
     font-size: 12px;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Resource Han Rounded CN", "Microsoft YaHei UI", monospace;
 }
 #eventDetectionPage #eventPage5ScopePopover,
 #eventDetectionPage #eventPage5SettingsDialog {
@@ -8443,7 +8424,7 @@ QDialog#aoiScopeDialog[analysisLightTheme="true"] #aoiScopeRecordingBox {
     color: #5F5D56;
     font-size: 12px;
     font-weight: 600;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Resource Han Rounded CN", "Microsoft YaHei UI", monospace;
 }
 #aoiReviewPage[analysisLightTheme="true"] #aoiReviewActionButton[selected="true"] {
     background-color: #EAF1FD;
@@ -8682,7 +8663,7 @@ QListView#epochSavedConditionPopupView[analysisLightTheme="true"] QWidget#qt_scr
     color: #77756D;
     font-size: 12px;
     font-weight: 600;
-    font-family: "Consolas", "Courier New", monospace;
+    font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "Resource Han Rounded CN", "Microsoft YaHei UI", monospace;
 }
 /* Epoch readouts match the Golden Page: 12 px regular, not bold. */
 #epochLabelingPage #epochTimelineReadout {

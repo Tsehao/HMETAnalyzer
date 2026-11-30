@@ -25,7 +25,7 @@ from hmet_analyzer.application.dto.sync_preview import (
 )
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.video_decoder_port import VideoDecoderPort
-from hmet_analyzer.core.video.frame_timeline import (
+from headgaze_v01.api.media import (
     VideoFrameTimeline,
     fallback_video_frame_timeline,
 )
@@ -277,7 +277,7 @@ class AoiFrameController(QObject):
                         request,
                         UserError(
                             code="AOI_VIDEO_LOAD_FAILED",
-                            title="AOI video load failed",
+                            title=self.tr("AOI video load failed"),
                             message=str(error),
                             retryable=True,
                         ),
@@ -506,8 +506,8 @@ class AoiFrameController(QObject):
                 if not self._decoder.is_available():
                     raise UserError(
                         code="FFMPEG_UNAVAILABLE",
-                        title="FFmpeg unavailable",
-                        message="FFmpeg or ffprobe executable is not available.",
+                        title=self.tr("FFmpeg unavailable"),
+                        message=self.tr("FFmpeg or ffprobe executable is not available."),
                         retryable=False,
                     )
                 self._source_loaded_requested.emit(source, generation)
@@ -562,7 +562,7 @@ class AoiFrameController(QObject):
                     self._error_requested.emit(
                         UserError(
                             code="AOI_VIDEO_LOAD_FAILED",
-                            title="AOI video load failed",
+                            title=self.tr("AOI video load failed"),
                             message=str(error),
                             retryable=True,
                         ),
@@ -983,7 +983,7 @@ class AoiFrameController(QObject):
                     self._handle_seek_failure(
                         UserError(
                             code="AOI_SEEK_FAILED",
-                            title="AOI frame seek failed",
+                            title=self.tr("AOI frame seek failed"),
                             message=str(error),
                             retryable=True,
                         ),

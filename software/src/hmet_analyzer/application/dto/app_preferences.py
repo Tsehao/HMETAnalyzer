@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from PySide6.QtCore import QCoreApplication
 
 # ---------------------------------------------------------------------------
 # Schema version.  Bump when a persisted payload changes shape and add the
@@ -127,11 +128,22 @@ class ModelImportLink:
 
 
 @dataclass(frozen=True)
+class ThirdPartySourceLink:
+    """One installed third-party GitHub source tree link persisted by settings."""
+
+    path: str = ""
+    revision: str = ""
+    installed_at_utc: str = ""
+
+
+@dataclass(frozen=True)
 class ModelImportPreferences:
     """Runtime resolver links; empty means "fall back to bundled defaults"."""
 
     schema_version: int = MODEL_IMPORT_LINKS_SCHEMA_VERSION
     links: dict[str, ModelImportLink] = field(default_factory=dict)
+    download_root: str = ""
+    third_party_links: dict[str, ThirdPartySourceLink] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -206,14 +218,14 @@ def _validate_optional_directory(
         issues.append(
             PreferenceValidationIssue(
                 field_path=field_path,
-                message=f"必须是绝对路径（当前值：{value}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Must be an absolute path (current value: {value})").format(value=value),
             )
         )
     if ".." in candidate.parts:
         issues.append(
             PreferenceValidationIssue(
                 field_path=field_path,
-                message="路径不能包含“..”跳转",
+                message=QCoreApplication.translate("GeneralPreferences", "The path must not contain “..”"),
             )
         )
 
@@ -291,9 +303,22 @@ def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
         for key, link in dict(prefs.model_import.links or {}).items()
         if str(key).strip() and str(link.path or "").strip()
     }
+    third_party_links = {
+        str(key).strip(): replace(
+            link,
+            path=str(link.path or "").strip(),
+            revision=str(getattr(link, "revision", "") or "").strip(),
+        )
+        for key, link in dict(getattr(prefs.model_import, "third_party_links", {}) or {}).items()
+        if str(key).strip() and str(getattr(link, "path", "") or "").strip()
+    }
     model_import = replace(
         prefs.model_import,
         links=links,
+        download_root=_normalize_optional_directory(
+            getattr(prefs.model_import, "download_root", "")
+        ),
+        third_party_links=third_party_links,
     )
     return replace(
         prefs,
@@ -322,7 +347,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="general.ui_language",
-                message=f"不支持的语言（{general.ui_language}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Unsupported language ({ui_language})").format(ui_language=general.ui_language),
             )
         )
 
@@ -330,7 +355,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="video.decode_mode",
-                message=f"不支持的解码偏好（{prefs.video.decode_mode}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Unsupported decoding preference ({decode_mode})").format(decode_mode=prefs.video.decode_mode),
             )
         )
     for raw_name in prefs.video.external_video_names:
@@ -339,7 +364,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
             issues.append(
                 PreferenceValidationIssue(
                     field_path="video.external_video_names",
-                    message=f"检索名称不能包含路径分隔符或“..”（{raw_name}）",
+                    message=QCoreApplication.translate("GeneralPreferences", "Search names must not contain path separators or “..” ({raw_name})").format(raw_name=raw_name),
                 )
             )
 
@@ -348,7 +373,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="sync.mapping_phase",
-                message=f"不支持的映射阶段（{sync.mapping_phase}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Unsupported mapping phase ({mapping_phase})").format(mapping_phase=sync.mapping_phase),
             )
         )
     if sync.mapping_mode not in {
@@ -361,14 +386,14 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="sync.mapping_mode",
-                message=f"不支持的空间映射模式（{sync.mapping_mode}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Unsupported spatial mapping mode ({mapping_mode})").format(mapping_mode=sync.mapping_mode),
             )
         )
     if not sync.mapping_output_profile:
         issues.append(
             PreferenceValidationIssue(
                 field_path="sync.mapping_output_profile",
-                message="输出策略不能为空",
+                message=QCoreApplication.translate("GeneralPreferences", "The output profile must not be empty"),
             )
         )
     threshold = float(sync.local_homography_ransac_threshold_norm)
@@ -377,8 +402,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
             PreferenceValidationIssue(
                 field_path="sync.local_homography_ransac_threshold_norm",
                 message=(
-                    "P2 RANSAC 阈值必须在 "
-                    f"{SYNC_RANSAC_THRESHOLD_NORM_MIN}–{SYNC_RANSAC_THRESHOLD_NORM_MAX} 之间"
+                    QCoreApplication.translate("GeneralPreferences", "The P2 RANSAC threshold must be between {SYNC_RANSAC_THRESHOLD_NORM_MIN} and {SYNC_RANSAC_THRESHOLD_NORM_MAX}").format(SYNC_RANSAC_THRESHOLD_NORM_MIN=SYNC_RANSAC_THRESHOLD_NORM_MIN, SYNC_RANSAC_THRESHOLD_NORM_MAX=SYNC_RANSAC_THRESHOLD_NORM_MAX)
                 ),
             )
         )
@@ -388,14 +412,14 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="aoi.coverage_mode",
-                message=f"不支持的覆盖率模式（{aoi.coverage_mode}）",
+                message=QCoreApplication.translate("GeneralPreferences", "Unsupported coverage mode ({coverage_mode})").format(coverage_mode=aoi.coverage_mode),
             )
         )
     if int(aoi.spatial_shortlist_max_per_frame) < 1:
         issues.append(
             PreferenceValidationIssue(
                 field_path="aoi.spatial_shortlist_max_per_frame",
-                message="每帧候选上限至少为 1",
+                message=QCoreApplication.translate("GeneralPreferences", "The candidate cap per frame must be at least 1"),
             )
         )
     for field_path, value in (
@@ -406,7 +430,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
             issues.append(
                 PreferenceValidationIssue(
                     field_path=field_path,
-                    message="取值必须在 0–1 之间",
+                    message=QCoreApplication.translate("GeneralPreferences", "The value must be between 0 and 1"),
                 )
             )
 
@@ -415,7 +439,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
         issues.append(
             PreferenceValidationIssue(
                 field_path="resources.vram_budget_mib",
-                message="显存预算至少为 128 MiB",
+                message=QCoreApplication.translate("GeneralPreferences", "The VRAM budget must be at least 128 MiB"),
             )
         )
 
@@ -424,7 +448,7 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
             issues.append(
                 PreferenceValidationIssue(
                     field_path="model_import.links",
-                    message="模型链接键不能为空",
+                    message=QCoreApplication.translate("GeneralPreferences", "The model link key must not be empty"),
                 )
             )
             continue
@@ -433,14 +457,46 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
             issues.append(
                 PreferenceValidationIssue(
                     field_path=f"model_import.links.{key}",
-                    message="模型链接路径不能为空",
+                    message=QCoreApplication.translate("GeneralPreferences", "The model link path must not be empty"),
                 )
             )
         elif not Path(path).is_absolute() or ".." in Path(path).parts:
             issues.append(
                 PreferenceValidationIssue(
                     field_path=f"model_import.links.{key}",
-                    message=f"模型链接必须是绝对路径（当前值：{path}）",
+                    message=QCoreApplication.translate("GeneralPreferences", "A model link must be an absolute path (current value: {path})").format(path=path),
+                )
+            )
+
+    _validate_optional_directory(
+        issues,
+        "model_import.download_root",
+        getattr(prefs.model_import, "download_root", ""),
+    )
+    for key, link in dict(
+        getattr(prefs.model_import, "third_party_links", {}) or {}
+    ).items():
+        if not str(key).strip():
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path="model_import.third_party_links",
+                    message=QCoreApplication.translate("GeneralPreferences", "The model link key must not be empty"),
+                )
+            )
+            continue
+        path = str(getattr(link, "path", "") or "").strip()
+        if not path:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path=f"model_import.third_party_links.{key}",
+                    message=QCoreApplication.translate("GeneralPreferences", "The model link path must not be empty"),
+                )
+            )
+        elif not Path(path).is_absolute() or ".." in Path(path).parts:
+            issues.append(
+                PreferenceValidationIssue(
+                    field_path=f"model_import.third_party_links.{key}",
+                    message=QCoreApplication.translate("GeneralPreferences", "A model link must be an absolute path (current value: {path})").format(path=path),
                 )
             )
 

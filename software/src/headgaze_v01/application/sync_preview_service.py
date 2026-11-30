@@ -36,6 +36,9 @@ from headgaze_v01.application.media_resolver import (
     iter_external_video_candidates,
     stems_from_provider,
 )
+from headgaze_v01.application.sync_artifact_queries import (
+    has_completed_sync_gaze_transfer,
+)
 from headgaze_v01.application.relative_media import (
     load_relative_media_manifest,
     relative_source_identity_status,
@@ -358,6 +361,17 @@ class SyncPreviewService:
                     for root in external_sync_roots
                 ):
                     choice = choice.model_copy(update={"mapping_available": True})
+                sync_transfer_available = has_completed_sync_gaze_transfer(
+                    self._store,
+                    request.project_id,
+                    recording_path.name,
+                    recording_path,
+                    canonical_runs_root,
+                )
+                if sync_transfer_available != choice.sync_transfer_available:
+                    choice = choice.model_copy(
+                        update={"sync_transfer_available": sync_transfer_available}
+                    )
                 choices.append(choice)
         return SyncPreviewRecordingChoiceListResponse(choices=choices)
 

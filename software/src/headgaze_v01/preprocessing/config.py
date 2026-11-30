@@ -1,27 +1,43 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from headgaze_v01.preprocessing.method_registry import (
+    is_known_method,
+    validate_parameters,
+)
 from headgaze_v01.preprocessing.serialization import (
     compute_config_sha256,
     to_canonical_dict,
     to_canonical_json_bytes,
 )
 
+
+def _check_registered_method(stage: str, label: str, value: str) -> str:
+    """Membership check against the preprocessing method registry ("none" is always accepted)."""
+    if not is_known_method(stage, value):
+        raise ValueError(f"Unsupported {label} method: '{value}'")
+    return value
+
+
 class ValidityFilterConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     schema_version: Literal["1.0.0"] = "1.0.0"
     enabled: bool = True
-    method: Literal["gaze_valid", "none"] = "gaze_valid"
+    method: str = "gaze_valid"
+
+    @field_validator("method")
+    @classmethod
+    def validate_method_registered(cls, value: str) -> str:
+        return _check_registered_method("validity", "validity filter", value)
 
     @model_validator(mode="after")
     def validate_validity_filter(self) -> "ValidityFilterConfig":
         if not self.enabled:
             return self
-        if self.method not in ("gaze_valid", "none"):
-            raise ValueError(f"Unsupported validity filter method: '{self.method}'")
+        validate_parameters("validity", self.method, {})
         return self
 
 class SmoothingConfig(BaseModel):
@@ -29,7 +45,7 @@ class SmoothingConfig(BaseModel):
 
     schema_version: Literal["1.0.0"] = "1.0.0"
     enabled: bool = False
-    method: Literal["moving_average", "savitzky_golay", "median", "heuristic", "one_euro", "none"] = "none"
+    method: str = "none"
     window_ms: Optional[int] = None
     window_unit: Literal["ms"] = "ms"
     poly_order: Optional[int] = None
@@ -37,6 +53,11 @@ class SmoothingConfig(BaseModel):
     min_cutoff: Optional[float] = None
     beta_: Optional[float] = None
     d_cutoff: Optional[float] = None
+
+    @field_validator("method")
+    @classmethod
+    def validate_method_registered(cls, value: str) -> str:
+        return _check_registered_method("smoothing", "smoothing", value)
 
     @model_validator(mode="after")
     def validate_smoothing(self) -> "SmoothingConfig":
@@ -65,6 +86,7 @@ class SmoothingConfig(BaseModel):
             if self.min_cutoff is None or self.beta_ is None or self.d_cutoff is None:
                 raise ValueError("Smoothing method 'one_euro' requires min_cutoff, beta_, and d_cutoff")
 
+        validate_parameters("smoothing", self.method, self.model_dump(mode="python"))
         return self
 
 class InterpolationConfig(BaseModel):
@@ -72,21 +94,27 @@ class InterpolationConfig(BaseModel):
 
     schema_version: Literal["1.0.0"] = "1.0.0"
     enabled: bool = False
-    method: Literal["linear", "cubic_spline", "none"] = "none"
+    method: str = "none"
     max_gap_ms: Optional[int] = None
     max_gap_unit: Literal["ms"] = "ms"
+
+    @field_validator("method")
+    @classmethod
+    def validate_method_registered(cls, value: str) -> str:
+        return _check_registered_method("interpolation", "interpolation", value)
 
     @model_validator(mode="after")
     def validate_interpolation(self) -> "InterpolationConfig":
         if not self.enabled:
             # When disabled, ignore parameters but retain them as-is
             return self
-        
+
         if self.method in ("linear", "cubic_spline"):
             if self.max_gap_ms is None or self.max_gap_ms <= 0:
                 raise ValueError(
                     f"Interpolation method '{self.method}' requires a positive max_gap_ms (got {self.max_gap_ms})"
                 )
+        validate_parameters("interpolation", self.method, self.model_dump(mode="python"))
         return self
 
 class PreprocessingConfig(BaseModel):

@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from typing import Iterable, Mapping
 
-import pyarrow.parquet as pq
+from PySide6.QtCore import QCoreApplication
 
 from headgaze_v01.api.contracts import (
     GetAnalysisSourceRequest,
@@ -62,15 +62,15 @@ class V01CurrentResultsExportAdapter:
         """Cheap UI readiness check; authoritative checks run again in worker."""
         kind = context.kind
         if not context.project_id or not context.recording_id:
-            return _unavailable("当前项目或 recording 尚未就绪")
+            return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current project or recording is not ready yet"))
 
         if kind is CurrentResultKind.EVENT:
             if not context.result_id or context.result_id == "__device_native__":
-                return _unavailable("当前没有可导出的计算事件运行")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "There is no computed event run to export"))
             if context.status.casefold() != "completed":
-                return _unavailable("当前 Event 运行尚未完成")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current event run has not finished"))
             if context.result_algorithm_id.casefold() in {"vendor", "device_native", "vendor_native"}:
-                return _unavailable("原厂 Event 不属于当前计算结果")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "Device-native events are not a computed result"))
         elif kind is CurrentResultKind.SYNC:
             if (
                 context.status.casefold() != "completed"
@@ -78,12 +78,12 @@ class V01CurrentResultsExportAdapter:
                 or not context.result_csv
                 or not Path(context.result_csv).is_file()
             ):
-                return _unavailable("当前同步映射尚未完成")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current sync mapping has not finished"))
         elif kind is CurrentResultKind.AOI:
             if context.status.casefold() in {"running", "saving", "finalizing"}:
-                return _unavailable("当前 AOI 映射仍在计算")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current AOI mapping is still running"))
             if not context.result_id or not context.result_version_id:
-                return _unavailable("当前 AOI 尚无已发布审核版本")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current AOI mapping has no published review version"))
             if (
                 context.review_head_version_id != context.result_version_id
                 or context.review_published_version_id != context.result_version_id
@@ -91,7 +91,7 @@ class V01CurrentResultsExportAdapter:
                 or context.review_pending_count != 0
                 or context.review_staged_count != 0
             ):
-                return _unavailable("当前 AOI 审核尚未全部完成并发布")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current AOI review is not fully completed and published"))
         elif kind is CurrentResultKind.EPOCH:
             if (
                 not context.result_id
@@ -99,7 +99,7 @@ class V01CurrentResultsExportAdapter:
                 or not _epoch_export_snapshot_ready(context)
                 or context.draft_dirty
             ):
-                return _unavailable("当前 Epoch 尚未保存并定稿")
+                return _unavailable(QCoreApplication.translate("CurrentResultsExportAdapter", "The current Epoch labels are not saved and finalised"))
 
         version = context.result_version_id or context.result_id
         now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -141,11 +141,11 @@ class V01CurrentResultsExportAdapter:
                 or str(run.algorithm_id).casefold() in {"vendor", "device_native", "vendor_native"}
                 or run.event_run_id != context.result_id
             ):
-                raise ValueError("当前 Event 运行已变化或不可导出")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The current event run has changed or cannot be exported"))
         elif context.kind is CurrentResultKind.SYNC:
             self._sync_manifest(snapshot)
         elif context.kind is CurrentResultKind.AOI:
-            pointer = self._engine.mapping_version_service.get_published_mapping(
+            pointer = self._engine.get_published_mapping(
                 context.project_id, context.recording_id
             )
             if (
@@ -155,7 +155,7 @@ class V01CurrentResultsExportAdapter:
                 or str(pointer.analysis_source_id or "original_scene")
                 != context.analysis_source_id
             ):
-                raise ValueError("AOI 发布版本或分析来源已变化，请刷新审核结果后重试")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The published AOI version or analysis source has changed; refresh the review and try again"))
             summary = self._review.get_review_session_summary(
                 context.project_id,
                 context.recording_id,
@@ -170,10 +170,10 @@ class V01CurrentResultsExportAdapter:
                 or summary.pending_draft_count != 0
                 or summary.staged_fixation_count != 0
             ):
-                raise ValueError("AOI 审核状态已变化，不能导出旧版本")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The AOI review state has changed; an outdated version cannot be exported"))
         elif context.kind is CurrentResultKind.EPOCH:
             if not _epoch_export_snapshot_ready(context) or context.draft_dirty:
-                raise ValueError("Epoch 草稿已变化，请先保存并定稿")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The Epoch draft has changed; save and finalise it first"))
             revision = self._engine.get_epoch_section_revision(
                 _get_epoch_request(context)
             )
@@ -183,7 +183,7 @@ class V01CurrentResultsExportAdapter:
                 or str(revision.analysis_source_id or "original_scene")
                 != context.analysis_source_id
             ):
-                raise ValueError("Epoch 定稿版本或分析来源已变化")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The finalised Epoch version or analysis source has changed"))
             self._validate_optional_aoi(context)
 
     def iter_rows(
@@ -249,14 +249,14 @@ class V01CurrentResultsExportAdapter:
             batch_size=10000,
         ):
             if cancellation is not None and cancellation.is_cancel_requested():
-                raise RuntimeError("用户取消导出")
+                raise RuntimeError(QCoreApplication.translate("CurrentResultsExportAdapter", "Export cancelled by the user"))
             for source in batch.to_pylist():
                 try:
                     sample_id = int(source["sample_id"])
                 except (KeyError, TypeError, ValueError):
                     continue
                 if sample_id in samples_seen:
-                    raise ValueError(f"canonical gaze sample_id 重复：{sample_id}")
+                    raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "Duplicate canonical gaze sample_id: {sample_id}").format(sample_id=sample_id))
                 samples_seen.add(sample_id)
                 row = {
                     key: source.get(key)
@@ -323,10 +323,10 @@ class V01CurrentResultsExportAdapter:
     def _source_file(self, context: CurrentResultExportContext, name: str) -> Path | None:
         """Imported device file under recording/source, if this recording has one."""
         try:
-            store = getattr(self._engine, "store", None)
-            if store is None:
+            recording_path = getattr(self._engine, "recording_path", None)
+            if recording_path is None:
                 return None
-            path = store.recording_path(context.project_id, context.recording_id) / "source" / name
+            path = recording_path(context.project_id, context.recording_id) / "source" / name
         except Exception:
             return None
         return path if path.is_file() else None
@@ -349,7 +349,7 @@ class V01CurrentResultsExportAdapter:
 
     def _scene_size(self, context: CurrentResultExportContext) -> tuple[float | None, float | None]:
         try:
-            manifest_path = self._engine.store.recording_manifest_path(
+            manifest_path = self._engine.recording_manifest_path(
                 context.project_id, context.recording_id
             )
             payload = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
@@ -390,32 +390,32 @@ class V01CurrentResultsExportAdapter:
             with movement_path.open("r", encoding="utf-8-sig", newline="") as handle:
                 for row_index, source in enumerate(csv.DictReader(handle)):
                     if row_index % 5000 == 0 and cancellation is not None and cancellation.is_cancel_requested():
-                        raise RuntimeError("用户取消导出")
+                        raise RuntimeError(QCoreApplication.translate("CurrentResultsExportAdapter", "Export cancelled by the user"))
                     row: dict[str, object] = dict(source)
                     if extra is not None:
                         row.update(extra(sample_by_row.get(row_index)))
                     yield row
             return
-        run_dir = self._engine.derived_run_store.event_run_dir(
+        run_dir = self._engine.event_run_dir(
             context.project_id, context.recording_id, run_id
         )
         labeled_path = run_dir / "gaze_samples_labeled.parquet"
         events_path = run_dir / "events.parquet"
         if not labeled_path.is_file() or not events_path.is_file():
-            raise ValueError("Event 运行缺少逐样本分类产物")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The event run has no per-sample classification output"))
         labeled = {
             int(item["sample_id"]): item
-            for item in pq.read_table(
+            for item in self._engine.read_parquet_rows(
                 labeled_path,
                 columns=["sample_id", "t_session_us", "gaze_x_px", "gaze_y_px", "event_type"],
-            ).to_pylist()
+            )
         }
-        events = {str(item["event_id"]): item for item in pq.read_table(events_path).to_pylist()}
+        events = {str(item["event_id"]): item for item in self._engine.read_parquet_rows(events_path)}
         membership_path = run_dir / "sample_membership.parquet"
         event_by_sample = (
             {
                 int(item["sample_id"]): str(item["event_id"])
-                for item in pq.read_table(membership_path).to_pylist()
+                for item in self._engine.read_parquet_rows(membership_path)
             }
             if membership_path.is_file()
             else {}
@@ -482,7 +482,7 @@ class V01CurrentResultsExportAdapter:
         with movement_path.open("r", encoding="utf-8-sig", newline="") as handle:
             for row_index, source in enumerate(csv.DictReader(handle)):
                 if row_index % 5000 == 0 and cancellation is not None and cancellation.is_cancel_requested():
-                    raise RuntimeError("用户取消导出")
+                    raise RuntimeError(QCoreApplication.translate("CurrentResultsExportAdapter", "Export cancelled by the user"))
                 row: dict[str, object] = dict(source)
                 for key in movement_columns:
                     if key in row:
@@ -555,7 +555,7 @@ class V01CurrentResultsExportAdapter:
             analysis_source_id=context.analysis_source_id,
         )
         if len(run_ids) > 1:
-            raise ValueError("AOI 审核涉及多个 Event 运行，无法按单一事件格式导出")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The AOI review spans several event runs and cannot be exported in the single-run event layout"))
         run_id = next(iter(run_ids), "")
 
         def aoi_column(sample_id: int | None) -> dict[str, object]:
@@ -587,7 +587,7 @@ class V01CurrentResultsExportAdapter:
             with identity_path.open("r", encoding="utf-8-sig", newline="") as handle:
                 for row_index, source in enumerate(csv.DictReader(handle)):
                     if row_index % 5000 == 0 and cancellation is not None and cancellation.is_cancel_requested():
-                        raise RuntimeError("用户取消导出")
+                        raise RuntimeError(QCoreApplication.translate("CurrentResultsExportAdapter", "Export cancelled by the user"))
                     sample_id = sample_by_row.get(row_index)
                     yield {
                         "record_name": source.get("record_name"),
@@ -609,7 +609,7 @@ class V01CurrentResultsExportAdapter:
             batch_size=10000,
         ):
             if cancellation is not None and cancellation.is_cancel_requested():
-                raise RuntimeError("用户取消导出")
+                raise RuntimeError(QCoreApplication.translate("CurrentResultsExportAdapter", "Export cancelled by the user"))
             for source in batch.to_pylist():
                 sample_id = _integer(source.get("sample_id"))
                 yield {
@@ -625,23 +625,25 @@ class V01CurrentResultsExportAdapter:
     def _event_overlay(
         self, context: CurrentResultExportContext
     ) -> dict[int, dict[str, object]]:
-        run_dir = self._engine.derived_run_store.event_run_dir(
+        run_dir = self._engine.event_run_dir(
             context.project_id, context.recording_id, context.result_id
         )
         labeled_path = run_dir / "gaze_samples_labeled.parquet"
         events_path = run_dir / "events.parquet"
         if not labeled_path.is_file() or not events_path.is_file():
-            raise ValueError("Event 运行缺少逐样本分类产物")
-        labeled = pq.read_table(labeled_path, columns=["sample_id", "event_type", "event_index"])
-        events = pq.read_table(events_path).to_pylist()
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The event run has no per-sample classification output"))
+        labeled = self._engine.read_parquet_rows(
+            labeled_path, columns=["sample_id", "event_type", "event_index"]
+        )
+        events = self._engine.read_parquet_rows(events_path)
         event_by_id = {str(item["event_id"]): item for item in events}
         fixation_by_event = _csv_by_event(run_dir / "fixations.csv")
         saccade_by_event = _csv_by_event(run_dir / "saccades.csv")
         membership_path = run_dir / "sample_membership.parquet"
-        membership = pq.read_table(membership_path).to_pylist() if membership_path.is_file() else ()
+        membership = self._engine.read_parquet_rows(membership_path) if membership_path.is_file() else ()
         event_id_by_sample = {int(item["sample_id"]): str(item["event_id"]) for item in membership}
         output: dict[int, dict[str, object]] = {}
-        for item in labeled.to_pylist():
+        for item in labeled:
             sample_id = int(item["sample_id"])
             event_type = str(item.get("event_type") or "")
             event_id = event_id_by_sample.get(sample_id)
@@ -683,12 +685,12 @@ class V01CurrentResultsExportAdapter:
         width = _positive_int(video.get("width_px"))
         height = _positive_int(video.get("height_px"))
         if not width or not height:
-            raise ValueError("同步产物缺少目标视频像素尺寸")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync output has no target-video pixel size"))
         output: dict[int, dict[str, object]] = {}
         with result_path.open("r", encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
             if "sample_id" not in (reader.fieldnames or ()):
-                raise ValueError("同步映射产物缺少 sample_id，无法逐样本对齐")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync mapping output has no sample_id, so samples cannot be aligned"))
             for source in reader:
                 if _truthy(source.get("is_synthetic")) or _truthy(source.get("display_only")) or _truthy(source.get("exclude_from_statistics")):
                     continue
@@ -697,7 +699,7 @@ class V01CurrentResultsExportAdapter:
                 except (TypeError, ValueError):
                     continue
                 if sample_id in output:
-                    raise ValueError(f"同步结果 sample_id 重复：{sample_id}")
+                    raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "Duplicate sync result sample_id: {sample_id}").format(sample_id=sample_id))
                 output[sample_id] = {
                     "scene_time_sec": _number(source.get("scene_time_sec")),
                     "action_time_sec": _number(source.get("action_time_sec")),
@@ -723,41 +725,41 @@ class V01CurrentResultsExportAdapter:
         result_path = Path(context.result_csv).expanduser().resolve()
         manifest_path = output_dir / "manifest.json"
         if not manifest_path.is_file() or not result_path.is_file():
-            raise ValueError("同步结果文件已不存在")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync result file no longer exists"))
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
-            raise ValueError("同步结果 manifest 无法读取") from error
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync result manifest cannot be read")) from error
         if (
             str(manifest.get("transfer_run_id") or "") != context.result_id
             or str(manifest.get("project_id") or "") != context.project_id
             or str(manifest.get("recording_id") or "") != context.recording_id
         ):
-            raise ValueError("同步运行 ID 已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync run ID has changed"))
         status = str(manifest.get("status") or "").casefold()
         if status not in {"ready", "completed"}:
-            raise ValueError("同步产物尚未完成")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync output is not complete"))
         provenance = manifest.get("provenance") or {}
         if str(provenance.get("coordinate_space") or "").casefold() != "action_px":
-            raise ValueError("同步结果坐标系不是目标视频像素")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync result is not in target-video pixel coordinates"))
         artifacts = manifest.get("artifacts") or {}
         listed = artifacts.get("gaze_transfer_results_csv") or artifacts.get("gaze_transfer_csv")
         if not listed:
-            raise ValueError("同步 manifest 未登记逐样本映射 CSV")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync manifest does not list the per-sample mapping CSV"))
         listed_path = (output_dir / str(listed)).resolve()
         if listed_path != result_path or output_dir not in result_path.parents:
-            raise ValueError("同步 CSV 与 manifest 登记文件不一致")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync CSV does not match the file listed in the manifest"))
         if Path(context.result_csv).expanduser().resolve() != result_path:
-            raise ValueError("同步结果路径已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync result path has changed"))
         run_status_path = output_dir / "checkpoints" / "run_status.json"
         if not run_status_path.is_file():
-            raise ValueError("同步运行状态 checkpoint 缺失")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync run status checkpoint is missing"))
         try:
             run_status = json.loads(run_status_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
-            raise ValueError("同步运行状态无法读取") from error
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync run status cannot be read")) from error
         if str(run_status.get("status") or "").casefold() != "completed":
-            raise ValueError("同步运行尚未完成")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The sync run has not finished"))
         return manifest, result_path
 
     def _aoi_overlay(
@@ -786,7 +788,7 @@ class V01CurrentResultsExportAdapter:
         version_id: str,
         analysis_source_id: str,
     ) -> tuple[dict[int, dict[str, object]], set[str]]:
-        pointer = self._engine.mapping_version_service.get_published_mapping(
+        pointer = self._engine.get_published_mapping(
             context.project_id, context.recording_id
         )
         if (
@@ -795,7 +797,7 @@ class V01CurrentResultsExportAdapter:
             or str(pointer.version_id) != version_id
             or str(pointer.analysis_source_id or "original_scene") != analysis_source_id
         ):
-            raise ValueError("AOI 发布版本已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The published AOI version has changed"))
         fixations = self._review.get_review_fixations(
             context.project_id,
             context.recording_id,
@@ -804,7 +806,7 @@ class V01CurrentResultsExportAdapter:
         )
         names = {
             str(getattr(item, "aoi_id", "")): str(getattr(item, "name", "") or "")
-            for item in self._engine.aoi_library_service.list_aois(context.project_id)
+            for item in self._engine.list_aois(context.project_id)
         }
         fixation_by_id = {str(item.fixation_id): item for item in fixations}
         run_ids = {str(item.event_run_id or "") for item in fixations}
@@ -843,8 +845,8 @@ class V01CurrentResultsExportAdapter:
         if not context.aoi_mapping_run_id and not context.aoi_version_id:
             return
         if not context.aoi_mapping_run_id or not context.aoi_version_id:
-            raise ValueError("Epoch 快照关联的 AOI 发布标识不完整")
-        pointer = self._engine.mapping_version_service.get_published_mapping(
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The AOI publication linked to the Epoch snapshot is incomplete"))
+        pointer = self._engine.get_published_mapping(
             context.project_id, context.recording_id
         )
         if (
@@ -854,7 +856,7 @@ class V01CurrentResultsExportAdapter:
             or str(pointer.analysis_source_id or "original_scene")
             != (context.aoi_analysis_source_id or context.analysis_source_id)
         ):
-            raise ValueError("Epoch 关联的 AOI 发布版本已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The published AOI version linked to the Epoch labels has changed"))
         summary = self._review.get_review_session_summary(
             context.project_id,
             context.recording_id,
@@ -869,7 +871,7 @@ class V01CurrentResultsExportAdapter:
             or summary.pending_draft_count != 0
             or summary.staged_fixation_count != 0
         ):
-            raise ValueError("Epoch 关联的 AOI 审核版本已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The AOI review version linked to the Epoch labels has changed"))
 
     def _sample_event_membership(
         self,
@@ -890,7 +892,7 @@ class V01CurrentResultsExportAdapter:
             )
             path = source.artifact_paths.get("sample_membership_parquet")
             if not path or not Path(path).is_file():
-                raise ValueError("分析来源缺少 fixation 与 gaze 样本的权威关联表")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The analysis source has no authoritative fixation-to-gaze-sample table"))
             event_provenance = (source.provenance or {}).get("event") or {}
             pinned_run_id = str(
                 source.event_run_id
@@ -900,8 +902,8 @@ class V01CurrentResultsExportAdapter:
             # An empty id is legitimate only when every reviewed fixation is
             # a device (vendor-native) fixation, i.e. run_ids == {""}.
             if pinned_run_id not in run_ids:
-                raise ValueError("分析来源未能证明审核 fixation 所属 Event 运行")
-            for item in pq.read_table(path).to_pylist():
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The analysis source cannot prove which event run the reviewed fixations belong to"))
+            for item in self._engine.read_parquet_rows(path):
                 # The canonical V01 crosswalk schema intentionally contains
                 # sample_id/event_id/event_type only. External source manifests
                 # carry the immutable pinned run identity.
@@ -915,13 +917,13 @@ class V01CurrentResultsExportAdapter:
                 )
             return result
         for run_id in run_ids:
-            directory = self._engine.derived_run_store.event_run_dir(
+            directory = self._engine.event_run_dir(
                 project_id, recording_id, run_id
             )
             path = directory / "sample_membership.parquet"
             if not path.is_file():
                 continue
-            for item in pq.read_table(path).to_pylist():
+            for item in self._engine.read_parquet_rows(path):
                 result[int(item["sample_id"])] = (
                     run_id,
                     str(item["event_id"]),
@@ -935,14 +937,14 @@ class V01CurrentResultsExportAdapter:
             str(revision.epoch_revision_id) != context.result_id
             or str(revision.status).casefold() != "finalized"
         ):
-            raise ValueError("Epoch 定稿版本已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The finalised Epoch version has changed"))
         labels = {str(item.condition_id): str(item.display_name) for item in revision.conditions}
         sections = []
         for section in revision.sections:
             start = section.start_time_us
             end = section.end_time_exclusive_us
             if start is None or end is None or int(end) <= int(start):
-                raise ValueError("Epoch 区间缺少有效的微秒时间边界")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "An Epoch interval has no valid microsecond time bounds"))
             sections.append((int(start), int(end), labels.get(section.condition_id, ""), section.section_id))
         return tuple(sections)
 
@@ -951,7 +953,7 @@ class V01CurrentResultsExportAdapter:
     ) -> dict[int, dict[str, object]]:
         if context.analysis_source_id == "original_scene":
             return {}
-        rows = self._engine.analysis_source_service.gaze_transfer_rows(
+        rows = self._engine.gaze_transfer_rows(
             context.project_id,
             context.recording_id,
             context.analysis_source_id,
@@ -963,7 +965,7 @@ class V01CurrentResultsExportAdapter:
             except (TypeError, ValueError):
                 continue
             if sample_id in result:
-                raise ValueError(f"分析来源 sample_id 重复：{sample_id}")
+                raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "Duplicate analysis source sample_id: {sample_id}").format(sample_id=sample_id))
             action_time = _first_number(
                 source, "action_time_us", "t_action_us", "timestamp_us", "action_timestamp_us"
             )
@@ -1005,7 +1007,7 @@ class V01CurrentResultsExportAdapter:
             or str(source.kind) != "synced_external"
             or not bool(source.available)
         ):
-            raise ValueError("当前分析来源不存在、不可用或已变化")
+            raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "The current analysis source is missing, unavailable or has changed"))
 
 
 def _epoch_for_sample(sections, time_us):
@@ -1017,7 +1019,7 @@ def _epoch_for_sample(sections, time_us):
         return None
     matches = [section for section in sections if section[0] <= timestamp < section[1]]
     if len(matches) > 1:
-        raise ValueError(f"Epoch 区间重叠，样本时间 {timestamp} us 有多个标签")
+        raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "Epoch intervals overlap: sample time {timestamp} us has several labels").format(timestamp=timestamp))
     if not matches:
         return None
     return matches[0][2], matches[0][3]

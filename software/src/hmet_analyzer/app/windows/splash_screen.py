@@ -25,11 +25,15 @@ but the progress bar is bound to REAL startup progress:
   failures raise and exit the process.
 
 With ``animations_enabled=False`` (reduced motion) everything is static:
-no fade, no chase timer, direct value assignment.
+no fade, no chase timer, no loading-stroke timer, direct value assignment.
+The "loading" stroke between the version label and the status line is a
+single QPainter line with a graphite gradient.  It writes on and off every
+2.4 s (33 ms repaint) and its timer stops when the splash closes.
 """
 
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -37,11 +41,20 @@ from PySide6.QtCore import (
     QEasingCurve,
     QPropertyAnimation,
     QRectF,
+    QSize,
     Qt,
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import (
+    QBrush,
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -51,40 +64,229 @@ from PySide6.QtWidgets import (
 )
 
 from hmet_analyzer.app.application_icon import application_icon_path
+from hmet_analyzer.app.theme.generated_tokens import COLORS
+from PySide6.QtCore import QCoreApplication
 
-_MIN_VISIBLE_MS = 1200  # minimum time the splash stays readable
-_FADE_IN_MS = 180
-_FADE_OUT_MS = 220
+_LIGHT = COLORS["light"]
+
+_MIN_VISIBLE_MS = 1200  # minimum time the splash stays readable (reduced motion)
+_FADE_IN_MS = 180  # kept for reference; the splash now appears fully opaque
+_FADE_OUT_MS = 320
+# Startup work blocks the GUI thread, so the splash stays quiet (static trace)
+# while the main window is built and only then plays the "loading" stroke on a
+# free event loop for this long (two full cycles), so it is smooth and readable.
+_SHOWCASE_MS = 5000
 _PROGRESS_TICK_MS = 33  # display smoothing tick
 _PROGRESS_CHASE = 0.25  # per-tick approach factor towards the real target
+
+# "loading" stroke (checklist 2.1).  Path data, dash keyframes and the
+# cubic-bezier timing come from the reference demo (motion_demo.html).
+_LOADING_CYCLE_MS = 2500  # one write-on / trail-off cycle
+_LOADING_TICK_MS = 33  # repaint interval while the stroke animates
+_LOADING_AREA_H = 52  # widget height in px (the stroke is the only loading cue)
+_LOADING_STROKE_W = 3.2  # stroke width in path units (viewBox 320 x 70)
+_LOADING_DASH = (290.0, 680.0)  # on / off lengths in path units
+_LOADING_OFFSET_KEYS = ((0.0, 290.0), (0.72, -430.0), (0.92, -650.0), (1.0, -650.0))
+_LOADING_OPACITY_KEYS = ((0.0, 0.25), (0.10, 1.0), (0.72, 1.0), (0.92, 0.2), (1.0, 0.0))
+_LOADING_EASE = (0.45, 0.05, 0.35, 0.95)  # cubic-bezier used by every segment
+_LOADING_GRADIENT = (  # graphite stops, as theme token names
+    (0.0, "primary-border"),
+    (0.30, "text-secondary"),
+    (0.65, "text-primary"),
+    (1.0, "text-muted"),
+)
+_LOADING_PATH_D = (
+    "M 14 44 L 58 44 C 66 44, 72 16, 68 15 C 63 14, 62 44, 72 44 C 82 44, 82 28, 92 28 "
+    "C 101 28, 100 44, 91 44 C 83 44, 83 28, 93 28 C 103 28, 105 44, 113 44 "
+    "C 122 44, 124 28, 115 28 C 107 28, 106 44, 115 44 C 122 44, 124 34, 125 28 "
+    "C 125 36, 127 44, 134 44 C 143 44, 145 28, 137 28 C 129 28, 129 44, 138 44 "
+    "C 145 44, 149 14, 150 14 C 149 26, 149 44, 157 44 C 163 44, 166 30, 167 28 "
+    "C 166 36, 167 44, 174 44 C 180 44, 182 29, 185 28 C 186 35, 186 44, 187 44 "
+    "C 188 34, 194 27, 200 28 C 205 29, 204 44, 211 44 C 220 44, 223 28, 215 28 "
+    "C 207 28, 207 44, 215 44 C 221 44, 224 34, 225 28 C 225 42, 224 60, 215 61 "
+    "C 207 62, 210 50, 224 46 C 234 44, 246 44, 306 44"
+)
 
 _SPLASH_ICON_PATH = (
     Path(__file__).resolve().parents[1] / "assets" / "hmet_mono_256.png"
 )
 
-_STYLESHEET = """
-#hmetSplashScreen {
+_STYLESHEET = f"""
+#hmetSplashScreen {{
     background-color: transparent;
     border: none;
-}
-#hmetSplashTitle {
-    color: #24231F;
+}}
+#hmetSplashTitle {{
+    color: {_LIGHT["text-primary"]};
     font-size: 26px;
     font-weight: 600;
-}
-#hmetSplashSubtitle {
-    color: #66635B;
+}}
+#hmetSplashSubtitle {{
+    color: {_LIGHT["text-secondary"]};
     font-size: 12px;
-}
-#hmetSplashVersionLabel {
-    color: #858176;
+}}
+#hmetSplashVersionLabel {{
+    color: {_LIGHT["text-muted"]};
     font-size: 11px;
-}
-#hmetSplashStatusLabel {
-    color: #49463F;
+}}
+#hmetSplashStatusLabel {{
+    color: {_LIGHT["text-secondary"]};
     font-size: 12px;
-}
+}}
 """
+
+
+def _loading_stroke_path(d: str) -> QPainterPath:
+    """Build the loading outline from absolute M / L / C path data."""
+    path = QPainterPath()
+    command = ""
+    numbers: list[float] = []
+    for token in re.findall(r"[MLC]|-?\d+(?:\.\d+)?", d):
+        if token in ("M", "L", "C"):
+            command = token
+            continue
+        numbers.append(float(token))
+        if len(numbers) < (6 if command == "C" else 2):
+            continue
+        if command == "M":
+            path.moveTo(numbers[0], numbers[1])
+            command = "L"  # pairs after a moveto are implicit lineto
+        elif command == "L":
+            path.lineTo(numbers[0], numbers[1])
+        else:
+            path.cubicTo(
+                numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5]
+            )
+        numbers.clear()
+    return path
+
+
+def _cubic_bezier_ease(x: float) -> float:
+    """Value of the CSS-style cubic-bezier ``_LOADING_EASE`` at progress ``x``."""
+    x1, y1, x2, y2 = _LOADING_EASE
+
+    def bezier(t: float, p1: float, p2: float) -> float:
+        inv = 1.0 - t
+        return 3.0 * inv * inv * t * p1 + 3.0 * inv * t * t * p2 + t * t * t
+
+    lo, hi = 0.0, 1.0
+    for _ in range(30):
+        mid = (lo + hi) / 2.0
+        if bezier(mid, x1, x2) < x:
+            lo = mid
+        else:
+            hi = mid
+    return bezier((lo + hi) / 2.0, y1, y2)
+
+
+def _sample_keys(keys: tuple[tuple[float, float], ...], t: float) -> float:
+    """Keyframed value at cycle fraction ``t`` (each segment eased the same way)."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if t <= t1:
+            return v0 + (v1 - v0) * _cubic_bezier_ease((t - t0) / (t1 - t0))
+    return keys[-1][1]
+
+
+class _LoadingStroke(QWidget):
+    """Single-stroke cursive "loading" line with a graphite gradient.
+
+    A dash window writes the stroke on and trails it off once per
+    ``_LOADING_CYCLE_MS``; a 33 ms timer repaints it.  Under reduced motion the
+    timer never starts and the whole stroke is drawn statically.  The splash
+    stops the timer when it closes.
+    """
+
+    def __init__(
+        self, parent: QWidget | None = None, reduced_motion: bool = False
+    ) -> None:
+        super().__init__(parent)
+        self.setObjectName("hmetSplashLoadingStroke")
+        # Up to _LOADING_AREA_H tall, but it may shrink (the path scales to fit) so the
+        # splash keeps its 4:3 frame: a fixed 40 px pushed the layout minimum past 300 px.
+        self.setMinimumHeight(16)
+        self.setMaximumHeight(_LOADING_AREA_H)
+        self.setMinimumWidth(0)
+        self._reduced = reduced_motion
+        self._path = _loading_stroke_path(_LOADING_PATH_D)
+        self._started_at = time.monotonic()
+        self._timer = QTimer(self)
+        self._timer.setInterval(_LOADING_TICK_MS)
+        self._timer.timeout.connect(self._tick)
+
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
+        return QSize(0, _LOADING_AREA_H)
+
+    def start(self) -> None:
+        if self._reduced or self._timer.isActive():
+            return
+        self._started_at = time.monotonic()
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+
+    def is_running(self) -> bool:
+        return self._timer.isActive()
+
+    def _tick(self) -> None:
+        # Hidden or minimised: skip the repaint (the splash still owns the timer).
+        if self.isVisible() and not self.window().isMinimized():
+            self.update()
+
+    def _cycle_fraction(self) -> float:
+        elapsed_ms = (time.monotonic() - self._started_at) * 1000.0
+        return (elapsed_ms % _LOADING_CYCLE_MS) / _LOADING_CYCLE_MS
+
+    @staticmethod
+    def _style_pen(pen: QPen) -> None:
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+
+    def paintEvent(self, _event) -> None:
+        bounds = self._path.boundingRect()
+        if bounds.isEmpty():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = QRectF(self.rect()).adjusted(4.0, 2.0, -4.0, -2.0)
+        scale = min(area.width() / bounds.width(), area.height() / bounds.height())
+        centre = area.center()
+        painter.translate(centre.x(), centre.y())
+        painter.scale(scale, scale)
+        painter.translate(-bounds.center().x(), -bounds.center().y())
+
+        # Faint full trace: the handwriting path stays visible between strokes.
+        trace = QPen(QColor(_LIGHT["border-default"]))  # visible but quiet before the stroke plays
+        trace.setWidthF(_LOADING_STROKE_W)
+        self._style_pen(trace)
+        painter.setPen(trace)
+        painter.drawPath(self._path)
+
+        if not self._reduced and not self._timer.isActive():
+            # Quiet phase (startup work is running): only the faint trace.
+            painter.end()
+            return
+
+        gradient = QLinearGradient(bounds.left(), 0.0, bounds.right(), 0.0)
+        for position, token in _LOADING_GRADIENT:
+            gradient.setColorAt(position, QColor(_LIGHT[token]))
+        pen = QPen(QBrush(gradient), _LOADING_STROKE_W)
+        self._style_pen(pen)
+        if self._reduced:
+            painter.setOpacity(0.9)
+        else:
+            fraction = self._cycle_fraction()
+            offset = _sample_keys(_LOADING_OFFSET_KEYS, fraction)
+            opacity = _sample_keys(_LOADING_OPACITY_KEYS, fraction)
+            on, off = _LOADING_DASH
+            pen.setDashPattern([on / _LOADING_STROKE_W, off / _LOADING_STROKE_W])
+            pen.setDashOffset((offset % (on + off)) / _LOADING_STROKE_W)
+            painter.setOpacity(opacity)
+        painter.setPen(pen)
+        painter.drawPath(self._path)
+        painter.end()
 
 
 class _SplashProgressBar(QWidget):
@@ -150,13 +352,13 @@ class _SplashProgressBar(QWidget):
         rect = QRectF(self.rect())
         radius = rect.height() / 2.0
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#E7E1D5"))
+        painter.setBrush(QColor(_LIGHT["border-default"]))
         painter.drawRoundedRect(rect, radius, radius)
         if self._value > 0.005:
             fill = QRectF(
                 0.0, 0.0, rect.width() * min(1.0, self._value), rect.height()
             )
-            painter.setBrush(QColor("#3B82F6"))
+            painter.setBrush(QColor(_LIGHT["primary"]))
             painter.drawRoundedRect(fill, radius, radius)
         painter.end()
 
@@ -216,7 +418,7 @@ class HmetSplashScreen(QWidget):
         self._title.setObjectName("hmetSplashTitle")
         self._title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self._subtitle = QLabel("头戴式眼动视频分析工具")
+        self._subtitle = QLabel(QCoreApplication.translate("_SplashProgressBar", "Head-mounted eye-tracking video analysis tool"))
         self._subtitle.setObjectName("hmetSplashSubtitle")
         self._subtitle.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
@@ -224,11 +426,16 @@ class HmetSplashScreen(QWidget):
         self._version.setObjectName("hmetSplashVersionLabel")
         self._version.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self._status = QLabel("正在启动 HMET Analyzer…")
+        self._status = QLabel(QCoreApplication.translate("_SplashProgressBar", "Starting HMET Analyzer…"))
         self._status.setObjectName("hmetSplashStatusLabel")
         self._status.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        self._progress = _SplashProgressBar(reduced_motion=self._reduced)
+        # The handwritten "loading" stroke is the splash's only loading cue.  The
+        # progress model still tracks the real startup stages (set_progress /
+        # progress_value) but is not shown.
+        self._progress = _SplashProgressBar(self, reduced_motion=self._reduced)
+        self._progress.hide()
+        self._loading = _LoadingStroke(reduced_motion=self._reduced)
 
         # Text labels must never raise the window's minimum size above the
         # small frame: a QLabel's natural text width would otherwise force
@@ -236,10 +443,6 @@ class HmetSplashScreen(QWidget):
         for label in (self._title, self._subtitle, self._version, self._status):
             label.setMinimumWidth(0)
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-
-        progress_row = QHBoxLayout()
-        progress_row.setContentsMargins(40, 0, 40, 0)
-        progress_row.addWidget(self._progress, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
@@ -250,10 +453,10 @@ class HmetSplashScreen(QWidget):
         layout.addWidget(self._title)
         layout.addWidget(self._subtitle)
         layout.addWidget(self._version)
-        layout.addSpacing(10)
+        layout.addSpacing(6)
         layout.addWidget(self._status)
-        layout.addSpacing(4)
-        layout.addLayout(progress_row)
+        layout.addSpacing(2)
+        layout.addWidget(self._loading)
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
@@ -262,13 +465,13 @@ class HmetSplashScreen(QWidget):
         outer_path = QPainterPath()
         outer_path.addRoundedRect(outer, self.CORNER_RADIUS, self.CORNER_RADIUS)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("#F5F0E5"))
+        painter.setBrush(QColor(_LIGHT["bg-canvas"]))
         painter.drawPath(outer_path)
 
         # Keep the decorative grid inside the translucent outer corners.
         painter.save()
         painter.setClipPath(outer_path)
-        painter.setPen(QColor(126, 117, 98, 22))
+        painter.setPen(QColor(100, 116, 139, 18))
         for x in range(0, self.width() + 1, self.GRID_SPACING):
             painter.drawLine(x, 0, x, self.height())
         for y in range(0, self.height() + 1, self.GRID_SPACING):
@@ -276,8 +479,10 @@ class HmetSplashScreen(QWidget):
         painter.restore()
 
         card = QRectF(self.rect()).adjusted(14, 14, -14, -14)
-        painter.setPen(QPen(QColor("#DED8CB"), 1))
-        painter.setBrush(QColor(255, 254, 250, 238))
+        painter.setPen(QPen(QColor(_LIGHT["border-default"]), 1))
+        card_fill = QColor(_LIGHT["bg-surface"])
+        card_fill.setAlpha(248)
+        painter.setBrush(card_fill)
         painter.drawRoundedRect(card, 12, 12)
         painter.end()
 
@@ -294,15 +499,10 @@ class HmetSplashScreen(QWidget):
                 self.resize(available.width(), available.height())
             frame.moveCenter(available.center())
             self.move(frame.topLeft())
+        # Fully opaque at once: a fade-in cannot run while startup work blocks
+        # the GUI thread, which left the splash stuck half transparent.
+        self.setWindowOpacity(1.0)
         self.show()
-        if self._reduced:
-            return
-        self._fade_in = QPropertyAnimation(self, b"windowOpacity", self)
-        self._fade_in.setDuration(_FADE_IN_MS)
-        self._fade_in.setStartValue(0.0)
-        self._fade_in.setEndValue(1.0)
-        self._fade_in.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self._fade_in.start()
 
     def set_progress(self, fraction: float, stage_text: str) -> None:
         """Report a real startup stage: bar target + status text."""
@@ -319,10 +519,17 @@ class HmetSplashScreen(QWidget):
         if self._finishing:
             return
         self._finishing = True
-        remaining = _MIN_VISIBLE_MS - int(
-            (time.monotonic() - self._created_at) * 1000
-        )
-        QTimer.singleShot(max(0, remaining), self._do_finish)
+        if self._reduced:
+            remaining = _MIN_VISIBLE_MS - int(
+                (time.monotonic() - self._created_at) * 1000
+            )
+            QTimer.singleShot(max(0, remaining), self._do_finish)
+            return
+        # The main window is built: the event loop is free from here on, so the
+        # "loading" stroke now plays smoothly for whole cycles, then the splash fades.
+        self._status.setText(QCoreApplication.translate("_SplashProgressBar", "Opening workspace…"))
+        self._loading.start()
+        QTimer.singleShot(_SHOWCASE_MS, self._do_finish)
 
     def abort(self) -> None:
         """Startup failed: stop everything, close NOW, emit ``closed``."""
@@ -369,6 +576,7 @@ class HmetSplashScreen(QWidget):
         # deleted, THEN emit ``closed`` so main.py can show the MainWindow
         # — the main frame must never appear while the splash is visible.
         self._progress.stop()
+        self._loading.stop()
         self.close()
         self._deleted = True
         self.closed.emit()
@@ -386,6 +594,8 @@ class HmetSplashScreen(QWidget):
             return 0
         running = 0
         if self._progress._timer.isActive():
+            running += 1
+        if self._loading.is_running():
             running += 1
         fade_in = getattr(self, "_fade_in", None)
         if fade_in is not None and fade_in.state() == QPropertyAnimation.State.Running:

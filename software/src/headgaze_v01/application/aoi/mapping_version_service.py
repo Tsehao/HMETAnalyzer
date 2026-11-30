@@ -20,6 +20,7 @@ from headgaze_v01.domain.ids import new_ulid
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.mapping_version_store import MappingGraph, MappingVersionStore
 from headgaze_v01.infrastructure.path_policy import create_sibling_temp_path
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 class MappingVersionService:
@@ -1454,7 +1455,7 @@ class MappingVersionService:
                 raise ValueError(f"Mapping version not found: {version_id}")
 
             if len(graph.versions) <= 1:
-                raise ValueError("至少需要保留一个 Mapping 版本，不可全部删除。")
+                raise ValueError(CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "At least one mapping version must be kept; they cannot all be deleted.")))
 
             remaining_versions = [v for v in graph.versions if v.version_id != version_id]
 
@@ -1677,8 +1678,7 @@ class MappingVersionService:
             except OSError as error:
                 self._restore_trashed_bundles(moved)
                 raise ValueError(
-                    f"无法删除 Mapping 运行 {mapping_run_id} 的结果文件（{bundle.name}）："
-                    f"{error}。请关闭正在使用这些文件的程序后重试。"
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Cannot delete the result files of mapping run {mapping_run_id} ({name}): {error}. Close programs that use these files and try again."), mapping_run_id=mapping_run_id, name=bundle.name, error=error)
                 ) from error
             moved.append((bundle, destination))
         return moved

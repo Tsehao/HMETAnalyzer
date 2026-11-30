@@ -179,6 +179,28 @@ class MarkerService:
     # ------------------------------------------------------------------
     # Manual marker lifecycle (each operation = one child revision)
     # ------------------------------------------------------------------
+    def initialize_markers(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str,
+        video_sha256: str,
+    ) -> MarkerRevision:
+        """Start an empty revision chain; an existing active revision is kept."""
+
+        active = self._store.load_active_revision(project_id, recording_id, analysis_source_id)
+        if active is not None:
+            return active
+        return self._store.commit_revision(MarkerRevision(
+            marker_revision_id=f"mk_{new_ulid()[:12]}",
+            project_id=project_id,
+            recording_id=recording_id,
+            reference_analysis_source_id=analysis_source_id,
+            reference_video_sha256=video_sha256,
+            availability=MarkerAvailability.EMPTY,
+            created_at_utc=_utc_now(),
+        ))
+
     def add_manual_marker(
         self,
         project_id: str,

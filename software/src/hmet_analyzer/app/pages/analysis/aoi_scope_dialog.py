@@ -34,6 +34,7 @@ from hmet_analyzer.app.themes.analysis_light_theme import (
 from hmet_analyzer.app.themes.tokens import ControlSize
 from hmet_analyzer.app.widgets.app_combo_box import AppComboBox
 from hmet_analyzer.app.widgets.recording_multi_select_dropdown import RecordingMultiSelectDropdown
+from PySide6.QtCore import QCoreApplication
 
 
 class _AoiScopeComboBox(AppComboBox):
@@ -100,7 +101,7 @@ class AoiScopeDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("aoiScopeDialog")
         self.setProperty("analysisLightTheme", is_analysis_light_widget(parent))
-        self.setWindowTitle("编辑 AOI 映射")
+        self.setWindowTitle(QCoreApplication.translate("_AoiScopeComboBox", "Edit AOI mapping"))
         self.setMinimumSize(420, 260)
         self.resize(460, 310)
         self._recordings = tuple(recordings)
@@ -109,7 +110,7 @@ class AoiScopeDialog(QDialog):
         self.source_combo = _AoiScopeComboBox(self)
         self.source_combo.setObjectName("aoiScopeSourceCombo")
         self.source_combo.setMinimumWidth(260)
-        self.source_combo.setToolTip("选择这个 AOI group 最终用于 mapping 的数据源")
+        self.source_combo.setToolTip(QCoreApplication.translate("_AoiScopeComboBox", "Select the data source this AOI group finally uses for mapping"))
         self._populate_sources(analysis_sources, selected_source_id)
 
         # Color editor
@@ -119,7 +120,7 @@ class AoiScopeDialog(QDialog):
         self.color_preview.setObjectName("aoiScopeColorPreview")
         self.color_preview.setFixedSize(28, 28)
         self.color_preview.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.color_preview.setToolTip("点击选择颜色")
+        self.color_preview.setToolTip(QCoreApplication.translate("_AoiScopeComboBox", "Click to pick a colour"))
         self.color_preview.clicked.connect(self._pick_color)
         self.color_edit.textChanged.connect(self._update_color_preview)
         self._update_color_preview(color_hex)
@@ -134,8 +135,8 @@ class AoiScopeDialog(QDialog):
         # Scope selector
         self.scope_combo = _AoiScopeComboBox(self)
         self.scope_combo.setObjectName("aoiScopeScopeCombo")
-        self.scope_combo.addItem("全部被试（所有录制均包含此 AOI）", "ALL")
-        self.scope_combo.addItem("仅用于所选录制", "EXPLICIT")
+        self.scope_combo.addItem(QCoreApplication.translate("_AoiScopeComboBox", "All participants (every recording contains this AOI)"), "ALL")
+        self.scope_combo.addItem(QCoreApplication.translate("_AoiScopeComboBox", "Only the selected recordings"), "EXPLICIT")
         self.scope_combo.setCurrentIndex(0 if scope_mode == "ALL" else 1)
         self.scope_combo.currentIndexChanged.connect(self._scope_changed)
 
@@ -144,7 +145,7 @@ class AoiScopeDialog(QDialog):
         if not selected and self._recordings:
             selected = {str(getattr(self._recordings[0], "recording_id", ""))}
 
-        self.all_recordings_label = QLabel("全部被试")
+        self.all_recordings_label = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "All participants"))
         self.all_recordings_label.setObjectName("aoiScopeAllRecordingsLabel")
         self.all_recordings_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.all_recordings_label.setFixedHeight(34)
@@ -173,10 +174,10 @@ class AoiScopeDialog(QDialog):
         surface_layout.setContentsMargins(18, 16, 18, 14)
         surface_layout.setSpacing(10)
 
-        title = QLabel("编辑 AOI 映射")
+        title = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "Edit AOI mapping"))
         title.setObjectName("aoiScopeDialogTitle")
         surface_layout.addWidget(title)
-        hint = QLabel("选择这个 AOI 最终使用的视频、事件、范围与展示颜色。")
+        hint = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "Select the video, events, scope and display colour this AOI finally uses."))
         hint.setObjectName("aoiScopeDialogHint")
         hint.setWordWrap(True)
         surface_layout.addWidget(hint)
@@ -189,11 +190,11 @@ class AoiScopeDialog(QDialog):
 
         source_label = QLabel("Mapping source")
         source_label.setObjectName("aoiScopeFieldLabel")
-        color_label = QLabel("颜色")
+        color_label = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "Colour"))
         color_label.setObjectName("aoiScopeFieldLabel")
-        scope_label = QLabel("应用范围")
+        scope_label = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "Applies to"))
         scope_label.setObjectName("aoiScopeFieldLabel")
-        recordings_label = QLabel("选择录制")
+        recordings_label = QLabel(QCoreApplication.translate("_AoiScopeComboBox", "Select recordings"))
         recordings_label.setObjectName("aoiScopeFieldLabel")
 
         form.addRow(source_label, self.source_combo)
@@ -208,10 +209,10 @@ class AoiScopeDialog(QDialog):
         cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
         if save_button is not None:
             save_button.setObjectName("aoiScopeSaveButton")
-            save_button.setText("保存映射")
+            save_button.setText(QCoreApplication.translate("_AoiScopeComboBox", "Save mapping"))
         if cancel_button is not None:
             cancel_button.setObjectName("aoiScopeCancelButton")
-            cancel_button.setText("取消")
+            cancel_button.setText(QCoreApplication.translate("_AoiScopeComboBox", "Cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -231,7 +232,7 @@ class AoiScopeDialog(QDialog):
         color = QColor(curr_text)
         if not color.isValid():
             color = QColor("#3B82F6")
-        chosen = QColorDialog.getColor(color, self, "选择 AOI 颜色")
+        chosen = QColorDialog.getColor(color, self, QCoreApplication.translate("_AoiScopeComboBox", "Select AOI colour"))
         if chosen.isValid():
             self.color_edit.setText(chosen.name().upper())
 
@@ -261,7 +262,7 @@ class AoiScopeDialog(QDialog):
             seen.add(source_id)
             label = analysis_source_display_name(
                 source,
-                original_label="原始视频+原厂事件",
+                original_label=QCoreApplication.translate("_AoiScopeComboBox", "Original video + vendor events"),
             )
             index = self.source_combo.count()
             self.source_combo.addItem(label, source_id)
@@ -285,13 +286,13 @@ class AoiScopeDialog(QDialog):
                 source_id=selected,
                 source_kind=selected_kind,
                 fallback=selected,
-                original_label="原始视频+原厂事件",
+                original_label=QCoreApplication.translate("_AoiScopeComboBox", "Original video + vendor events"),
             )
             selected_index = self.source_combo.count()
-            self.source_combo.addItem(f"{label} · 不可用", selected)
+            self.source_combo.addItem(QCoreApplication.translate("_AoiScopeComboBox", "{label} · unavailable").format(label=label), selected)
             self.source_combo.setItemData(
                 selected_index,
-                f"数据源 ID：{selected}\n当前数据源不在 catalog 中，保存前请重新选择可用源。",
+                QCoreApplication.translate("_AoiScopeComboBox", 'Data source ID: {selected}\nThis data source is not in the catalogue; select an available source before saving.').format(selected=selected),
                 Qt.ItemDataRole.ToolTipRole,
             )
             item = self.source_combo.model().item(selected_index)
@@ -299,7 +300,7 @@ class AoiScopeDialog(QDialog):
                 item.setEnabled(False)
 
         if self.source_combo.count() == 0:
-            self.source_combo.addItem("原始视频+原厂事件", "original_scene")
+            self.source_combo.addItem(QCoreApplication.translate("_AoiScopeComboBox", "Original video + vendor events"), "original_scene")
             selected_index = 0
         elif selected_index < 0:
             selected_index = available_index if available_index >= 0 else 0

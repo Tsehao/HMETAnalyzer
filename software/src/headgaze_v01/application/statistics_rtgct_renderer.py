@@ -14,6 +14,7 @@ from typing import Any, Mapping
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle, FancyArrowPatch, Wedge
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 def _number(metric: Any) -> float | None:
@@ -219,7 +220,7 @@ def draw_rtgct_figure(figure: Figure, graph_spec: Mapping[str, Any]) -> None:
 
     figure.text(
         0.5, 0.035,
-        "扇区 = dwell fraction   ·   颜色 = AOI   ·   箭头 = 转移方向   ·   线宽 = 转移次数",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Sector = dwell fraction   ·   Colour = AOI   ·   Arrow = transition direction   ·   Line width = transition count")),
         ha="center", va="bottom", fontsize=8, color="#64748B", family=family,
     )
 

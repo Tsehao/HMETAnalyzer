@@ -44,15 +44,24 @@ from headgaze_v01.application.relative_media import (
     MEDIA_MANIFEST_NAME,
     _has_any_symlink_component,
     create_relative_symlink,
+    is_relative_linked_media,
     is_video_media,
     media_role_for_path,
 )
 from headgaze_v01.infrastructure.atomic_package import StagingPackage
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
-from headgaze_v01.infrastructure.hashing import copy_with_sha256, sha256_file
+from headgaze_v01.infrastructure.hashing import (
+    copy_with_sha256,
+    link_with_sha256,
+    sha256_file,
+)
 from headgaze_v01.infrastructure.media_probe import FrameCountPolicy, probe_media_file
 from headgaze_v01.infrastructure.path_policy import ensure_path_budget
+from headgaze_v01.adapters.base import AdapterError
+from headgaze_v01.adapters.mindlink_mapping import discover_mindlink_segments
 from headgaze_v01.adapters.registry import AdapterRegistry, get_global_registry
+from headgaze_v01.conversion.mindlink_staging import ensure_mindlink_merged_video
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 logger = logging.getLogger(__name__)
 
@@ -95,15 +104,13 @@ def _validate_relative_link_copy_inventory(
     )
     extra = len(oversized) - 5
     if extra > 0:
-        preview += f", 另有 {extra} 个文件"
+        preview += CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", ", and {extra} more file(s)"), extra=extra)
     raise HeadGazeError(
         ErrorCode.INVALID_ARGUMENT,
-        "相对链接导入暂不支持自动处理超过 64 MiB 的未识别二进制附件。"
-        f"请先移出这些附件后重试：{preview}。视频会使用相对链接；CSV、JSON、配置和表格快照会复制并校验。",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Relative-link import cannot handle unrecognized binary attachments larger than 64 MiB yet. Move them out and try again: {preview}. Videos are linked relatively; CSV, JSON, config and table snapshots are copied and verified."), preview=preview),
         recoverable=True,
         suggested_action=(
-            "确认附件不属于本次录制输入后移出录制目录；若附件必须随项目使用，"
-            "请先为该附件类型实现并验证只读引用支持。"
+            CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Confirm the attachments are not inputs of this recording, then move them out of the recording folder. If they must travel with the project, implement and verify read-only reference support for that attachment type first."))
         ),
     )
 
@@ -182,20 +189,17 @@ def _preflight_relative_link_capability(
     except OSError as error:
         if getattr(error, "winerror", None) == 1314:
             message = (
-                "Windows 当前进程没有创建文件符号链接的权限（WinError 1314）。"
-                "相对链接导入已停止，未回退为复制。"
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This Windows process has no permission to create file symbolic links (WinError 1314). Relative-link import stopped and did not fall back to copying."))
             )
             suggested_action = (
-                "请在 Windows 设置中启用开发人员模式，或请管理员授予当前账户创建符号链接权限，"
-                "然后重新检查并重试。"
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Turn on Developer Mode in Windows Settings, or ask an administrator to grant this account permission to create symbolic links, then check again and retry."))
             )
         else:
             message = (
-                "当前存储位置无法创建所需的相对文件链接；导入已停止，未回退为复制。"
-                f"详细原因：{error}"
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The required relative file links cannot be created at this storage location; the import stopped and did not fall back to copying. Details: {error}"), error=error)
             )
             suggested_action = (
-                "请确认源数据与项目位于同一卷，并确认当前账户可在项目工作区创建文件符号链接。"
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Make sure the source data and the project are on the same volume and that this account can create file symbolic links in the project workspace."))
             )
         raise HeadGazeError(
             ErrorCode.IMPORT_STORAGE_PREFLIGHT_FAILED,
@@ -333,10 +337,11 @@ class ImportService:
                 f"Source directory '{request.source_dir}' does not exist",
             )
 
-        if request.adapter_id:
+        requested_adapter = (request.adapter_id or "").strip()
+        if requested_adapter and requested_adapter.casefold() != "auto":
             try:
-                adapter = self.registry.get(request.adapter_id)
-            except HeadGazeError:
+                adapter = self.registry.get(requested_adapter)
+            except (AdapterError, HeadGazeError):
                 raise HeadGazeError(
                     ErrorCode.ADAPTER_NOT_RECOGNIZED,
                     f"Specified adapter '{request.adapter_id}' is not recognized",
@@ -410,8 +415,9 @@ class ImportService:
             pass
 
         # Detect adapter and enforce inspection
-        if request.adapter_id:
-            adapter = self.registry.get(request.adapter_id)
+        requested_adapter = (request.adapter_id or "").strip()
+        if requested_adapter and requested_adapter.casefold() != "auto":
+            adapter = self.registry.get(requested_adapter)
         else:
             adapter, _ = self.registry.detect(source_dir)
 
@@ -453,6 +459,20 @@ class ImportService:
                     "Relative-link imports require the source recording under the project data root.",
                 ) from error
 
+        if adapter.descriptor.adapter_id == "mindlink":
+            segments = discover_mindlink_segments(source_dir)
+            if len(segments.video_files) > 1:
+                sink.emit(
+                    stage="inventory",
+                    completed_units=0,
+                    total_units=None,
+                    unit="segments",
+                    percent=0.0,
+                    message_code="MINDLINK_VIDEO_MERGE_STARTED",
+                    message_params={"segments": len(segments.video_files)},
+                )
+                ensure_mindlink_merged_video(source_dir, segments.video_files)
+
         source_inventory = _inventory_source_files(source_dir)
         if not source_inventory:
             raise HeadGazeError(
@@ -463,12 +483,12 @@ class ImportService:
         media_inventory = [
             (path, relative, file_stat)
             for path, relative, file_stat in source_inventory
-            if request.storage_mode == "relative_link" and is_video_media(path)
+            if request.storage_mode == "relative_link" and is_relative_linked_media(path)
         ]
         copy_inventory = [
             (path, relative, file_stat)
             for path, relative, file_stat in source_inventory
-            if not (request.storage_mode == "relative_link" and is_video_media(path))
+            if not (request.storage_mode == "relative_link" and is_relative_linked_media(path))
         ]
         if request.storage_mode == "relative_link":
             _validate_relative_link_copy_inventory(copy_inventory)
@@ -527,7 +547,8 @@ class ImportService:
 
         started_at = datetime.now(timezone.utc)
         total_files = len(source_inventory)
-        copied_bytes = 0
+        copied_bytes = 0  # bytes processed; drives progress
+        hard_linked_bytes = 0
         file_hashes: list[str] = []
         source_records: list[SourceFileRecord] = []
         relative_media_manifest: RelativeMediaManifest | None = None
@@ -607,12 +628,27 @@ class ImportService:
                         },
                     )
 
-                copy_result = copy_with_sha256(
-                    source=src_file,
-                    target=target_file,
-                    cancellation=cancellation,
-                    progress_callback=on_copy_progress,
+                # Relative-link projects hard-link table/config inputs: same
+                # bytes and same SHA-256 record, without rewriting them.  Any
+                # volume or filesystem that cannot link falls back to a copy.
+                copy_result = (
+                    link_with_sha256(
+                        source=src_file,
+                        target=target_file,
+                        cancellation=cancellation,
+                    )
+                    if request.storage_mode == "relative_link"
+                    else None
                 )
+                if copy_result is not None:
+                    hard_linked_bytes += copy_result.size_bytes
+                else:
+                    copy_result = copy_with_sha256(
+                        source=src_file,
+                        target=target_file,
+                        cancellation=cancellation,
+                        progress_callback=on_copy_progress,
+                    )
 
                 copied_bytes += copy_result.size_bytes
                 file_hashes.append(copy_result.sha256)
@@ -697,13 +733,19 @@ class ImportService:
                     original = source.resolve(strict=True)
                     file_stat = original.stat()
                     project_relative = target.relative_to(staging.staging_dir).as_posix()
+                    target_role = media_role_for_path(target)
+                    resolved_role = (
+                        target_role
+                        if target_role != "video"
+                        else media_role_for_path(original)
+                    )
                     relative_media_files[project_relative] = RelativeMediaFileRecord(
                         project_relative_path=project_relative,
                         source_relative_path=_relative_posix(
                             Path(os.path.relpath(original, target_recording_dir))
                         ),
                         source_recording_relative_path=source_recording_relative,
-                        media_role=media_role_for_path(original),
+                        media_role=resolved_role,
                         observed_size_bytes=int(file_stat.st_size),
                         observed_mtime_ns=max(int(file_stat.st_mtime_ns), 0),
                     )
@@ -774,8 +816,8 @@ class ImportService:
                     "pending" if request.storage_mode == "relative_link" else "verified"
                 ),
                 storage_mode=request.storage_mode,
-                copied_bytes=copied_bytes,
-                linked_bytes=linked_bytes,
+                copied_bytes=copied_bytes - hard_linked_bytes,
+                linked_bytes=linked_bytes + hard_linked_bytes,
             )
 
             # 1b. Stage canonical project files declared by the adapter

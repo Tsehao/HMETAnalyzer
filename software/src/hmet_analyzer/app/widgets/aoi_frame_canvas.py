@@ -9,10 +9,18 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from hmet_analyzer.app.theme.palette import AOI_DEFAULT, cool_tone
+from hmet_analyzer.app.widgets.frame_overlay_painter import (
+    draw_gaze_overlay,
+    draw_gaze_trail,
+    draw_mapping_result_annotations,
+    draw_semantic_annotations,
+)
 from hmet_analyzer.application.dto.sync_preview import DecodedVideoFrame
 from hmet_analyzer.infrastructure.observability.review_playback_perf import (
     ReviewPlaybackMetrics,
 )
+from PySide6.QtCore import QCoreApplication
 
 class _BoldCrosshairCursor(QCursor):
     def shape(self) -> Qt.CursorShape:
@@ -55,7 +63,7 @@ def _get_bold_crosshair_cursor() -> _BoldCrosshairCursor:
     painter.drawLine(4, mid, 28, mid)
 
     # Center blue precision accent
-    painter.setPen(QPen(QColor(37, 99, 235), 1))
+    painter.setPen(QPen(QColor(AOI_DEFAULT), 1))
     painter.drawPoint(mid, mid)
 
     painter.end()
@@ -494,13 +502,13 @@ class AoiFrameCanvas(QWidget):
             ) = next_provenance
             tooltip_parts = []
             if candidate:
-                tooltip_parts.append("注视映射候选")
+                tooltip_parts.append(QCoreApplication.translate("_BoldCrosshairCursor", "Fixation mapping candidate"))
                 if manual_review_required:
-                    tooltip_parts.append("需人工复核")
+                    tooltip_parts.append(QCoreApplication.translate("_BoldCrosshairCursor", "Needs manual review"))
                 if mapping_valid is False:
-                    tooltip_parts.append("映射有效性：未通过")
+                    tooltip_parts.append(QCoreApplication.translate("_BoldCrosshairCursor", "Mapping validity: failed"))
                 if evidence_backed is False:
-                    tooltip_parts.append("证据支持：否")
+                    tooltip_parts.append(QCoreApplication.translate("_BoldCrosshairCursor", "Evidence support: no"))
                 if review_reason:
                     tooltip_parts.append(str(review_reason))
             self.setToolTip(" · ".join(tooltip_parts))
@@ -679,7 +687,7 @@ class AoiFrameCanvas(QWidget):
             painter.drawLine(QPointF(point.x(), point.y() - 8), QPointF(point.x(), point.y() + 8))
             # Center target circle
             painter.setPen(QPen(QColor("#FFFFFF"), 2))
-            painter.setBrush(QColor("#2563EB"))
+            painter.setBrush(QColor(AOI_DEFAULT))
             painter.drawEllipse(point, 5, 5)
 
     def _to_widget(self, x_px: float, y_px: float, *, use_source_geometry: bool = False) -> QPointF:
@@ -710,7 +718,7 @@ class AoiFrameCanvas(QWidget):
             self._mask,
             self._mask_width,
             self._mask_height,
-            "#2563EB",
+            AOI_DEFAULT,
             105,
         )
 
@@ -790,7 +798,7 @@ class AoiFrameCanvas(QWidget):
                 int(self._overlay_value(mapping_mask, "mask_width", 0) or 0),
                 int(self._overlay_value(mapping_mask, "mask_height", 0) or 0),
                 self._overlay_value(mapping_mask, "label", ""),
-                self._overlay_value(mapping_mask, "color_hex", "#3B82F6"),
+                self._overlay_value(mapping_mask, "color_hex", AOI_DEFAULT),
                 round(160 * self._mask_opacity),
                 *self._preview_mask_dimensions(
                     int(self._overlay_value(mapping_mask, "mask_width", 0) or 0),
@@ -815,7 +823,7 @@ class AoiFrameCanvas(QWidget):
             mask_rle = self._overlay_value(mapping_mask, "mask_rle")
             width = int(self._overlay_value(mapping_mask, "mask_width", 0) or 0)
             height = int(self._overlay_value(mapping_mask, "mask_height", 0) or 0)
-            color = str(self._overlay_value(mapping_mask, "color_hex", "#3B82F6"))
+            color = cool_tone(self._overlay_value(mapping_mask, "color_hex", ""), default=AOI_DEFAULT)
             rendered = self._decode_rle_preview(
                 mask_rle,
                 width,
@@ -984,9 +992,9 @@ class AoiFrameCanvas(QWidget):
     ) -> QImage:
         if mask.size == 0 or width <= 0 or height <= 0 or mask.ndim != 2:
             return QImage()
-        color = QColor(color_hex)
+        color = QColor(cool_tone(color_hex, default=AOI_DEFAULT))
         if not color.isValid():
-            color = QColor("#3B82F6")
+            color = QColor(AOI_DEFAULT)
         color.setAlpha(max(0, min(255, int(alpha))))
         overlay = QImage(width, height, QImage.Format.Format_ARGB32)
         overlay.fill(Qt.GlobalColor.transparent)
@@ -1098,191 +1106,51 @@ class AoiFrameCanvas(QWidget):
                 label,
             )
 
+    def _source_dimensions(self) -> tuple[int, int]:
+        if self._frame is None:
+            return (0, 0)
+        w = getattr(self._frame, "source_width_px", 0) or self._frame.width_px
+        h = getattr(self._frame, "source_height_px", 0) or self._frame.height_px
+        return (int(w), int(h))
+
     def _draw_semantic_annotations(self, painter: QPainter) -> None:
-        painter.setPen(QColor("#F8FAFC"))
-        for annotation in self._semantic_annotations:
-            value = self._overlay_value
-            semantic = value(annotation, "semantic_label") or value(
-                annotation, "observed_label"
-            )
-            aoi_id = value(annotation, "aoi_id")
-            aoi_name = value(annotation, "aoi_name")
-            aoi_label = aoi_name or aoi_id
-            if aoi_name and aoi_id and str(aoi_id) not in str(aoi_name):
-                aoi_label = f"{aoi_name} ({aoi_id})"
-            label_parts = [str(item) for item in (aoi_label, semantic) if item]
-            label = " · ".join(dict.fromkeys(label_parts))
-            x_px, y_px = value(annotation, "x_px"), value(annotation, "y_px")
-            if not label or x_px is None or y_px is None:
-                continue
-            # Review annotations are persisted in the source video coordinate
-            # space.  Preview decoding may expose a 405x720 raster for a
-            # 2160x3840 source, so use the shared source geometry just like
-            # gaze/trail overlays instead of scaling against the preview size.
-            point = self._to_widget(
-                float(x_px),
-                float(y_px),
-                use_source_geometry=True,
-            )
-            painter.drawText(point + QPointF(8, -8), str(label))
+        if self._image_rect is None:
+            return
+        w, h = self._source_dimensions()
+        draw_semantic_annotations(painter, self._semantic_annotations, self._image_rect, w, h)
 
     def _draw_mapping_result_annotations(self, painter: QPainter) -> None:
         """Render Test Mapping-style result cards beside active fixation points."""
-        image_rect = self._image_rect
-        if image_rect is None or not self._mapping_annotations:
+        if self._image_rect is None or not self._mapping_annotations:
             return
-        painter.save()
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        metrics = painter.fontMetrics()
-        max_width = min(320, max(60, int(image_rect.width()) - 16))
-        for annotation in self._mapping_annotations:
-            value = self._overlay_value
-            # Card rows: fixation position, AOI result (display name), match
-            # degree.  When the mapping run stores no fixation position the
-            # card is anchored at the live gaze point and the row shows "—".
-            try:
-                x_px = float(value(annotation, "x_px"))
-                y_px = float(value(annotation, "y_px"))
-                position_text = f"({x_px:.0f}, {y_px:.0f})"
-            except (TypeError, ValueError):
-                if self._gaze_overlay is None:
-                    continue
-                x_px, y_px = float(self._gaze_overlay[0]), float(self._gaze_overlay[1])
-                position_text = "—"
-            aoi_name = str(value(annotation, "aoi_name") or "").strip()
-            aoi_id = str(value(annotation, "aoi_id") or "").strip()
-            status = str(
-                value(annotation, "aoi_status")
-                or value(annotation, "match_status")
-                or value(annotation, "semantic_status")
-                or ""
-            ).strip().upper()
-            unmatched_label = {
-                "AMBIGUOUS": "候选不唯一",
-                "UNMATCHED": "未匹配",
-                "NO_MATCH": "未匹配",
-                "UNASSIGNED": "未分配",
-                "MANUAL_UNASSIGNED": "已解除",
-                "NON_FIXATION": "非 fixation",
-            }.get(status, "未匹配")
-            # Show the AOI's display name; the internal AOI id is only a
-            # fallback for an AOI that is no longer in the library.
-            target_label = aoi_name or aoi_id or unmatched_label
-            confidence = value(annotation, "match_confidence")
-            confidence_label = "—"
-            if confidence is not None:
-                try:
-                    confidence_value = max(0.0, min(1.0, float(confidence)))
-                except (TypeError, ValueError):
-                    confidence_value = None
-                if confidence_value is not None:
-                    confidence_label = f"{confidence_value:.0%}"
-            if status in {"MATCHED", "AUTO", "ASSIGNED"}:
-                accent = QColor("#22C55E")
-            elif status in {"MATCHED_LOW", "AMBIGUOUS"}:
-                accent = QColor("#F59E0B")
-            elif status in {"UNMATCHED", "NO_MATCH", "UNASSIGNED", "MANUAL_UNASSIGNED"}:
-                accent = QColor("#F87171")
-            else:
-                accent = QColor("#94A3B8")
-            # The result row and the card border use the Test Mapping status
-            # palette; the position and match-degree rows stay neutral.
-            result_row = 1
-            lines = (
-                (f"Fixation 位置：{position_text}", QColor("#E2E8F0")),
-                (f"结果：{target_label}", accent),
-                (f"匹配度：{confidence_label}", QColor("#E2E8F0")),
-            )
-            available_text_width = max(40, max_width - 20)
-            display_lines = tuple(
-                metrics.elidedText(
-                    text,
-                    Qt.TextElideMode.ElideRight,
-                    available_text_width,
-                )
-                for text, _color in lines
-            )
-            box_width = min(
-                max_width,
-                max(metrics.horizontalAdvance(text) for text in display_lines) + 20,
-            )
-            line_height = metrics.height() + 2
-            box_height = line_height * len(display_lines) + 12
-            point = self._to_widget(x_px, y_px, use_source_geometry=True)
-            preferred_x = (
-                point.x() + 12
-                if point.x() + 12 + box_width <= image_rect.right() - 4
-                else point.x() - box_width - 12
-            )
-            min_x = image_rect.left() + 4
-            max_x = image_rect.right() - box_width - 4
-            box_x = min_x if max_x < min_x else max(min_x, min(preferred_x, max_x))
-            box_y = point.y() - box_height - 10
-            if box_y < image_rect.top() + 4:
-                box_y = point.y() + 10
-            min_y = image_rect.top() + 4
-            max_y = image_rect.bottom() - box_height - 4
-            box_y = min_y if max_y < min_y else max(min_y, min(box_y, max_y))
-            box = QRectF(box_x, box_y, box_width, box_height)
-            painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 220), 1.2))
-            painter.setBrush(QColor(15, 23, 42, 225))
-            painter.drawRoundedRect(box, 7, 7)
-            base_font = painter.font()
-            for index, ((_, color), text) in enumerate(zip(lines, display_lines)):
-                line_font = painter.font()
-                line_font.setBold(index == result_row)
-                painter.setFont(line_font)
-                painter.setPen(color)
-                painter.drawText(
-                    QPointF(
-                        box.left() + 10,
-                        box.top() + 6 + (index + 1) * line_height - metrics.descent(),
-                    ),
-                    text,
-                )
-            painter.setFont(base_font)
-        painter.restore()
+        w, h = self._source_dimensions()
+        draw_mapping_result_annotations(
+            painter,
+            self._mapping_annotations,
+            self._image_rect,
+            w,
+            h,
+            gaze_overlay=self._gaze_overlay,
+        )
 
     def _draw_gaze_overlay(self, painter: QPainter) -> None:
-        if self._gaze_overlay is None:
+        if self._gaze_overlay is None or self._image_rect is None:
             return
-        x_px, y_px, valid = self._gaze_overlay
-        point = self._to_widget(x_px, y_px, use_source_geometry=True)
-        color = QColor(
-            "#F59E0B"
-            if self._gaze_manual_review_required
-            else "#22C55E" if valid else "#EF4444"
+        w, h = self._source_dimensions()
+        draw_gaze_overlay(
+            painter,
+            self._gaze_overlay,
+            self._image_rect,
+            w,
+            h,
+            manual_review_required=self._gaze_manual_review_required,
         )
-        painter.setPen(QPen(color, 2))
-        painter.setBrush(QColor(color.red(), color.green(), color.blue(), 90))
-        painter.drawEllipse(point, 10, 10)
-        painter.setBrush(color)
-        painter.drawEllipse(point, 3, 3)
-        if self._gaze_manual_review_required:
-            painter.setPen(QPen(QColor("#1F1F1F"), 1))
-            painter.drawText(point + QPointF(8, -8), "!")
 
     def _draw_gaze_trail(self, painter: QPainter) -> None:
         if len(self._gaze_trail) < 2 or self._image_rect is None or self._frame is None:
             return
-        for index in range(1, len(self._gaze_trail)):
-            item0 = self._gaze_trail[index - 1]
-            item1 = self._gaze_trail[index]
-            try:
-                x0, y0 = float(item0[0]), float(item0[1])
-                valid0 = bool(item0[2]) if len(item0) > 2 else True
-                x1, y1 = float(item1[0]), float(item1[1])
-                valid1 = bool(item1[2]) if len(item1) > 2 else True
-            except (IndexError, TypeError, ValueError):
-                continue
-            alpha = max(24, min(150, round(150 * index / len(self._gaze_trail))))
-            color = QColor("#22C55E" if valid0 and valid1 else "#EF4444")
-            color.setAlpha(alpha)
-            painter.setPen(QPen(color, 2))
-            painter.drawLine(
-                self._to_widget(x0, y0, use_source_geometry=True),
-                self._to_widget(x1, y1, use_source_geometry=True),
-            )
+        w, h = self._source_dimensions()
+        draw_gaze_trail(painter, self._gaze_trail, self._image_rect, w, h)
 
     @staticmethod
     def _decode_rle(mask_rle: str | None, width: int, height: int) -> list[list[int]] | None:

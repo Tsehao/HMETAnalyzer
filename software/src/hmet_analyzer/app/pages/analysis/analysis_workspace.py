@@ -9,34 +9,39 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from hmet_analyzer.application.dto.analysis import StepState
-from hmet_analyzer.app.pages.analysis.aoi_page import AOIPage
-from hmet_analyzer.app.pages.analysis.aoi_review_page import AOIReviewPage
-from hmet_analyzer.app.pages.analysis.event_detection_page import EventDetectionPage
-from hmet_analyzer.app.pages.analysis.epoch_labeling_page import EpochLabelingPage
-from hmet_analyzer.app.pages.analysis.gps_epoch_page import GpsEpochPage
-from hmet_analyzer.app.pages.analysis.external_camera_page import ExternalCameraPage
-from hmet_analyzer.app.pages.analysis.run_monitor_page import RunMonitorPage
-from hmet_analyzer.app.pages.analysis.sync_preview_page import SyncPreviewPage
-from hmet_analyzer.app.pages.analysis.summary_page import AnalysisSummaryPage
+from hmet_analyzer.app.qml.page_host import QML_PAGES_DIR, QmlPageHost
+from hmet_analyzer.app.viewmodels.aoi_define_vm import AoiDefineViewModel
+from hmet_analyzer.app.viewmodels.aoi_review_vm import AoiReviewViewModel
+from hmet_analyzer.app.viewmodels.epoch_labels_vm import EpochLabelsViewModel
+from hmet_analyzer.app.viewmodels.epoch_review_vm import EpochReviewViewModel
+from hmet_analyzer.app.viewmodels.events_vm import EventsViewModel
+from hmet_analyzer.app.viewmodels.gps_epoch_vm import GpsEpochViewModel
+from hmet_analyzer.app.viewmodels.overview_vm import OverviewViewModel
+from hmet_analyzer.app.viewmodels.run_monitor_vm import RunMonitorViewModel
+from hmet_analyzer.app.viewmodels.sync_vm import SyncViewModel
 
 
-from hmet_analyzer.app.i18n import LanguageManager, translate
+from hmet_analyzer.app.i18n import LanguageManager
+from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
 
 
 class AnalysisWorkspace(QWidget):
     """Container workspace for the project summary and Analysis pipeline pages."""
 
-    _EVENT_CONTEXT_PAGES = frozenset({1, 3, 6, 7})
+    _EVENT_CONTEXT_PAGES = frozenset({AnalysisPage.EVENTS, AnalysisPage.AOI_DEFINE, AnalysisPage.EPOCH, AnalysisPage.AOI_REVIEW})
 
-    secondary_tabs_changed = Signal()
     sub_page_changed = Signal(int)
 
     def __init__(
         self,
         parent: QWidget | None = None,
         language_manager: LanguageManager | None = None,
+        summary_view_model: OverviewViewModel | None = None,
     ) -> None:
         super().__init__(parent)
+        # Project and Analysis each host an Overview view; sharing one VM keeps
+        # both showing the same project data.
+        self._summary_view_model = summary_view_model or OverviewViewModel()
         self._language_manager = language_manager or LanguageManager()
         self.step_states: dict[str, StepState] = {
             "preprocessing": StepState.NOT_CONFIGURED,
@@ -60,27 +65,56 @@ class AnalysisWorkspace(QWidget):
 
         self.stack = QStackedWidget()
 
-        self.summary_page = AnalysisSummaryPage(language_manager=self._language_manager)
-        self.event_detection_page = EventDetectionPage()
-        # Compatibility alias: preprocessing and event detection now share
-        # one composite page and one navigation entry.
+        self.summary_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "OverviewPage.qml",
+            self._summary_view_model,
+        )
+        self.event_detection_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "EventsPage.qml",
+            EventsViewModel(),
+        )
         self.preprocessing_page = self.event_detection_page
-        self.sync_preview_page = SyncPreviewPage()
-        self.aoi_page = AOIPage()
-        self.aoi_review_page = AOIReviewPage()
+        self.sync_preview_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "SyncPage.qml",
+            SyncViewModel(),
+        )
+        self.aoi_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "AoiDefinePage.qml",
+            AoiDefineViewModel(),
+        )
+        self.aoi_review_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "AoiReviewPage.qml",
+            AoiReviewViewModel(),
+        )
         self.aoi_page.enable_deferred_projection(True)
         self.aoi_review_page.enable_deferred_projection(True)
-        # The former VIS and AOI screens now share one user-facing workspace.
-        # Keep this alias temporarily so non-navigation callers can migrate
-        # without displaying a second page.
         self.visual_recognition_page = self.aoi_page
-        self.external_camera_page = ExternalCameraPage()
-        self.run_monitor_page = RunMonitorPage()
-        self.epoch_labeling_page = EpochLabelingPage()
-        # GPS Epoch shares the Label Epoch contract but is entered from the
-        # Epoch page header button, not from the left navigation (the AOI
-        # Define -> Review transition uses the same hidden-stack pattern).
-        self.gps_epoch_page = GpsEpochPage()
+        self.external_camera_page = QWidget()
+        self.run_monitor_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "RunMonitorPage.qml",
+            RunMonitorViewModel(),
+        )
+        self.epoch_labeling_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "EpochLabelsPage.qml",
+            EpochLabelsViewModel(),
+        )
+        self.gps_epoch_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "GpsEpochPage.qml",
+            GpsEpochViewModel(),
+        )
+        self.epoch_review_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "EpochReviewPage.qml",
+            EpochReviewViewModel(),
+        )
 
         self.stack.addWidget(self.summary_page)             # Index 0
         self.stack.addWidget(self.event_detection_page)     # Index 1
@@ -92,25 +126,17 @@ class AnalysisWorkspace(QWidget):
         self.stack.addWidget(self.run_monitor_page)         # Index 5
         self.stack.addWidget(self.epoch_labeling_page)      # Index 6
         self.stack.addWidget(self.aoi_review_page)          # Index 7
-        self.stack.addWidget(self.gps_epoch_page)           # Index 8 (no left-nav entry)
+        self.stack.addWidget(self.gps_epoch_page)           # Index 8
+        self.stack.addWidget(self.epoch_review_page)        # Index 9
 
         self.summary_page.page_requested.connect(self.switch_sub_page)
         self.event_detection_page.scene_recording_selected.connect(self.select_recording)
         self.sync_preview_page.subject_selected.connect(self.select_recording)
-        self.sync_preview_page.external_camera_mapping_requested.connect(
-            lambda: self.switch_sub_page(4)
-        )
         self.sync_preview_page.aoi_navigation_requested.connect(
-            lambda: self.switch_sub_page(3)
-        )
-        self.sync_preview_page.external_camera_changed.connect(
-            self.external_camera_page.set_external_camera_enabled
+            lambda: self.switch_sub_page(AnalysisPage.AOI_DEFINE)
         )
         self.sync_preview_page.external_camera_changed.connect(
             self.run_monitor_page.set_external_camera_enabled
-        )
-        self.external_camera_page.back_to_sync_requested.connect(
-            lambda: self.switch_sub_page(2)
         )
         # Bidirectional transition between AOI Define (Page 6) and AOI Mapping Review (Page 7)
         self.aoi_page.review_requested.connect(
@@ -122,10 +148,22 @@ class AnalysisWorkspace(QWidget):
         # GPS Epoch is entered from the Label Epoch header button and returns
         # there; the left navigation keeps highlighting the Epoch entry.
         self.epoch_labeling_page.gps_entry_requested.connect(
-            lambda: self.switch_sub_page(8)
+            lambda: self.switch_sub_page(AnalysisPage.GPS_EPOCH)
+        )
+        self.epoch_labeling_page.epoch_review_requested.connect(
+            lambda: self.switch_sub_page(AnalysisPage.EPOCH_REVIEW)
         )
         self.gps_epoch_page.back_to_epoch_requested.connect(
-            lambda: self.switch_sub_page(6)
+            lambda: self.switch_sub_page(AnalysisPage.EPOCH)
+        )
+        self.gps_epoch_page.epoch_review_requested.connect(
+            lambda: self.switch_sub_page(AnalysisPage.EPOCH_REVIEW)
+        )
+        self.epoch_review_page.back_to_epoch_requested.connect(
+            lambda: self.switch_sub_page(AnalysisPage.EPOCH)
+        )
+        self.epoch_review_page.gps_entry_requested.connect(
+            lambda: self.switch_sub_page(AnalysisPage.GPS_EPOCH)
         )
 
         main_layout.addWidget(self.stack)
@@ -134,14 +172,14 @@ class AnalysisWorkspace(QWidget):
         """Switch to Review with toggle indicator perfectly synchronized."""
         if hasattr(self.aoi_review_page, "page6_mode_toggle"):
             self.aoi_review_page.page6_mode_toggle.set_mode("review", animated=False)
-        self.switch_sub_page(7)
+        self.switch_sub_page(AnalysisPage.AOI_REVIEW)
 
     def _show_aoi_definition_from_review(self) -> None:
         """Restore AOI Define's selected tab before returning from Review."""
         if hasattr(self.aoi_page, "page6_mode_toggle"):
             self.aoi_page.page6_mode_toggle.set_mode("define", animated=False)
         self.aoi_page.show_aoi_definition()
-        self.switch_sub_page(3)
+        self.switch_sub_page(AnalysisPage.AOI_DEFINE)
 
     def set_recordings(self, recordings: Sequence[Any]) -> None:
         """Propagate unified project recording/eligibility items to all analysis pages."""
@@ -184,11 +222,26 @@ class AnalysisWorkspace(QWidget):
             self.epoch_labeling_page.set_recordings(self._recordings)
         if hasattr(self, "gps_epoch_page") and hasattr(self.gps_epoch_page, "set_recordings"):
             self.gps_epoch_page.set_recordings(self._recordings)
+        if hasattr(self, "epoch_review_page") and hasattr(self.epoch_review_page, "set_recordings"):
+            self.epoch_review_page.set_recordings(self._recordings)
 
     def set_summary_recordings(self, recordings: Sequence[Any]) -> None:
-        """Paint the source-aware Summary projection without changing other pages."""
+        """Paint the source-aware Summary projection and sync stage status onto analysis pages."""
         if hasattr(self, "summary_page"):
             self.summary_page.set_summary_recordings(recordings)
+        for page_name in (
+            "event_detection_page",
+            "sync_preview_page",
+            "aoi_page",
+            "aoi_review_page",
+            "epoch_labeling_page",
+            "gps_epoch_page",
+            "epoch_review_page",
+        ):
+            page = getattr(self, page_name, None)
+            setter = getattr(page, "set_recording_stage_statuses", None)
+            if callable(setter):
+                setter(recordings)
 
     def select_recording(self, recording_id: str) -> None:
         """Select a recording across all active analysis pages."""
@@ -201,7 +254,7 @@ class AnalysisWorkspace(QWidget):
             if hasattr(self, "shared_recording_rail"):
                 self.shared_recording_rail.set_current_recording(target)
             if hasattr(self, "event_detection_page"):
-                if self.stack.currentIndex() == 2:
+                if self.stack.currentIndex() == AnalysisPage.SYNC:
                     # Sync keeps its visible selector/player current while
                     # Event's scene, run catalog, and QA work stay deferred.
                     self._pending_event_recording_id = target
@@ -216,6 +269,8 @@ class AnalysisWorkspace(QWidget):
                 self.epoch_labeling_page.select_recording(target)
             if hasattr(self, "gps_epoch_page") and hasattr(self.gps_epoch_page, "select_recording"):
                 self.gps_epoch_page.select_recording(target)
+            if hasattr(self, "epoch_review_page") and hasattr(self.epoch_review_page, "select_recording"):
+                self.epoch_review_page.select_recording(target)
         finally:
             self._selecting_recording = False
 
@@ -233,27 +288,12 @@ class AnalysisWorkspace(QWidget):
         finally:
             self._selecting_recording = was_selecting
 
-    def get_secondary_tabs_config(self) -> list[tuple[str, str]]:
-        """Return (title, state_text) for SecondaryTabRail."""
-        lang = self._language_manager.language
-        labels = [
-            (translate("Project summary", lang), translate("ready", lang)),
-            (translate("Event detection", lang), translate(self.step_states.get("event_detection", StepState.READY).value, lang)),
-            (translate("Sync & preview", lang), translate(self.step_states.get("sync_preview", StepState.READY).value, lang)),
-            (translate("AOI & visual recognition", lang), translate(self.step_states.get("aoi_visual", StepState.NOT_CONFIGURED).value, lang)),
-            (translate("External camera", lang), translate(self.step_states.get("external_camera", StepState.NOT_CONFIGURED).value, lang)),
-            (translate("Run monitor", lang), translate(self.step_states.get("run_monitor", StepState.READY).value, lang)),
-            (translate("Epoch labeling", lang), translate(self.step_states.get("epoch_labeling", StepState.READY).value, lang)),
-        ]
-        return labels
-
     def update_step_states(self, states: dict[str, StepState]) -> None:
         self.step_states.update({
             name: state if isinstance(state, StepState) else StepState(state)
             for name, state in states.items()
         })
         self.run_monitor_page.update_step_states(self.step_states)
-        self.secondary_tabs_changed.emit()
 
     def _sync_nav_selection(self, index: int) -> None:
         nav = getattr(self, "nav_rail", None) or getattr(self, "secondary_rail", None)
@@ -269,9 +309,9 @@ class AnalysisWorkspace(QWidget):
             return
         if index in self._EVENT_CONTEXT_PAGES:
             self._flush_pending_event_selection()
-        if index == 3 and hasattr(self, "aoi_page"):
+        if index == AnalysisPage.AOI_DEFINE and hasattr(self, "aoi_page"):
             self.aoi_page.flush_deferred_projection()
-        elif index == 7 and hasattr(self, "aoi_review_page"):
+        elif index == AnalysisPage.AOI_REVIEW and hasattr(self, "aoi_review_page"):
             self.aoi_review_page.flush_deferred_projection()
         if (
             not force
@@ -284,5 +324,4 @@ class AnalysisWorkspace(QWidget):
         if self.stack.currentIndex() != index:
             self.stack.setCurrentIndex(index)
         self._sync_nav_selection(index)
-        self.secondary_tabs_changed.emit()
         self.sub_page_changed.emit(index)

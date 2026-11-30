@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hmet-analyzer"
-version = "0.1.4"
+dynamic = ["version"]
 description = "Head-mounted eye-tracking analysis desktop application"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -57,14 +57,23 @@ include-package-data = true
 hmet_analyzer = [
     "app/assets/*.png",
     "app/assets/*.svg",
+    "app/assets/fonts/*.ttf",
+    "app/assets/fonts/*.txt",
     "app/assets/analysis_icons/*.png",
     "app/assets/create_project_icons/*.png",
     "app/assets/create_project_icons/*.svg",
     "app/themes/*.qss",
+    "app/theme/*.json",
+    "app/qml/**/*.qml",
+    "app/qml/**/qmldir",
+    "app/i18n/translations/*.qm",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "hmet_analyzer.version.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

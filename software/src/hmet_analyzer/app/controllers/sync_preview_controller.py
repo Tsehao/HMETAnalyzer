@@ -44,10 +44,11 @@ from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
 from hmet_analyzer.infrastructure.logging.logger import log_event
-from hmet_analyzer.core.video.frame_timeline import (
+from headgaze_v01.api.media import (
     VideoFrameTimeline,
     fallback_video_frame_timeline,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 
@@ -422,8 +423,8 @@ class SyncPreviewController(QObject):
             if not self._decoder.is_available():
                 raise UserError(
                     code="FFMPEG_UNAVAILABLE",
-                    title="FFmpeg unavailable",
-                    message="FFmpeg or ffprobe executable is not installed or configured.",
+                    title=self.tr("FFmpeg unavailable"),
+                    message=self.tr("FFmpeg or ffprobe executable is not installed or configured."),
                     retryable=False,
                 )
 
@@ -441,7 +442,7 @@ class SyncPreviewController(QObject):
                 self._state_requested.emit(PlaybackState.ERROR, generation)
                 self._error_requested.emit(UserError(
                     code="LOAD_RECORDING_FAILED",
-                    title="Failed to load recording",
+                    title=self.tr("Failed to load recording"),
                     message=str(ex),
                     retryable=True,
                 ), generation)
@@ -484,8 +485,8 @@ class SyncPreviewController(QObject):
             if not self._external_decoder.is_available():
                 raise UserError(
                     code="EXTERNAL_FFMPEG_UNAVAILABLE",
-                    title="External video unavailable",
-                    message="FFmpeg is unavailable for the external/action video.",
+                    title=self.tr("External video unavailable"),
+                    message=self.tr("FFmpeg is unavailable for the external/action video."),
                     retryable=False,
                 )
             frame = self._decode_external_exact_frame(action, 0, 0, generation)
@@ -498,7 +499,7 @@ class SyncPreviewController(QObject):
                 self._external_state_requested.emit(PlaybackState.ERROR, generation)
                 self._external_error_requested.emit(UserError(
                     code="EXTERNAL_VIDEO_LOAD_FAILED",
-                    title="External video preview unavailable",
+                    title=self.tr("External video preview unavailable"),
                     message=str(getattr(ex, "message", ex)),
                     retryable=True,
                 ), generation)
@@ -617,7 +618,7 @@ class SyncPreviewController(QObject):
                     EventSourceOptionView(
                         source_id=str(run.event_run_id),
                         source_kind="event_run",
-                        display_label=f"Event Run ({str(run.event_run_id)[:8]})",
+                        display_label=self.tr("Event Run ({value})").format(value=str(run.event_run_id)[:8]),
                         event_run_id=str(run.event_run_id),
                         total_events=int(getattr(run, "total_events", 0) or 0),
                         algorithm_id=str(getattr(run, "algorithm_id", "") or ""),
@@ -756,7 +757,7 @@ class SyncPreviewController(QObject):
                 if gen == self._generation:
                     self._error_requested.emit(UserError(
                         code="OVERLAY_LOAD_FAILED",
-                        title="Failed to load gaze overlay",
+                        title=self.tr("Failed to load gaze overlay"),
                         message=str(ex),
                         retryable=True,
                     ), gen)
@@ -839,8 +840,8 @@ class SyncPreviewController(QObject):
                 recording_id,
                 UserError(
                     code="SYNC_ALIGNMENT_ACTIVE",
-                    title="同步对齐正在运行",
-                    message="同步对齐正在执行来源预检；请等待当前任务完成。",
+                    title=self.tr("Sync alignment is running"),
+                    message=self.tr("Sync alignment is running the source preflight; wait for the current task to finish."),
                     retryable=True,
                 ),
             )
@@ -854,8 +855,8 @@ class SyncPreviewController(QObject):
                 str(recording_id or ""),
                 UserError(
                     code="SOURCE_IDENTITY_RECORDING_REQUIRED",
-                    title="请先选择录制",
-                    message="选择一条录制后再校验来源。",
+                    title=self.tr("Select a recording first"),
+                    message=self.tr("Select a recording before checking the source."),
                     retryable=False,
                 ),
             )
@@ -958,7 +959,7 @@ class SyncPreviewController(QObject):
         recording_id = context[1] if context else str(self._active_recording_id or "")
         mapped = error if isinstance(error, UserError) else UserError(
             code=str(getattr(error, "code", "SOURCE_IDENTITY_VERIFICATION_FAILED")),
-            title="来源校验失败",
+            title=self.tr("Source check failed"),
             message=str(getattr(error, "message", error)),
             retryable=bool(getattr(error, "recoverable", True)),
             suggested_action=getattr(error, "suggested_action", None),
@@ -1003,16 +1004,16 @@ class SyncPreviewController(QObject):
         if self._alignment_handle is not None:
             self.alignment_error.emit(UserError(
                 code="SYNC_ALIGNMENT_ACTIVE",
-                title="同步任务正在运行",
-                message="请等待当前同步任务完成后再运行新的任务。",
+                title=self.tr("A sync task is running"),
+                message=self.tr("Wait for the current sync task to finish before starting a new one."),
                 retryable=False,
             ))
             return
         if self._source_identity_task_id is not None:
             self.alignment_error.emit(UserError(
                 code="SOURCE_IDENTITY_VERIFICATION_ACTIVE",
-                title="来源校验正在运行",
-                message="请等待当前来源校验完成后再运行同步对齐。",
+                title=self.tr("Source check is running"),
+                message=self.tr("Wait for the current source check to finish before running sync alignment."),
                 retryable=True,
             ))
             return
@@ -1193,8 +1194,8 @@ class SyncPreviewController(QObject):
                     ):
                         raise UserError(
                             code="SYNC_ALIGNMENT_RESULT_SCOPE_MISMATCH",
-                            title="同步结果与录制不匹配",
-                            message="后端返回的对齐结果身份与当前批次请求不一致，结果未应用。",
+                            title=self.tr("Sync result does not match the recording"),
+                            message=self.tr("The alignment result returned by the backend does not match the current batch request; it was not applied."),
                             retryable=False,
                         )
                     with receipts_lock:
@@ -1204,9 +1205,9 @@ class SyncPreviewController(QObject):
                     report_progress(
                         index,
                         recording_id,
-                        "完成",
+                        self.tr("Done"),
                         100.0,
-                        "视频对齐计算完成。",
+                        self.tr("Video alignment computed."),
                     )
                 except Exception as error:
                     error_code = str(getattr(error, "code", ""))
@@ -1218,12 +1219,12 @@ class SyncPreviewController(QObject):
                             current["index"] = None
                         break
 
-                    message = str(getattr(error, "message", error)) or "发生了未知错误"
+                    message = str(getattr(error, "message", error)) or self.tr("An unknown error occurred")
                     with receipts_lock:
                         receipts[index]["status"] = AlignmentBatchItemStatus.FAILED
                         receipts[index]["error_code"] = error_code or "SYNC_ALIGNMENT_FAILED"
                         receipts[index]["error_title"] = str(
-                            getattr(error, "title", "视频同步失败")
+                            getattr(error, "title", "") or self.tr("Video sync failed")
                         )
                         receipts[index]["error_message"] = message
                         receipts[index]["suggested_action"] = getattr(
@@ -1237,9 +1238,9 @@ class SyncPreviewController(QObject):
                     report_progress(
                         index,
                         recording_id,
-                        "录制失败",
+                        self.tr("Recording failed"),
                         100.0,
-                        f"对齐未完成：{message}",
+                        self.tr("Alignment not finished: {message}").format(message=message),
                     )
                     # A normal item failure is isolated. Continue with the
                     # remaining frozen IDs unless cancellation was requested.
@@ -1313,8 +1314,8 @@ class SyncPreviewController(QObject):
     def _alignment_item_error(item: AlignmentBatchItemResultView) -> UserError:
         return UserError(
             code=item.error_code or "SYNC_ALIGNMENT_FAILED",
-            title=item.error_title or "视频同步失败",
-            message=item.error_message or "该录制的同步对齐未完成。",
+            title=item.error_title or QCoreApplication.translate("SyncPreviewController", "Video sync failed"),
+            message=item.error_message or QCoreApplication.translate("SyncPreviewController", "Sync alignment of this recording did not finish."),
             retryable=item.retryable,
             suggested_action=item.suggested_action,
         )
@@ -1421,6 +1422,17 @@ class SyncPreviewController(QObject):
             self._current_gaze_transfer = gaze_transfer
             self._pin_event_run_from_transfer(gaze_transfer)
             self.gaze_transfer_finished.emit(gaze_transfer)
+            self.gaze_transfer_state_changed.emit(gaze_transfer)
+            if (
+                gaze_transfer.external_gaze_available
+                and gaze_transfer.result_csv
+                and gaze_transfer.output_dir
+            ):
+                self._fetch_external_gaze_window(
+                    self._external_current_frame_index,
+                    500,
+                    gaze_transfer.output_dir,
+                )
 
     @staticmethod
     def _is_synthetic_event_run_id(value: str | None) -> bool:
@@ -1515,7 +1527,7 @@ class SyncPreviewController(QObject):
                 return EventSourceOptionView(
                     source_id=run_id,
                     source_kind="event_run",
-                    display_label=f"Event Run ({run_id[:8]})",
+                    display_label=QCoreApplication.translate("SyncPreviewController", "Event Run ({value})").format(value=run_id[:8]),
                     event_run_id=run_id,
                     total_events=int(getattr(run, "total_events", 0) or 0),
                     algorithm_id=str(getattr(run, "algorithm_id", "") or ""),
@@ -1697,8 +1709,8 @@ class SyncPreviewController(QObject):
             or self._alignment_task_id is not None
         ):
             self.alignment_confirmation_error.emit(UserError(
-                code="SYNC_CONFIRMATION_SCOPE_INVALID", title="无法确认对齐",
-                message="请等待当前计算结束，并在对应录制中确认对齐结果。", retryable=False,
+                code="SYNC_CONFIRMATION_SCOPE_INVALID", title=self.tr("Cannot confirm the alignment"),
+                message=self.tr("Wait for the current computation to finish and confirm the alignment in the matching recording."), retryable=False,
             ))
             return
         confirmer = getattr(self._port, "confirm_alignment", None)
@@ -1713,8 +1725,8 @@ class SyncPreviewController(QObject):
         def work():
             if not callable(confirmer):
                 raise UserError(
-                    code="SYNC_CONFIRMATION_UNAVAILABLE", title="无法保存确认结果",
-                    message="当前服务不支持保存帧对帧确认结果。", retryable=False,
+                    code="SYNC_CONFIRMATION_UNAVAILABLE", title=self.tr("Cannot save the confirmation"),
+                    message=self.tr("The current service does not support saving frame-by-frame confirmations."), retryable=False,
                 )
             result = confirmer(alignment)
             if not isinstance(result, AlignmentResultView) or (
@@ -1722,8 +1734,8 @@ class SyncPreviewController(QObject):
                 or result.recording_id != alignment.recording_id
             ):
                 raise UserError(
-                    code="SYNC_CONFIRMATION_RESULT_INVALID", title="确认结果不匹配",
-                    message="确认结果与当前录制不匹配，未应用。", retryable=False,
+                    code="SYNC_CONFIRMATION_RESULT_INVALID", title=self.tr("Confirmation does not match"),
+                    message=self.tr("The confirmation does not match the current recording; it was not applied."), retryable=False,
                 )
             return result
 
@@ -1767,7 +1779,7 @@ class SyncPreviewController(QObject):
         ):
             return
         mapped = error if isinstance(error, UserError) else UserError(
-            code="SYNC_CONFIRMATION_FAILED", title="确认保存失败",
+            code="SYNC_CONFIRMATION_FAILED", title=self.tr("Saving the confirmation failed"),
             message=str(getattr(error, "message", error)), retryable=True,
         )
         self.alignment_confirmation_error.emit(mapped)
@@ -1787,10 +1799,10 @@ class SyncPreviewController(QObject):
 
     @classmethod
     def _alignment_auto_confirmable(cls, alignment: AlignmentResultView | None) -> bool:
-        """A clean, finished alignment is persisted without a manual click.
+        """A finished alignment is persisted without a manual click.
 
-        Results that report an ambiguity or an unusable frame map still need
-        the user to review them and press "确认应用".
+        An ambiguity (for example low checkpoint coverage) is shown as a
+        warning but no longer blocks saving; only an unusable frame map does.
         """
         if alignment is None or not str(alignment.recording_id or "").strip():
             return False
@@ -1800,8 +1812,6 @@ class SyncPreviewController(QObject):
         if status not in {"ok", "accepted", "completed"}:
             return False
         if getattr(alignment, "frame_sync_map_error", None):
-            return False
-        if str(getattr(alignment, "ambiguity_reason", "") or "").strip():
             return False
         return True
 
@@ -1888,8 +1898,8 @@ class SyncPreviewController(QObject):
             if rid == self._active_recording_id:
                 self.alignment_confirmation_error.emit(UserError(
                     code="SYNC_AUTO_CONFIRMATION_FAILED",
-                    title="对齐结果自动保存失败",
-                    message=f"{message}（可点击“确认应用”重试）",
+                    title=self.tr("Auto-saving the alignment failed"),
+                    message=self.tr("{message} (click “Confirm & apply” to retry)").format(message=message),
                     retryable=True,
                 ))
         for result in confirmed:
@@ -2054,7 +2064,7 @@ class SyncPreviewController(QObject):
                 EventSourceOptionView(
                     source_id=str(run.event_run_id),
                     source_kind="event_run",
-                    display_label=f"Event Run ({str(run.event_run_id)[:8]})",
+                    display_label=self.tr("Event Run ({value})").format(value=str(run.event_run_id)[:8]),
                     event_run_id=str(run.event_run_id),
                     total_events=int(getattr(run, "total_events", 0) or 0),
                     algorithm_id=str(getattr(run, "algorithm_id", "") or ""),
@@ -2082,7 +2092,8 @@ class SyncPreviewController(QObject):
             recording_id=alignment.recording_id,
             alignment=alignment,
             output_dir=output_dir,
-            mapping_phase=settings.mapping_phase,
+            # The P0/P2 choice is retired from the app; Core keeps it for old runs.
+            mapping_phase="p0",
             mapping_mode=settings.mapping_mode,
             mapping_output_profile=output_profile,
             enable_cotracker=(
@@ -2108,8 +2119,8 @@ class SyncPreviewController(QObject):
         if self._gaze_transfer_handle is not None:
             self.gaze_transfer_error.emit(UserError(
                 code="GAZE_TRANSFER_ACTIVE",
-                title="注视转移任务正在运行",
-                message="请等待当前注视转移任务完成。",
+                title=self.tr("A gaze transfer task is running"),
+                message=self.tr("Wait for the current gaze transfer task to finish."),
                 retryable=False,
             ))
             return
@@ -2121,8 +2132,8 @@ class SyncPreviewController(QObject):
             if alignment is None or confirmed is None or alignment != confirmed:
                 self.gaze_transfer_error.emit(UserError(
                     code="GAZE_TRANSFER_ALIGNMENT_REQUIRED",
-                    title="需要先完成时间对齐",
-                    message="外部注视显示需要一个已确认且视频元数据仍匹配的时间映射。",
+                    title=self.tr("Time alignment required first"),
+                    message=self.tr("Showing external gaze requires a confirmed time map whose video metadata still matches."),
                     retryable=False,
                 ))
                 return
@@ -2130,8 +2141,8 @@ class SyncPreviewController(QObject):
             if self._event_sources_known and selected_source is None and not request.event_source_kind:
                 self.gaze_transfer_error.emit(UserError(
                     code="GAZE_TRANSFER_EVENT_SOURCE_REQUIRED",
-                    title="需要选择事件来源",
-                    message="当前 recording 没有可用的原厂 Event 或已完成 Event Run，无法执行映射。",
+                    title=self.tr("Select an event source"),
+                    message=self.tr("The current recording has no vendor events or finished event run, so mapping cannot run."),
                     retryable=False,
                 ))
                 return
@@ -2161,8 +2172,8 @@ class SyncPreviewController(QObject):
             if not ids:
                 self.gaze_transfer_error.emit(UserError(
                     code="GAZE_TRANSFER_ALIGNMENT_REQUIRED",
-                    title="需要先完成时间对齐",
-                    message="外部注视显示需要一个已确认且视频元数据仍匹配的时间映射。",
+                    title=self.tr("Time alignment required first"),
+                    message=self.tr("Showing external gaze requires a confirmed time map whose video metadata still matches."),
                     retryable=False,
                 ))
                 return
@@ -2172,8 +2183,8 @@ class SyncPreviewController(QObject):
                 if alignment is None:
                     self.gaze_transfer_error.emit(UserError(
                         code="GAZE_TRANSFER_ALIGNMENT_REQUIRED",
-                        title="需要先完成时间对齐",
-                        message="外部注视显示需要一个已确认且视频元数据仍匹配的时间映射。",
+                        title=self.tr("Time alignment required first"),
+                        message=self.tr("Showing external gaze requires a confirmed time map whose video metadata still matches."),
                         retryable=False,
                     ))
                     return
@@ -2181,8 +2192,8 @@ class SyncPreviewController(QObject):
                 if sources_known and selected_source is None:
                     self.gaze_transfer_error.emit(UserError(
                         code="GAZE_TRANSFER_EVENT_SOURCE_REQUIRED",
-                        title="需要选择事件来源",
-                        message="当前 recording 没有可用的原厂 Event 或已完成 Event Run，无法执行映射。",
+                        title=self.tr("Select an event source"),
+                        message=self.tr("The current recording has no vendor events or finished event run, so mapping cannot run."),
                         retryable=False,
                     ))
                     return
@@ -2241,7 +2252,7 @@ class SyncPreviewController(QObject):
                 )
 
             if not results:
-                raise RuntimeError("Gaze transfer cancelled before any recording completed.")
+                raise RuntimeError(self.tr("Gaze transfer cancelled before any recording completed."))
             if self._active_recording_id and self._active_recording_id in results:
                 return results[self._active_recording_id]
             return next(reversed(results.values()))
@@ -2387,7 +2398,7 @@ class SyncPreviewController(QObject):
         self._gaze_transfer_task_id = None
         mapped = error if isinstance(error, UserError) else UserError(
             code="GAZE_TRANSFER_FAILED",
-            title="注视转移失败",
+            title=self.tr("Gaze transfer failed"),
             message=str(getattr(error, "message", error)),
             retryable=True,
         )
@@ -2424,26 +2435,45 @@ class SyncPreviewController(QObject):
         if not project_id or not recording_id:
             self.action_dataset_save_error.emit(UserError(
                 code="NO_ACTIVE_RECORDING",
-                title="未选择录制",
-                message="请先选择并加载录制以保存数据集。",
+                title=self.tr("No recording selected"),
+                message=self.tr("Select and load a recording before saving the dataset."),
                 retryable=False,
             ))
             return
 
         source = self._current_source
         action = self._current_action
-        alignment = self._current_alignment
+        alignment = self._current_alignment or self._confirmed_alignments.get(recording_id)
+        if alignment is None:
+            getter_align = getattr(self._port, "get_alignment", None)
+            if callable(getter_align):
+                try:
+                    alignment = getter_align(project_id, recording_id)
+                    if alignment is not None:
+                        self._current_alignment = alignment
+                except Exception:
+                    alignment = None
         transfer = self._current_gaze_transfer
+        if transfer is None:
+            getter_gaze = getattr(self._port, "get_gaze_transfer", None)
+            if callable(getter_gaze):
+                try:
+                    transfer = getter_gaze(project_id, recording_id)
+                    if transfer is not None:
+                        self._current_gaze_transfer = transfer
+                        self._pin_event_run_from_transfer(transfer)
+                except Exception:
+                    transfer = None
         event_source_kind, event_source_id, event_run_id, transfer_manifest = (
             self._resolve_event_source_for_save(transfer)
         )
         missing: list[str] = []
         if source is None:
-            missing.append("parent scene source")
+            missing.append(self.tr("parent scene source"))
         elif getattr(source, "analysis_source_id", "original_scene") != "original_scene":
             missing.append("parent_source_id=original_scene")
         if action is None or not action.local_video_path:
-            missing.append("action video")
+            missing.append(self.tr("action video"))
         alignment_ready = (
             alignment is not None
             and str(alignment.status).casefold() in {"ok", "accepted", "completed"}
@@ -2452,23 +2482,23 @@ class SyncPreviewController(QObject):
             transfer,
             transfer_manifest,
         ):
-            missing.append("accepted alignment")
+            missing.append(self.tr("accepted alignment"))
         if transfer is None or str(transfer.status).casefold() != "completed":
-            missing.append("completed gaze transfer")
+            missing.append(self.tr("completed gaze transfer"))
         elif not transfer.output_dir or not transfer.transfer_run_id:
-            missing.append("pinned transfer run")
+            missing.append(self.tr("pinned transfer run"))
         if not event_source_kind:
-            missing.append("event source selection")
+            missing.append(self.tr("event source selection"))
         elif event_source_kind not in {"event_run", "vendor_native_fallback"}:
-            missing.append("supported event source")
+            missing.append(self.tr("supported event source"))
         elif event_source_kind == "event_run" and not event_run_id:
-            missing.append("selected Event Run")
+            missing.append(self.tr("selected Event Run"))
         elif event_source_kind == "event_run" and self._current_event_runs and not any(
             run.event_run_id == event_run_id for run in self._current_event_runs
         ):
-            missing.append("selected Event Run is not in the loaded run list")
+            missing.append(self.tr("selected Event Run is not in the loaded run list"))
         elif event_source_kind == "vendor_native_fallback" and event_run_id:
-            missing.append("vendor-native source must not carry event_run_id")
+            missing.append(self.tr("vendor-native source must not carry event_run_id"))
         action_sha256 = str(getattr(action, "video_sha256", "") or "").strip() if action else ""
         if not action_sha256:
             manifest_video = (
@@ -2482,13 +2512,13 @@ class SyncPreviewController(QObject):
                 or ""
             ).strip()
         if not action_sha256:
-            missing.append("action video fingerprint")
+            missing.append(self.tr("action video fingerprint"))
 
         if missing:
             self.action_dataset_save_error.emit(UserError(
                 code="EXTERNAL_SOURCE_DESCRIPTOR_INCOMPLETE",
-                title="无法创建外部完整分析源",
-                message="保存所需的固定输入不完整：" + "、".join(missing),
+                title=self.tr("Cannot create the full external analysis source"),
+                message=self.tr("Fixed inputs required for saving are incomplete:") + "、".join(missing),
                 retryable=False,
             ))
             return
@@ -2500,8 +2530,8 @@ class SyncPreviewController(QObject):
         if not alignment_id:
             self.action_dataset_save_error.emit(UserError(
                 code="EXTERNAL_SOURCE_ALIGNMENT_PIN_MISSING",
-                title="无法固定时间对齐结果",
-                message="当前 transfer 没有关联 accepted alignment snapshot 的 alignment_id。",
+                title=self.tr("Cannot pin the time alignment"),
+                message=self.tr("The current transfer has no alignment_id of an accepted alignment snapshot."),
                 retryable=False,
             ))
             return
@@ -2535,11 +2565,11 @@ class SyncPreviewController(QObject):
         task_id = f"build-source-{project_id}-{recording_id}"
         initial_progress = ProgressView(
             task_id=task_id,
-            stage="构建分析源",
+            stage=self.tr("Build analysis source"),
             completed=0,
             total=100,
             percent=0.0,
-            message="正在准备构建外部完整分析源…",
+            message=self.tr("Preparing to build the full external analysis source…"),
         )
         self.action_dataset_save_progress.emit(initial_progress)
         self.progress_changed.emit(initial_progress)
@@ -2548,7 +2578,7 @@ class SyncPreviewController(QObject):
             try:
                 builder = getattr(self._port, "build_external_analysis_source", None)
                 if not callable(builder):
-                    raise RuntimeError("Sync port does not expose immutable external-source publishing")
+                    raise RuntimeError(self.tr("Sync port does not expose immutable external-source publishing"))
 
                 def progress_sink(pv: ProgressView) -> None:
                     self._dataset_materialize_progress_requested.emit(pv)
@@ -2557,11 +2587,11 @@ class SyncPreviewController(QObject):
                 if not isinstance(res, dict) or res.get("status") != "success":
                     reason = (
                         res.get("reason") if isinstance(res, dict) else None
-                    ) or "外部完整分析源未通过发布校验。"
+                    ) or self.tr("The full external analysis source failed the publishing check.")
                     self._dataset_materialize_error_requested.emit(
                         UserError(
                             code="EXTERNAL_SOURCE_BLOCKED",
-                            title="外部完整分析源未发布",
+                            title=self.tr("Full external analysis source not published"),
                             message=str(reason),
                             retryable=False,
                         )
@@ -2581,11 +2611,11 @@ class SyncPreviewController(QObject):
         task_id = f"build-source-{self._active_project_id}-{self._active_recording_id}"
         done_progress = ProgressView(
             task_id=task_id,
-            stage="就绪",
+            stage=self.tr("Ready"),
             completed=100,
             total=100,
             percent=100.0,
-            message="外部完整分析源已就绪",
+            message=self.tr("Full external analysis source ready"),
         )
         self.action_dataset_save_progress.emit(done_progress)
         self.progress_changed.emit(done_progress)
@@ -2596,17 +2626,17 @@ class SyncPreviewController(QObject):
         err_msg = str(getattr(exc, "message", exc))
         err_progress = ProgressView(
             task_id=task_id,
-            stage="失败",
+            stage=self.tr("Failed"),
             completed=0,
             total=100,
             percent=0.0,
-            message=f"构建失败: {err_msg}",
+            message=self.tr("Build failed: {err_msg}").format(err_msg=err_msg),
         )
         self.action_dataset_save_progress.emit(err_progress)
         self.progress_changed.emit(err_progress)
         self.action_dataset_save_error.emit(UserError(
             code="DATASET_MATERIALIZATION_FAILED",
-            title="外部视角数据集保存失败",
+            title=self.tr("Saving the external-view dataset failed"),
             message=err_msg,
             retryable=True,
         ))
@@ -2626,7 +2656,7 @@ class SyncPreviewController(QObject):
         else:
             mapped = UserError(
                 code=str(getattr(error, "code", "SYNC_ALIGNMENT_FAILED")),
-                title="视频同步失败",
+                title=self.tr("Video sync failed"),
                 message=str(getattr(error, "message", error)),
                 retryable=bool(getattr(error, "recoverable", True)),
                 suggested_action=getattr(error, "suggested_action", None),
@@ -3315,7 +3345,7 @@ class SyncPreviewController(QObject):
                     self._state_requested.emit(PlaybackState.ERROR, gen)
                     self._error_requested.emit(UserError(
                         code="SEEK_FAILED",
-                        title="Seek frame failed",
+                        title=self.tr("Seek frame failed"),
                         message=str(ex),
                         retryable=True,
                     ), gen)
@@ -3359,7 +3389,7 @@ class SyncPreviewController(QObject):
                     self._external_state_requested.emit(PlaybackState.ERROR, gen)
                     self._external_error_requested.emit(UserError(
                         code="EXTERNAL_SEEK_FAILED",
-                        title="External video seek failed",
+                        title=self.tr("External video seek failed"),
                         message=str(ex),
                         retryable=True,
                     ), gen)
@@ -3589,7 +3619,7 @@ class SyncPreviewController(QObject):
                 if generation == self._generation:
                     self._external_error_requested.emit(UserError(
                         code="EXTERNAL_GAZE_LOAD_FAILED",
-                        title="External gaze overlay unavailable",
+                        title=self.tr("External gaze overlay unavailable"),
                         message=str(ex),
                         retryable=True,
                     ), generation)
@@ -3608,7 +3638,7 @@ class SyncPreviewController(QObject):
             except Exception as ex:
                 self.error_occurred.emit(UserError(
                     code="SYNC_SETTINGS_SAVE_FAILED",
-                    title="Failed to save preview settings",
+                    title=self.tr("Failed to save preview settings"),
                     message=str(ex),
                     retryable=True,
                 ))
@@ -3718,7 +3748,7 @@ class SyncPreviewController(QObject):
             source = EventSourceOptionView(
                 source_id=event_run_id,
                 source_kind="event_run",
-                display_label=f"Event Run ({event_run_id[:8]})",
+                display_label=self.tr("Event Run ({value})").format(value=event_run_id[:8]),
                 event_run_id=event_run_id,
             )
         self.choose_event_source(source)
@@ -3753,8 +3783,8 @@ class SyncPreviewController(QObject):
         if selected is None and self._event_sources_known:
             self.error_occurred.emit(UserError(
                 code="SYNC_EVENT_SOURCE_INVALID",
-                title="事件来源不可用",
-                message="所选事件来源不在当前 recording 的可用来源列表中。",
+                title=self.tr("Event source unavailable"),
+                message=self.tr("The selected event source is not in this recording's list of available sources."),
                 retryable=False,
             ))
             return

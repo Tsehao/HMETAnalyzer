@@ -41,6 +41,9 @@ if errorlevel 1 exit /b 1
 exit /b %ERRORLEVEL%
 
 :find_python
+rem Machine-specific interpreter: put "set HMET_PYTHON=..." in the git-ignored
+rem scripts\dev_env.local.bat instead of hard-coding a path here.
+if not defined HMET_PYTHON if exist "%~dp0dev_env.local.bat" call "%~dp0dev_env.local.bat"
 if defined HMET_PYTHON (
     if exist "%HMET_PYTHON%" (
         set "HMET_PYTHON_EXE=%HMET_PYTHON%"
@@ -68,8 +71,11 @@ if exist "%USERPROFILE%\Anaconda3\envs\aoi_env\python.exe" (
     exit /b 0
 )
 for /f "delims=" %%P in ('where python 2^>nul') do (
-    set "HMET_PYTHON_EXE=%%P"
-    exit /b 0
+    echo "%%P" | findstr /I "WindowsApps" >nul
+    if errorlevel 1 (
+        set "HMET_PYTHON_EXE=%%P"
+        exit /b 0
+    )
 )
 echo [ERROR] Python was not found. Set HMET_PYTHON or HMET_CONDA_ROOT for this process.
 exit /b 1

@@ -1,16 +1,9 @@
 from __future__ import annotations
 
-import csv
-import json
-import math
-import shutil
 from dataclasses import replace
-from uuid import uuid4
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-
-import pyarrow.parquet as pq
 
 from headgaze_v01.api.contracts import (
     GetSyncVideoPairRequest,
@@ -29,20 +22,7 @@ from headgaze_v01.api.contracts import (
 )
 from headgaze_v01.api.engine import HeadGazeEngine
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
-from headgaze_v01.application.media_resolver import (
-    iter_external_video_candidates,
-    stems_from_provider,
-)
-from headgaze_v01.application.sync_frame_map import (
-    FrameSyncMapError,
-    load_frame_sync_map,
-    selected_frame_sync_map_path,
-)
-from headgaze_v01.events.vendor import (
-    VENDOR_EVENT_SUMMARY_COLUMNS,
-    VENDOR_EVENT_SUMMARY_VERSION,
-    count_vendor_events,
-)
+from headgaze_v01.api.sync import VENDOR_EVENT_SUMMARY_VERSION
 
 from hmet_analyzer.application.dto.analysis import EventRunDetailView, ProvenanceView
 from hmet_analyzer.application.dto.common import CapabilityState, ProgressSink, ProgressView
@@ -73,6 +53,8 @@ from hmet_analyzer.infrastructure.logging.logger import log_event
 
 
 import threading
+from hmet_analyzer.application.core_text import translate_core
+from PySide6.QtCore import QCoreApplication
 
 _CHOICES_CACHE: dict[tuple[str, tuple[object, ...]], list[RecordingVideoChoiceView]] = {}
 _CHOICES_LOCK = threading.Lock()
@@ -134,30 +116,10 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         except HeadGazeError as error:
             raise map_v01_error(error) from error
 
-    @staticmethod
-    def _project_runs_root(store: Any, project_id: str) -> Path | None:
-        prepare = getattr(store, "prepare_project_derived_runs", None)
-        if callable(prepare):
-            return prepare(project_id)
-        getter = getattr(store, "project_derived_runs_root", None)
-        if callable(getter):
-            return getter(project_id)
-        workspace_root = getattr(store, "workspace_root", None)
-        return (
-            Path(workspace_root) / "projects" / project_id / "derived_runs"
-            if workspace_root is not None
-            else None
-        )
-
-    def _has_project_sync_mapping(self, project_id: str, recording_id: str) -> bool:
-        store = getattr(self._engine, "store", None)
-        if store is None:
-            return False
-        roots: list[Path] = []
+    def _canonical_sync_root(self, project_id: str, recording_id: str) -> Path | None:
+        """Canonical derived-runs root; a probe failure hides canonical markers only."""
         try:
-            canonical_root = self._project_runs_root(store, project_id)
-            if canonical_root is not None:
-                roots.append(canonical_root / recording_id / "sync")
+            return self._engine.canonical_derived_runs_root(project_id)
         except Exception as error:
             log_event(
                 "sync_preview.adapter.derived_runs_root_probe_failed",
@@ -167,57 +129,23 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                 project_id=project_id,
                 recording_id=recording_id,
             )
-        workspace_root = getattr(store, "workspace_root", None)
-        if workspace_root is not None:
-            legacy_roots = getattr(store, "legacy_project_derived_runs_roots", None)
-            try:
-                project_roots = (
-                    legacy_roots(project_id)
-                    if callable(legacy_roots)
-                    else (
-                        Path(workspace_root) / "derived_runs" / project_id,
-                        Path(workspace_root) / "projects" / "derived_runs" / project_id,
-                    )
-                )
-            except Exception:
-                project_roots = (
-                    Path(workspace_root) / "derived_runs" / project_id,
-                    Path(workspace_root) / "projects" / "derived_runs" / project_id,
-                )
-            roots.extend(root / recording_id / "sync" for root in project_roots)
-        def _has_confirmed_sync(root_dir: Path) -> bool:
-            if not root_dir.is_dir():
-                return False
-            try:
-                return any(
-                    child.name.startswith("confirmed_")
-                    and (child / "alignment_result.json").is_file()
-                    for child in root_dir.iterdir()
-                    if child.is_dir()
-                )
-            except OSError:
-                return False
+            return None
 
-        return any(
-            (root / "motion_dtw" / "alignment_result.json").is_file()
-            or (root / "motion_dtw" / "gaze_transfer").is_dir()
-            or (root / "gaze_transfer").is_dir()
-            or _has_confirmed_sync(root)
-            for root in roots
-        )
+    def _has_project_sync_mapping(self, project_id: str, recording_id: str) -> bool:
+        canonical_root = self._canonical_sync_root(project_id, recording_id)
+        return self._engine.has_project_sync_mapping(project_id, recording_id, canonical_root)
+
+    def _has_completed_sync_transfer(
+        self, project_id: str, recording_id: str, rec_dir: Path
+    ) -> bool:
+        canonical_root = self._canonical_sync_root(project_id, recording_id)
+        checker = getattr(self._engine, "has_completed_sync_gaze_transfer", None)
+        if callable(checker):
+            return bool(checker(project_id, recording_id, rec_dir, canonical_root))
+        return self.get_gaze_transfer(project_id, recording_id) is not None
 
     def _get_recs_signature(self, recs_dir: Path) -> tuple[object, ...]:
-        if not recs_dir.exists():
-            return ()
-        try:
-            stat = recs_dir.stat()
-            parts: list[object] = [int(stat.st_mtime_ns)]
-            for r in sorted(recs_dir.iterdir()):
-                if r.is_dir() and not r.name.startswith("."):
-                    m_stat = (r / "manifest.json").stat() if (r / "manifest.json").exists() else None
-                    parts.append((r.name, int(m_stat.st_mtime_ns) if m_stat else 0))
-            return tuple(parts)
-        except OSError as error:
+        def _on_scan_error(error: OSError) -> None:
             log_event(
                 "sync_preview.adapter.recordings_signature_scan_failed",
                 "Recordings directory scan failed; choice caching is disabled for this request",
@@ -225,11 +153,11 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                 exc=error,
                 recordings_dir=str(recs_dir),
             )
-            return ()
+
+        return self._engine.recordings_signature(recs_dir, on_error=_on_scan_error)
 
     def list_recording_choices(self, project_id: str) -> list[RecordingVideoChoiceView]:
-        store = getattr(self._engine, "store", None)
-        recs_dir = store.recordings_dir(project_id) if store and hasattr(store, "recordings_dir") else None
+        recs_dir = self._engine.recordings_dir(project_id)
 
         sig = self._get_recs_signature(recs_dir) if recs_dir else ()
         cache_key = (project_id, sig)
@@ -254,19 +182,6 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     _CHOICES_CACHE[cache_key] = list(result)
             return result
 
-    def _has_external_video_candidate(self, rec_dir: Path) -> bool:
-        """Resolver-based presence check for the legacy discovery path.
-
-        Reads the wired stem provider from the engine's sync preview
-        service so this fallback agrees with the primary service path on
-        both the name list and the auto-discover toggle (settings batch B).
-        """
-        service = getattr(self._engine, "sync_preview_service", None)
-        stems = stems_from_provider(
-            getattr(service, "external_video_stems_provider", None)
-        )
-        return bool(iter_external_video_candidates(rec_dir, stems))
-
     def _list_recording_choices_uncached(self, project_id: str) -> list[RecordingVideoChoiceView]:
         list_choices = getattr(self._engine, "list_sync_preview_recording_choices", None)
         if callable(list_choices):
@@ -286,6 +201,9 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     unavailable_reason=choice.unavailable_reason,
                     has_external_video=choice.has_external_video,
                     mapping_available=choice.mapping_available,
+                    sync_transfer_available=bool(
+                        getattr(choice, "sync_transfer_available", False)
+                    ),
                 )
                 for choice in response.choices
             ]
@@ -294,84 +212,53 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         # Production HeadGazeEngine instances expose the lightweight API above.
         try:
 
-            store = getattr(self._engine, "store", None)
-            if store is not None and hasattr(store, "recordings_dir"):
-                recs_dir = store.recordings_dir(project_id)
-                if recs_dir.exists():
-                    choices = []
-                    for r in sorted(recs_dir.iterdir()):
-                        if (
-                            not r.is_dir()
-                            or r.name.startswith(".")
-                            or r.name.casefold() in {"projects", "recordings"}
-                            or (r / "project.json").is_file()
-                            or (r / "recordings").is_dir()
-                        ):
-                            continue
-                        rec_id = r.name
-                        manifest_path = r / "manifest.json"
-                        display_label = rec_id
-                        if manifest_path.exists():
-                            import json
-                            try:
-                                m = json.loads(manifest_path.read_text(encoding="utf-8"))
-                                display_label = m.get("participant_id") or m.get("display_label") or rec_id
-                            except Exception:
-                                pass
-                        source_dir = r / "source"
-                        has_scene = False
-                        if source_dir.exists():
-                            has_scene = any(
-                                (source_dir / name).exists()
-                                for name in ("sceneview.mp4", "scene.mp4", "world.mp4")
-                            )
-                        has_ext = self._has_external_video_candidate(r)
-                        has_mapping = False
-                        aoi_dir = r / "derived" / "aoi"
-                        if aoi_dir.exists():
-                            fix_dir = aoi_dir / "fixation_attribution"
-                            if fix_dir.exists() and any(fix_dir.iterdir()):
-                                has_mapping = True
-                            elif (aoi_dir / "review" / "mapping_graph.json").exists():
-                                has_mapping = True
-                            elif (aoi_dir / "masks.parquet").exists():
-                                has_mapping = True
-                        sync_dir = r / "derived" / "sync"
-                        if (sync_dir / "motion_dtw" / "alignment_result.json").exists():
-                            has_mapping = True
-                        elif (sync_dir / "gaze_transfer").exists():
-                            has_mapping = True
-                        has_mapping = has_mapping or self._has_project_sync_mapping(
-                            project_id, rec_id
-                        )
+            recs_dir = self._engine.recordings_dir(project_id)
+            if recs_dir is not None and recs_dir.exists():
+                choices = []
+                for r in self._engine.legacy_recording_directories(recs_dir):
+                    rec_id = r.name
+                    display_label = self._engine.manifest_display_label(r, rec_id)
+                    has_scene = self._engine.has_scene_video_file(r)
+                    has_ext = self._engine.has_sync_preview_external_candidate(r)
+                    has_mapping = self._engine.aoi_mapping_marker(r, include_masks=True)
+                    if self._engine.sync_mapping_marker(r):
+                        has_mapping = True
+                    has_mapping = has_mapping or self._has_project_sync_mapping(
+                        project_id, rec_id
+                    )
+                    has_sync_transfer = (
+                        self._engine.has_ready_analysis_source(r)
+                        or self._has_completed_sync_transfer(project_id, rec_id, r)
+                    )
 
-                        try:
-                            has_event_source = self._has_event_source_fast(project_id, rec_id, r)
-                        except Exception:
-                            # Recording discovery remains usable when an
-                            # optional event artifact is malformed; the
-                            # recording load will expose the precise source
-                            # error through the typed selector.
-                            has_event_source = False
+                    try:
+                        has_event_source = self._has_event_source_fast(project_id, rec_id, r)
+                    except Exception:
+                        # Recording discovery remains usable when an
+                        # optional event artifact is malformed; the
+                        # recording load will expose the precise source
+                        # error through the typed selector.
+                        has_event_source = False
 
-                        choices.append(
-                            RecordingVideoChoiceView(
-                                project_id=project_id,
-                                recording_id=rec_id,
-                                display_label=display_label,
-                                video_available=has_scene,
-                                event_run_available=has_event_source,
-                                unavailable_reason=(
-                                    None
-                                    if has_scene
-                                    else "Scene video not found"
-                                ),
-                                has_external_video=has_ext,
-                                mapping_available=has_mapping,
-                            )
+                    choices.append(
+                        RecordingVideoChoiceView(
+                            project_id=project_id,
+                            recording_id=rec_id,
+                            display_label=display_label,
+                            video_available=has_scene,
+                            event_run_available=has_event_source,
+                            unavailable_reason=(
+                                None
+                                if has_scene
+                                else QCoreApplication.translate("V01SyncPreviewAdapter", "Scene video not found")
+                            ),
+                            has_external_video=has_ext,
+                            mapping_available=has_mapping,
+                            sync_transfer_available=has_sync_transfer,
                         )
-                    if choices:
-                        return choices
+                    )
+                if choices:
+                    return choices
 
             resp = self._engine.list_sync_preview_sources(
                 ListSyncPreviewSourcesRequest(project_id=project_id)
@@ -380,26 +267,23 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
             for s in resp.sources:
                 has_ext = False
                 has_mapping = False
+                has_sync_transfer = False
                 has_event_source = bool(s.event_run_available)
                 try:
-                    rec_dir = self._engine.store.recording_path(project_id, s.recording_id)
-                    has_ext = self._has_external_video_candidate(rec_dir)
-                    aoi_dir = rec_dir / "derived" / "aoi"
-                    if aoi_dir.exists():
-                        fix_dir = aoi_dir / "fixation_attribution"
-                        if fix_dir.exists() and any(fix_dir.iterdir()):
-                            has_mapping = True
-                        elif (aoi_dir / "review" / "mapping_graph.json").exists():
-                            has_mapping = True
-                        elif (aoi_dir / "masks.parquet").exists():
-                            has_mapping = True
-                    sync_dir = rec_dir / "derived" / "sync"
-                    if (sync_dir / "motion_dtw" / "alignment_result.json").exists():
+                    rec_dir = self._engine.recording_path(project_id, s.recording_id)
+                    has_ext = self._engine.has_sync_preview_external_candidate(rec_dir)
+                    if self._engine.aoi_mapping_marker(rec_dir, include_masks=True):
                         has_mapping = True
-                    elif (sync_dir / "gaze_transfer").exists():
+                    if self._engine.sync_mapping_marker(rec_dir):
                         has_mapping = True
                     has_mapping = has_mapping or self._has_project_sync_mapping(
                         project_id, s.recording_id
+                    )
+                    has_sync_transfer = (
+                        self._engine.has_ready_analysis_source(rec_dir)
+                        or self._has_completed_sync_transfer(
+                            project_id, s.recording_id, rec_dir
+                        )
                     )
                     has_event_source = self._has_event_source_fast(
                         project_id, s.recording_id, rec_dir
@@ -416,6 +300,7 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                         unavailable_reason=s.unavailable_reason,
                         has_external_video=has_ext,
                         mapping_available=has_mapping,
+                        sync_transfer_available=has_sync_transfer,
                     )
                 )
             return choices
@@ -438,34 +323,11 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
             pass
 
         # 2. Check derived events/event_runs directory markers
-        for event_sub in ("derived/events", "derived/event_runs"):
-            event_dir = rec_path / event_sub
-            if event_dir.is_dir():
-                try:
-                    if any(child.is_dir() and not child.name.startswith(".") for child in event_dir.iterdir()):
-                        return True
-                except Exception:
-                    pass
+        if self._engine.has_event_directory_marker(rec_path):
+            return True
 
         # 3. Check canonical gaze_samples.parquet metadata for vendor event columns
-        for candidate in (
-            rec_path / "gaze_samples.parquet",
-            rec_path / "canonical" / "gaze_samples.parquet",
-            rec_path / "source" / "gaze_samples.parquet",
-        ):
-            if candidate.is_file():
-                try:
-                    # Reading only schema metadata is instantaneous (headers only, 0 data rows loaded)
-                    parquet_file = pq.ParquetFile(candidate)
-                    col_names = set(parquet_file.schema.names)
-                    required = {"sample_id", "t_session_us", "vendor_event_type", "vendor_event_number_raw"}
-                    if required.issubset(col_names) and parquet_file.metadata.num_rows > 0:
-                        return True
-                except Exception:
-                    pass
-                break
-
-        return False
+        return self._engine.has_canonical_vendor_event_columns(rec_path)
 
 
     def get_scene_video(self, project_id: str, recording_id: str) -> SceneVideoDescriptorView:
@@ -515,29 +377,14 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
             has_mapping = False
             has_analysis_source = False
             try:
-                rec_dir = self._engine.store.recording_path(project_id, recording_id)
-                aoi_dir = rec_dir / "derived" / "aoi"
-                if aoi_dir.exists():
-                    fix_dir = aoi_dir / "fixation_attribution"
-                    if fix_dir.exists() and any(fix_dir.iterdir()):
-                        has_mapping = True
-                    elif (aoi_dir / "review" / "mapping_graph.json").exists():
-                        has_mapping = True
-                sync_dir = rec_dir / "derived" / "sync"
-                if (sync_dir / "motion_dtw" / "alignment_result.json").exists():
+                rec_dir = self._engine.recording_path(project_id, recording_id)
+                if self._engine.has_ready_analysis_source(rec_dir):
+                    has_analysis_source = True
                     has_mapping = True
-                elif (sync_dir / "gaze_transfer").exists():
-                    has_mapping = True
-                has_mapping = has_mapping or self._has_project_sync_mapping(
-                    project_id, recording_id
-                )
-                analysis_sources_dir = rec_dir / "derived" / "analysis_sources"
-                if analysis_sources_dir.is_dir():
-                    for entry in analysis_sources_dir.iterdir():
-                        if entry.is_dir() and (entry / "READY").is_file():
-                            has_analysis_source = True
-                            has_mapping = True
-                            break
+                else:
+                    has_mapping = self._has_completed_sync_transfer(
+                        project_id, recording_id, rec_dir
+                    )
             except Exception as error:
                 log_event(
                     "sync_preview.adapter.video_pair_availability_probe_failed",
@@ -578,16 +425,16 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     total=evt.total_units,
                     percent=evt.percent,
                     message={
-                        "sync.prepare_scene_timing": "正在读取场景视频时间戳…",
-                        "sync.prepare_action_timing": "正在读取外部视频时间戳…",
-                        "sync.extract_motion": "正在采样视频帧…",
-                        "sync.feature_motion": "正在计算运动特征…",
-                        "sync.lag_scan": "正在搜索时间偏移…",
-                        "sync.dtw_refinement": "正在逐帧计算时间漂移…",
-                        "sync.checkpoint_alignment": "正在校正分段漂移…",
-                        "sync.build_frame_map": "正在生成帧对帧映射…",
-                        "sync.write_frame_map": "正在保存帧对帧 CSV…",
-                        "sync.completed": "帧对帧 CSV 已生成，等待确认。",
+                        "sync.prepare_scene_timing": QCoreApplication.translate("V01SyncPreviewAdapter", "Reading scene video timestamps…"),
+                        "sync.prepare_action_timing": QCoreApplication.translate("V01SyncPreviewAdapter", "Reading external video timestamps…"),
+                        "sync.extract_motion": QCoreApplication.translate("V01SyncPreviewAdapter", "Sampling video frames…"),
+                        "sync.feature_motion": QCoreApplication.translate("V01SyncPreviewAdapter", "Computing motion features…"),
+                        "sync.lag_scan": QCoreApplication.translate("V01SyncPreviewAdapter", "Searching for the time offset…"),
+                        "sync.dtw_refinement": QCoreApplication.translate("V01SyncPreviewAdapter", "Computing frame-by-frame time drift…"),
+                        "sync.checkpoint_alignment": QCoreApplication.translate("V01SyncPreviewAdapter", "Correcting segment drift…"),
+                        "sync.build_frame_map": QCoreApplication.translate("V01SyncPreviewAdapter", "Building the frame-to-frame map…"),
+                        "sync.write_frame_map": QCoreApplication.translate("V01SyncPreviewAdapter", "Saving the frame-to-frame CSV…"),
+                        "sync.completed": QCoreApplication.translate("V01SyncPreviewAdapter", "Frame-to-frame CSV generated; waiting for confirmation."),
                     }.get(evt.message_code, evt.message_code),
                 ))
 
@@ -657,89 +504,32 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
 
     def confirm_alignment(self, alignment: AlignmentResultView) -> AlignmentResultView:
         """Save the chosen exact map (or an edited affine map) before applying it."""
-        from headgaze_v01.application.video_sync_service import (
-            _build_frame_map_artifacts, _load_video_meta, _write_csv,
-        )
         try:
-            alpha = float(alignment.action_time_per_scene_time)
-            beta = float(alignment.action_time_at_scene_zero_sec)
-            if not math.isfinite(alpha) or alpha <= 0 or not math.isfinite(beta):
-                raise ValueError("The confirmed time map must have finite offset and positive scale.")
-            store = self._engine.store
-            # Validate project/recording identity using the normal store boundary.
-            store.recording_path(alignment.project_id, alignment.recording_id)
-            runs_root = self._project_runs_root(store, alignment.project_id)
-            if runs_root is None:
-                raise ValueError("No project derived-runs directory is available.")
-            target = runs_root / alignment.recording_id / "sync" / f"confirmed_{uuid4().hex[:12]}"
-            original = None
-            if alignment.output_dir:
-                original_path = Path(alignment.output_dir) / "alignment_result.json"
-                if original_path.is_file():
-                    original = json.loads(original_path.read_text(encoding="utf-8"))
-            unchanged = bool(original) and all(
-                original.get(key) == getattr(alignment, key)
-                for key in ("project_id", "recording_id", "action_time_per_scene_time", "action_time_at_scene_zero_sec")
+            artifacts = self._engine.prepare_sync_alignment_confirmation(
+                project_id=alignment.project_id,
+                recording_id=alignment.recording_id,
+                action_time_per_scene_time=alignment.action_time_per_scene_time,
+                action_time_at_scene_zero_sec=alignment.action_time_at_scene_zero_sec,
+                output_dir=alignment.output_dir,
+                diagnostic_files=alignment.diagnostic_files,
+                frame_sync_map_error=alignment.frame_sync_map_error,
             )
-            source_map = selected_frame_sync_map_path(alignment)
-            if alignment.frame_sync_map_error:
-                raise ValueError(alignment.frame_sync_map_error)
-            # Validate before making any confirmation artifact visible.
-            if unchanged and source_map is not None:
-                load_frame_sync_map(source_map)
-            target.mkdir(parents=True, exist_ok=False)
-            diagnostics = dict(alignment.diagnostic_files)
-            if unchanged and source_map is not None:
-                for key, name in (
-                    ("frame_sync_map", "frame_sync_map.csv"),
-                    ("frame_sync_relations", "frame_sync_relations.csv"),
-                    ("frame_sync_map_metadata", "frame_sync_map_metadata.json"),
-                ):
-                    source = source_map if key == "frame_sync_map" else source_map.parent / name
-                    if source.is_file():
-                        shutil.copy2(source, target / name)
-                        diagnostics[key] = str(target / name)
-            else:
-                pair = self._engine.get_sync_video_pair(GetSyncVideoPairRequest(
-                    project_id=alignment.project_id, recording_id=alignment.recording_id,
-                ))
-                if pair.action is None or pair.availability != "available":
-                    raise ValueError("Both videos must be readable to save an edited frame map.")
-                scene_meta = _load_video_meta(Path(pair.scene.local_video_path))
-                action_meta = _load_video_meta(Path(pair.action.local_video_path))
-                scene_times = [scene_meta.frame_times_sec[0], scene_meta.duration_sec]
-                action_times = [alpha * t + beta for t in scene_times]
-                rows, relations, metadata = _build_frame_map_artifacts(
-                    scene_meta, action_meta, scene_times, action_times,
-                )
-                metadata["confirmation_method"] = "user_selected_affine_alignment"
-                _write_csv(target / "frame_sync_map.csv", rows)
-                _write_csv(target / "frame_sync_relations.csv", relations)
-                (target / "frame_sync_map_metadata.json").write_text(
-                    json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8",
-                )
-                for key in ("frame_sync_map", "frame_sync_relations", "frame_sync_map_metadata"):
-                    diagnostics[key] = str(target / (key + (".json" if key.endswith("metadata") else ".csv")))
-            fields = self._frame_sync_map_view_fields(SimpleNamespace(
-                diagnostic_files=diagnostics, output_dir=str(target),
-            ))
-            if not fields["frame_sync_map_declared"] or fields["frame_sync_map_error"]:
-                raise ValueError(fields["frame_sync_map_error"] or "The confirmed CSV was not generated.")
-            confirmed = replace(alignment, status="ok", output_dir=str(target),
-                                diagnostic_files=diagnostics, accepted=True, **fields)
+            confirmed = replace(
+                alignment, status="ok", output_dir=artifacts.output_dir,
+                diagnostic_files=artifacts.diagnostic_files, accepted=True,
+                **artifacts.frame_sync_map_fields,
+            )
             # Publish the result last: no failed confirmation is returned/applied.
             payload = self._alignment_dto(confirmed).model_dump(mode="json")
             payload["accepted"] = True
-            (target / "alignment_result.json").write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
-            )
+            self._engine.write_sync_alignment_result(artifacts.output_dir, payload)
             return confirmed
         except HeadGazeError as err:
             raise map_v01_error(err) from err
         except (OSError, ValueError, TypeError) as err:
             from hmet_analyzer.application.errors import UserError
             raise UserError(
-                code="SYNC_CONFIRMATION_FAILED", title="无法保存帧对帧确认结果",
+                code="SYNC_CONFIRMATION_FAILED", title=QCoreApplication.translate("V01SyncPreviewAdapter", "Cannot save the frame-by-frame confirmation"),
                 message=str(err), retryable=True,
             ) from err
 
@@ -766,7 +556,7 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
             if alignment.action_time_per_scene_time is None or alignment.action_time_at_scene_zero_sec is None:
                 raise HeadGazeError(
                     code=ErrorCode.INVALID_ARGUMENT,
-                    message="An accepted affine time map is required before gaze transfer.",
+                    message=QCoreApplication.translate("V01SyncPreviewAdapter", "An accepted affine time map is required before gaze transfer."),
                 )
             dto = self._engine.run_sync_gaze_transfer(
                 RunSyncGazeTransferRequest(
@@ -884,74 +674,14 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         self, project_id: str, recording_id: str
     ) -> AlignmentResultView | None:
         try:
-            store = getattr(self._engine, "store", None)
-            if store is None or not hasattr(store, "recording_path"):
+            rec_dir = self._engine.recording_path(project_id, recording_id)
+            canonical_root = self._canonical_sync_root(project_id, recording_id)
+            saved = self._engine.load_saved_alignment(
+                project_id, recording_id, rec_dir, canonical_root
+            )
+            if saved is None:
                 return None
-            rec_dir = store.recording_path(project_id, recording_id)
-            candidates: list[Path] = []
-            try:
-                canonical_root = self._project_runs_root(store, project_id)
-            except Exception as error:
-                log_event(
-                    "sync_preview.adapter.derived_runs_root_probe_failed",
-                    "Canonical derived-runs root probe failed; canonical sync mapping markers are invisible",
-                    level="INFO",
-                    exc=error,
-                    project_id=project_id,
-                    recording_id=recording_id,
-                )
-                canonical_root = None
-            sync_parent_dirs: list[Path] = []
-            if canonical_root is not None:
-                sync_parent_dirs.append(canonical_root / recording_id / "sync")
-            sync_parent_dirs.append(rec_dir / "derived" / "sync")
-            ws_root = getattr(store, "workspace_root", None)
-            if ws_root is not None:
-                legacy_roots = getattr(store, "legacy_project_derived_runs_roots", None)
-                try:
-                    roots = (
-                        legacy_roots(project_id)
-                        if callable(legacy_roots)
-                        else (
-                            Path(ws_root) / "derived_runs" / project_id,
-                            Path(ws_root) / "projects" / "derived_runs" / project_id,
-                        )
-                    )
-                except Exception:
-                    roots = (
-                        Path(ws_root) / "derived_runs" / project_id,
-                        Path(ws_root) / "projects" / "derived_runs" / project_id,
-                    )
-                sync_parent_dirs.extend(root / recording_id / "sync" for root in roots)
-
-            confirmed_candidates: list[Path] = []
-            for s_dir in sync_parent_dirs:
-                if s_dir.is_dir():
-                    try:
-                        matches = [
-                            c / "alignment_result.json"
-                            for c in s_dir.iterdir()
-                            if c.is_dir() and c.name.startswith("confirmed_") and (c / "alignment_result.json").is_file()
-                        ]
-                        matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-                        confirmed_candidates.extend(matches)
-                    except OSError:
-                        pass
-
-            candidates.extend(confirmed_candidates)
-            for s_dir in sync_parent_dirs:
-                candidates.append(s_dir / "motion_dtw" / "alignment_result.json")
-
-            alignment_path = None
-            for p in candidates:
-                if p.is_file():
-                    alignment_path = p
-                    break
-            if alignment_path is None:
-                return None
-            import json
-
-            data = json.loads(alignment_path.read_text(encoding="utf-8"))
+            alignment_path, data = saved
             diagnostic_files = dict(data.get("diagnostic_files", {}))
             alignment_output_dir = str(alignment_path.parent)
             is_confirmed_dir = "confirmed_" in alignment_path.parent.name
@@ -1019,219 +749,14 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         self, project_id: str, recording_id: str
     ) -> GazeTransferResultView | None:
         try:
-            store = getattr(self._engine, "store", None)
-            if store is None or not hasattr(store, "recording_path"):
+            rec_dir = self._engine.recording_path(project_id, recording_id)
+            canonical_root = self._canonical_sync_root(project_id, recording_id)
+            fields = self._engine.load_saved_gaze_transfer(
+                project_id, recording_id, rec_dir, canonical_root
+            )
+            if fields is None:
                 return None
-            rec_dir = store.recording_path(project_id, recording_id)
-            candidate_roots: list[Path] = []
-            try:
-                canonical_root = self._project_runs_root(store, project_id)
-            except Exception as error:
-                log_event(
-                    "sync_preview.adapter.derived_runs_root_probe_failed",
-                    "Canonical derived-runs root probe failed; canonical sync mapping markers are invisible",
-                    level="INFO",
-                    exc=error,
-                    project_id=project_id,
-                    recording_id=recording_id,
-                )
-                canonical_root = None
-            if canonical_root is not None:
-                candidate_roots.extend([
-                    canonical_root / recording_id / "sync" / "motion_dtw" / "gaze_transfer",
-                    canonical_root / recording_id / "sync" / "gaze_transfer",
-                ])
-            candidate_roots.extend([
-                rec_dir / "derived" / "sync" / "gaze_transfer",
-                rec_dir / "derived" / "sync" / "motion_dtw" / "gaze_transfer",
-            ])
-            ws_root = getattr(store, "workspace_root", None)
-            if ws_root is not None:
-                legacy_roots = getattr(store, "legacy_project_derived_runs_roots", None)
-                try:
-                    roots = (
-                        legacy_roots(project_id)
-                        if callable(legacy_roots)
-                        else (
-                            Path(ws_root) / "derived_runs" / project_id,
-                            Path(ws_root) / "projects" / "derived_runs" / project_id,
-                        )
-                    )
-                except Exception:
-                    roots = (
-                        Path(ws_root) / "derived_runs" / project_id,
-                        Path(ws_root) / "projects" / "derived_runs" / project_id,
-                    )
-                for root in roots:
-                    candidate_roots.extend([
-                        root / recording_id / "sync" / "motion_dtw" / "gaze_transfer",
-                        root / recording_id / "sync" / "gaze_transfer",
-                    ])
-
-            # A directory name is a UUID-like transfer artifact and is not a
-            # chronological key.  Sort completed runs by the checkpoint mtime
-            # so a reload always restores the newest finished transfer rather
-            # than whichever directory happens to sort last.
-            candidates: list[Path] = []
-            seen: set[str] = set()
-            for root in candidate_roots:
-                if not root.is_dir():
-                    continue
-                try:
-                    dirs_to_check = [root] + [sub for sub in root.iterdir() if sub.is_dir()]
-                except OSError:
-                    continue
-                for target_dir in dirs_to_check:
-                    key = str(target_dir.resolve())
-                    if key in seen:
-                        continue
-                    status_path = target_dir / "checkpoints" / "run_status.json"
-                    csv_path = target_dir / "gaze_transfer_results.csv"
-                    if status_path.is_file() and csv_path.is_file():
-                        seen.add(key)
-                        candidates.append(target_dir)
-
-            def checkpoint_mtime(path: Path) -> float:
-                try:
-                    return (path / "checkpoints" / "run_status.json").stat().st_mtime
-                except OSError:
-                    return 0.0
-
-            for target_dir in sorted(candidates, key=checkpoint_mtime, reverse=True):
-                status_path = target_dir / "checkpoints" / "run_status.json"
-                csv_path = target_dir / "gaze_transfer_results.csv"
-                try:
-                    status_data = json.loads(status_path.read_text(encoding="utf-8"))
-                except (OSError, TypeError, ValueError):
-                    continue
-                if not isinstance(status_data, dict) or str(status_data.get("status", "")).casefold() != "completed":
-                    continue
-
-                manifest_path = target_dir / "manifest.json"
-                try:
-                    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
-                except (OSError, TypeError, ValueError):
-                    manifest = {}
-                if not isinstance(manifest, dict):
-                    manifest = {}
-
-                valid_count, total_count = self._transfer_row_counts(
-                    csv_path,
-                    status_data,
-                    manifest,
-                )
-                qa = manifest.get("qa") if isinstance(manifest.get("qa"), dict) else {}
-                provenance = manifest.get("provenance")
-                if isinstance(provenance, dict):
-                    provenance_text = json.dumps(
-                        provenance,
-                        ensure_ascii=False,
-                        sort_keys=True,
-                    )
-                elif provenance:
-                    provenance_text = str(provenance)
-                else:
-                    provenance_text = None
-                ready_marker = target_dir / "READY"
-                manifest_status = str(manifest.get("status") or "").casefold()
-                source_ready = (
-                    not manifest
-                    or (manifest_status == "ready" and ready_marker.is_file())
-                )
-                transfer_run_id = str(
-                    manifest.get("transfer_run_id")
-                    or status_data.get("transfer_run_id")
-                    or target_dir.name
-                ).strip() or target_dir.name
-                source_id = str(
-                    manifest.get("source_id")
-                    or status_data.get("source_id")
-                    or "sceneaction"
-                ).strip() or "sceneaction"
-                event_run_id = str(
-                    manifest.get("event_run_id")
-                    or status_data.get("event_run_id")
-                    or ""
-                ).strip() or None
-                event_source_kind = str(
-                    manifest.get("event_source")
-                    or manifest.get("event_source_kind")
-                    or ""
-                ).strip() or None
-                event_source_id = str(
-                    manifest.get("event_source_id")
-                    or status_data.get("event_source_id")
-                    or ""
-                ).strip() or None
-                if event_source_kind is None and event_run_id:
-                    event_source_kind = "event_run"
-                if event_source_kind == "vendor_native_fallback" and event_source_id is None:
-                    event_source_id = "vendor_native"
-                event_projection_id = str(
-                    manifest.get("event_projection_id")
-                    or status_data.get("event_projection_id")
-                    or ""
-                ).strip() or None
-                alignment_id = str(
-                    manifest.get("alignment_id")
-                    or status_data.get("alignment_id")
-                    or ""
-                ).strip() or None
-                raw_alignment_accepted = qa.get(
-                    "alignment_accepted",
-                    status_data.get("alignment_accepted", True),
-                )
-                alignment_accepted = raw_alignment_accepted is True or str(
-                    raw_alignment_accepted or ""
-                ).strip().casefold() in {"1", "true", "yes", "y", "t"}
-                return GazeTransferResultView(
-                    project_id=project_id,
-                    recording_id=recording_id,
-                    status="completed",
-                    alignment_accepted=alignment_accepted,
-                    # The completed CSV/checkpoint is the structural
-                    # availability signal.  ``valid_sample_count`` remains a
-                    # diagnostic and must not hide an all-unmapped source.
-                    external_gaze_available=csv_path.is_file(),
-                    method=str(
-                        status_data.get("method")
-                        or manifest.get("method")
-                        or "local-affine-knn"
-                    ),
-                    model_version=(
-                        str(status_data.get("model_version") or "")
-                        or None
-                    ),
-                    valid_sample_count=valid_count,
-                    total_sample_count=total_count,
-                    output_dir=str(target_dir),
-                    result_csv=str(csv_path),
-                    transfer_run_id=transfer_run_id,
-                    source_id=source_id,
-                    source_ready=source_ready,
-                    manifest_path=str(manifest_path) if manifest_path.is_file() else None,
-                    fixation_transfer_csv=(
-                        str(target_dir / "fixation_transfer.csv")
-                        if (target_dir / "fixation_transfer.csv").is_file()
-                        else None
-                    ),
-                    event_time_projection_csv=(
-                        str(target_dir / "event_time_projection.csv")
-                        if (target_dir / "event_time_projection.csv").is_file()
-                        else None
-                    ),
-                    event_run_id=event_run_id,
-                    event_source_kind=event_source_kind,
-                    event_source_id=event_source_id,
-                    event_projection_id=event_projection_id,
-                    alignment_id=alignment_id,
-                    unavailable_reason=str(
-                        qa.get("reason") or status_data.get("reason") or ""
-                    ).strip() or None,
-                    provenance=provenance_text,
-                    notes=(str(qa.get("reason") or "").strip(),) if qa.get("reason") else (),
-                )
-            return None
+            return GazeTransferResultView(**fields)
         except Exception as error:
             log_event(
                 "sync_preview.adapter.saved_gaze_transfer_unreadable",
@@ -1243,85 +768,11 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
             )
             return None
 
-    @staticmethod
-    def _transfer_row_counts(
-        csv_path: Path,
-        status_data: dict[str, Any],
-        manifest: dict[str, Any],
-    ) -> tuple[int, int]:
-        """Recover valid/total counts across old and current checkpoint schemas."""
-        counts = manifest.get("counts") if isinstance(manifest.get("counts"), dict) else {}
-        def as_int(value: Any) -> int:
-            try:
-                return int(value or 0)
-            except (TypeError, ValueError):
-                return 0
-
-        valid = as_int(
-            status_data.get("valid_sample_count")
-            or status_data.get("valid_transfers")
-            or counts.get("mapped_result_rows")
+    def _frame_sync_map_view_fields(self, alignment: Any) -> dict[str, Any]:
+        return self._engine.describe_sync_frame_map(
+            getattr(alignment, "diagnostic_files", None),
+            getattr(alignment, "output_dir", None),
         )
-        total = as_int(
-            status_data.get("total_sample_count")
-            or status_data.get("result_rows")
-            or counts.get("transfer_result_rows")
-        )
-        if valid > 0 and total > 0:
-            return valid, total
-        try:
-            with csv_path.open("r", encoding="utf-8", newline="") as stream:
-                rows = csv.DictReader(stream)
-                parsed_total = 0
-                parsed_valid = 0
-                saw_valid_column = False
-                for row in rows:
-                    parsed_total += 1
-                    raw_valid = row.get("valid") or row.get("gaze_valid") or row.get("is_valid")
-                    saw_valid_column = saw_valid_column or any(
-                        key in row for key in ("valid", "gaze_valid", "is_valid")
-                    )
-                    if str(raw_valid or "").strip().casefold() in {"1", "true", "yes", "y", "t"}:
-                        parsed_valid += 1
-                total = total or parsed_total
-                valid = valid or parsed_valid
-                if total > 0 and valid == 0 and not saw_valid_column:
-                    # Older transfer CSVs did not carry a validity column;
-                    # their presence was the completion gate used by the
-                    # previous adapter implementation.
-                    valid = total
-        except (OSError, UnicodeError):
-            pass
-        return valid, total
-
-    @staticmethod
-    def _frame_sync_map_view_fields(alignment: Any) -> dict[str, Any]:
-        diagnostics = getattr(alignment, "diagnostic_files", None) or {}
-        declared = isinstance(diagnostics, dict) and "frame_sync_map" in diagnostics
-        if not declared:
-            return {
-                "frame_sync_map": None,
-                "frame_sync_map_declared": False,
-                "frame_sync_map_error": None,
-            }
-        try:
-            path = selected_frame_sync_map_path(alignment)
-            if path is None:
-                raise FrameSyncMapError(
-                    "Selected alignment declares frame_sync_map without a path."
-                )
-            frame_map = load_frame_sync_map(path)
-            return {
-                "frame_sync_map": frame_map.as_lookup(),
-                "frame_sync_map_declared": True,
-                "frame_sync_map_error": None,
-            }
-        except (FrameSyncMapError, OSError, ValueError) as exc:
-            return {
-                "frame_sync_map": None,
-                "frame_sync_map_declared": True,
-                "frame_sync_map_error": str(exc),
-            }
 
     @staticmethod
     def _alignment_dto(alignment):
@@ -1431,11 +882,7 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                 if cached is not None:
                     _VENDOR_SUMMARY_CACHE[key] = _VENDOR_SUMMARY_CACHE.pop(key)
                     return cached
-            total = count_vendor_events(
-                pq.read_table(
-                    canonical_path, columns=list(VENDOR_EVENT_SUMMARY_COLUMNS)
-                )
-            )
+            total = self._engine.count_canonical_vendor_events(canonical_path)
             with _VENDOR_SUMMARY_LOCK:
                 _VENDOR_SUMMARY_CACHE[key] = total
                 while len(_VENDOR_SUMMARY_CACHE) > _VENDOR_SUMMARY_CACHE_MAX_ENTRIES:
@@ -1457,39 +904,25 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     source_id=str(run.event_run_id),
                     source_kind="event_run",
                     display_label=(
-                        f"Event Run · {getattr(run, 'algorithm_id', '') or 'unknown'} "
-                        f"({str(run.event_run_id)[:8]}) · {int(getattr(run, 'total_events', 0) or 0)} events"
+                        QCoreApplication.translate("V01SyncPreviewAdapter", "Event Run · {value} ({value2}) · {value3} events").format(value=getattr(run, 'algorithm_id', '') or 'unknown', value2=str(run.event_run_id)[:8], value3=int(getattr(run, 'total_events', 0) or 0))
                     ),
                     event_run_id=str(run.event_run_id),
                     total_events=int(getattr(run, "total_events", 0) or 0),
                     algorithm_id=str(getattr(run, "algorithm_id", "") or ""),
                     created_at_utc=str(getattr(run, "created_at_utc", "") or ""),
-                    provenance="EventService completed run",
+                    provenance=QCoreApplication.translate("V01SyncPreviewAdapter", "EventService completed run"),
                 )
             )
 
-        store = getattr(self._engine, "store", None)
         recording_path = None
-        if store is not None and hasattr(store, "recording_path"):
-            try:
-                recording_path = Path(store.recording_path(project_id, recording_id))
-            except Exception:
-                recording_path = None
+        try:
+            recording_path = Path(self._engine.recording_path(project_id, recording_id))
+        except Exception:
+            recording_path = None
         if recording_path is None:
             return sources
 
-        canonical_path = next(
-            (
-                candidate
-                for candidate in (
-                    recording_path / "gaze_samples.parquet",
-                    recording_path / "canonical" / "gaze_samples.parquet",
-                    recording_path / "source" / "gaze_samples.parquet",
-                )
-                if candidate.is_file()
-            ),
-            None,
-        )
+        canonical_path = self._engine.canonical_gaze_table_path(recording_path)
         if canonical_path is None:
             return sources
         try:
@@ -1516,10 +949,10 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                 EventSourceOptionView(
                     source_id="vendor_native",
                     source_kind="vendor_native_fallback",
-                    display_label=f"原厂 Event · gaze_samples.parquet · {total_events} events",
+                    display_label=QCoreApplication.translate("V01SyncPreviewAdapter", "Vendor events · gaze_samples.parquet · {total_events} events").format(total_events=total_events),
                     total_events=total_events,
                     algorithm_id="vendor_native_fallback",
-                    provenance="canonical gaze_samples.parquet / vendor-native event identity",
+                    provenance=QCoreApplication.translate("V01SyncPreviewAdapter", "canonical gaze_samples.parquet / vendor-native event identity"),
                 )
             )
         return sources
@@ -1683,7 +1116,7 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         except HeadGazeError as err:
             raise map_v01_error(err) from err
         except Exception as exc:
-            raise RuntimeError(f"Failed to materialize action dataset: {exc}") from exc
+            raise RuntimeError(QCoreApplication.translate("V01SyncPreviewAdapter", "Failed to materialize action dataset: {exc}").format(exc=exc)) from exc
 
     def build_external_analysis_source(
         self,
@@ -1698,11 +1131,14 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     try:
                         progress(ProgressView(
                             task_id=f"build-source-{descriptor.project_id}-{descriptor.recording_id}",
-                            stage=str(data.get("stage", "构建分析源")),
+                            stage=str(
+                                data.get("stage")
+                                or QCoreApplication.translate("V01SyncPreviewAdapter", "Build analysis source")
+                            ),
                             completed=int(data.get("completed", 0)),
                             total=data.get("total", 100),
                             percent=float(data.get("percent", 0.0)),
-                            message=str(data.get("message", "")),
+                            message=str(translate_core(data.get("message", ""))),
                         ))
                     except Exception:
                         pass
@@ -1733,4 +1169,4 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
         except HeadGazeError as err:
             raise map_v01_error(err) from err
         except Exception as exc:
-            raise RuntimeError(f"Failed to build external analysis source: {exc}") from exc
+            raise RuntimeError(QCoreApplication.translate("V01SyncPreviewAdapter", "Failed to build external analysis source: {exc}").format(exc=exc)) from exc

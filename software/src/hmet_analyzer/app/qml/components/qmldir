@@ -1,0 +1,70 @@
+module components
+# Base
+Icon 1.0 Icon.qml
+FocusRing 1.0 FocusRing.qml
+# Batch A - controls
+Button 1.0 Button.qml
+SplitButton 1.0 SplitButton.qml
+IconButton 1.0 IconButton.qml
+Input 1.0 Input.qml
+Select 1.0 Select.qml
+Popover 1.0 Popover.qml
+Tooltip 1.0 Tooltip.qml
+Stepper 1.0 Stepper.qml
+Slider 1.0 Slider.qml
+Switch 1.0 Switch.qml
+Checkbox 1.0 Checkbox.qml
+RadioCard 1.0 RadioCard.qml
+Segmented 1.0 Segmented.qml
+Chip 1.0 Chip.qml
+Badge 1.0 Badge.qml
+StatusDot 1.0 StatusDot.qml
+# Batch B - structure, navigation, feedback
+Card 1.0 Card.qml
+CollapsibleSection 1.0 CollapsibleSection.qml
+Tabs 1.0 Tabs.qml
+NavList 1.0 NavList.qml
+PageHost 1.0 PageHost.qml
+Drawer 1.0 Drawer.qml
+Dialog 1.0 Dialog.qml
+Toast 1.0 Toast.qml
+ToastHost 1.0 ToastHost.qml
+InlineAlert 1.0 InlineAlert.qml
+EmptyState 1.0 EmptyState.qml
+Skeleton 1.0 Skeleton.qml
+# Batch C - progress and data
+RunButton 1.0 RunButton.qml
+ProgressBar 1.0 ProgressBar.qml
+ProgressRing 1.0 ProgressRing.qml
+Steps 1.0 Steps.qml
+Checklist 1.0 Checklist.qml
+PipelineChip 1.0 PipelineChip.qml
+TaskCentre 1.0 TaskCentre.qml
+TaskCentreList 1.0 TaskCentreList.qml
+Table 1.0 Table.qml
+RecordList 1.0 RecordList.qml
+KpiCard 1.0 KpiCard.qml
+CheckMark 1.0 CheckMark.qml
+# Batch D - media
+Transport 1.0 Transport.qml
+PlayPauseIcon 1.0 PlayPauseIcon.qml
+ScrubBar 1.0 ScrubBar.qml
+Timeline 1.0 Timeline.qml
+VideoStage 1.0 VideoStage.qml
+SyncTrustBar 1.0 SyncTrustBar.qml
+SyncStepSection 1.0 SyncStepSection.qml
+OptionCard 1.0 OptionCard.qml
+PerformanceWarningOverlay 1.0 PerformanceWarningOverlay.qml
+AssetDownloadConfirmOverlay 1.0 AssetDownloadConfirmOverlay.qml
+# Onboarding tour and guard hints (spotlight)
+SpotlightMask 1.0 SpotlightMask.qml
+SpringArrow 1.0 SpringArrow.qml
+GuideBubble 1.0 GuideBubble.qml
+SpotlightHint 1.0 SpotlightHint.qml
+GuardHint 1.0 GuardHint.qml
+# Motion upgrade (2026-11-29)
+OrbitLoader 1.0 OrbitLoader.qml
+InlineDeleteButton 1.0 InlineDeleteButton.qml
+DeleteBurst 1.0 DeleteBurst.qml
+MorphCheckLoader 1.0 MorphCheckLoader.qml
+DataLineageTree 1.0 DataLineageTree.qml

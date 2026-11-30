@@ -5,11 +5,16 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
-from hmet_analyzer.app.pages.project.import_page import DataImportPage
-from hmet_analyzer.app.pages.project.overview_page import ProjectOverviewPage
-from hmet_analyzer.app.pages.project.recordings_page import RecordingsPage
-from hmet_analyzer.app.pages.project.project_selection_page import ProjectSelectionPage
+from hmet_analyzer.app.qml.page_host import QML_PAGES_DIR, QmlPageHost
+from hmet_analyzer.app.viewmodels.import_vm import ImportViewModel
+from hmet_analyzer.app.viewmodels.new_project_vm import (
+    NewProjectViewModel,
+    ProjectSelectionViewModel,
+)
+from hmet_analyzer.app.viewmodels.overview_vm import OverviewViewModel
+from hmet_analyzer.app.viewmodels.recordings_vm import RecordingsViewModel
 from hmet_analyzer.application.ports.project_port import ProjectView
+from PySide6.QtCore import QCoreApplication
 
 
 class ProjectWorkspace(QWidget):
@@ -24,6 +29,7 @@ class ProjectWorkspace(QWidget):
     project_rename_requested = Signal(str, str)
     project_edit_requested = Signal(str)
     project_edit_submitted = Signal(object)
+    overview_shown = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -40,15 +46,39 @@ class ProjectWorkspace(QWidget):
         # Internal QStackedWidget for switching secondary sub-pages
         self.stack = QStackedWidget()
 
-        self.overview_page = ProjectOverviewPage()
-        self.import_page = DataImportPage()
-        self.recordings_page = RecordingsPage()
-        self.project_selection_page = ProjectSelectionPage()
-
-        self.stack.addWidget(self.overview_page)     # Index 0
-        self.stack.addWidget(self.import_page)       # Index 1
-        self.stack.addWidget(self.recordings_page)   # Index 2
+        self.overview_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "NewProjectDialog.qml",
+            NewProjectViewModel(),
+        )
+        self.import_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "ImportPage.qml",
+            ImportViewModel(),
+        )
+        self.recordings_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "RecordingsPage.qml",
+            RecordingsViewModel(),
+        )
+        self.project_selection_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "ProjectSelectionPage.qml",
+            ProjectSelectionViewModel(),
+        )
+        self.summary_overview_page = QmlPageHost(
+            None,
+            QML_PAGES_DIR / "OverviewPage.qml",
+            OverviewViewModel(),
+        )
+        self.stack.addWidget(self.summary_overview_page)   # Index 0
+        self.stack.addWidget(self.import_page)             # Index 1
+        self.stack.addWidget(self.recordings_page)         # Index 2
         self.stack.addWidget(self.project_selection_page)  # Index 3
+        self.stack.addWidget(self.overview_page)           # Index 4 (create/edit form)
+        self.summary_overview_page.vm.page_requested.connect(
+            lambda _idx: self.enter_analysis_requested.emit()
+        )
 
         main_layout.addWidget(self.stack)
 
@@ -77,18 +107,12 @@ class ProjectWorkspace(QWidget):
             self.project_edit_submitted.emit
         )
 
-    def get_secondary_tabs_config(self) -> list[tuple[str, str]]:
-        """Return list of (title, default_status) for SecondaryTabRail."""
-        return [
-            ("项目概览", "配置完成"),
-            ("数据导入", "就绪"),
-            ("录制数据", "查看"),
-        ]
-
     def switch_sub_page(self, index: int) -> None:
         """Switch sub-page stack index."""
         if 0 <= index < self.stack.count():
             self.stack.setCurrentIndex(index)
+            if self.stack.currentWidget() is self.summary_overview_page:
+                self.overview_shown.emit()
 
     def show_creation_form(self, *, return_to_selection: bool = False) -> None:
         self._creation_return_to_selection = bool(return_to_selection)

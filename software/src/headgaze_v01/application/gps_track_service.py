@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+from headgaze_v01.adapters.mindlink_mapping import discover_mindlink_segments
 
 from headgaze_v01.api.contracts import (
     GetGpsTrackRequest,
@@ -84,6 +87,22 @@ def _parse_float(value: str | None) -> Optional[float]:
     return result if result == result else None  # NaN guard
 
 
+def _parse_iso_utc_ns(value: str | None) -> Optional[int]:
+    text = (value or "").strip()
+    if not text:
+        return None
+    try:
+        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    delta = dt - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1_000
+
+
 class GpsTrackService:
     """Project the preserved GPS snapshot onto the canonical session clock."""
 
@@ -101,7 +120,11 @@ class GpsTrackService:
                 ErrorCode.SOURCE_NOT_FOUND,
                 f"No gps.csv snapshot exists for recording '{request.recording_id}'.",
             )
-        rows, skipped = self._read_gps_rows(gps_path)
+        header, raw_rows = self._read_gps_csv(gps_path)
+        header_set = {col.strip() for col in header}
+        if {"Elapsed_Ms", "Latitude", "Longitude"} <= header_set and "timestamp_monotonic_ns" not in header_set:
+            return self._get_mindlink_track(source_dir, raw_rows)
+        rows, skipped = self._parse_ais_gps_rows(raw_rows)
         if not rows:
             return GpsTrackResponse(
                 points=[],
@@ -178,6 +201,91 @@ class GpsTrackService:
             skipped_rows=skipped,
         )
 
+    def _get_mindlink_track(
+        self, source_dir: Path, raw_rows: list[dict[str, str]]
+    ) -> GpsTrackResponse:
+        rows, skipped = self._parse_mindlink_gps_rows(raw_rows)
+        if not rows:
+            return GpsTrackResponse(
+                points=[],
+                point_count=0,
+                aligned=False,
+                alignment_quality=GPS_ALIGNMENT_FAILED,
+                failure_reason="gps.csv contains no usable data rows.",
+                skipped_rows=skipped,
+            )
+
+        inv = discover_mindlink_segments(source_dir, allow_symlinks=True)
+        video_start_ms = inv.manifest_video_start_ms
+        if not inv.meta_valid or video_start_ms is None:
+            return GpsTrackResponse(
+                points=[],
+                point_count=0,
+                aligned=False,
+                alignment_quality=GPS_ALIGNMENT_FAILED,
+                failure_reason=(
+                    "meta_data.json is missing VIDEO start_time_ms for MindLink GPS alignment."
+                ),
+                skipped_rows=skipped,
+            )
+
+        quality = GPS_ALIGNMENT_CLOCK_SYNC_VERIFIED
+        gaze_start_ms = inv.manifest_gaze_start_ms
+        gaze_origin_utc_ns = self._read_first_mindlink_gaze_utc_ns(source_dir, inv.gaze_files)
+        if gaze_origin_utc_ns is not None and gaze_start_ms is not None:
+            for row in rows:
+                if row.utc_timestamp_ns is None:
+                    continue
+                elapsed_ms = row.timestamp_monotonic_ns // 1_000_000
+                predicted_utc_ns = gaze_origin_utc_ns + (elapsed_ms - gaze_start_ms) * 1_000_000
+                if abs(predicted_utc_ns - row.utc_timestamp_ns) > _UTC_CROSS_CHECK_TOLERANCE_NS:
+                    quality = GPS_ALIGNMENT_UTC_MISMATCH
+                    break
+
+        origin_ns = video_start_ms * 1_000_000
+        points = [
+            GpsTrackPointDTO(
+                t_session_us=(row.timestamp_monotonic_ns - origin_ns) // 1000,
+                timestamp_monotonic_ns=row.timestamp_monotonic_ns,
+                latitude=row.latitude,
+                longitude=row.longitude,
+                altitude_m=row.altitude_m,
+                accuracy_m=row.accuracy_m,
+                speed_mps=row.speed_mps,
+                bearing_deg=row.bearing_deg,
+                provider=row.provider,
+            )
+            for row in rows
+        ]
+        return GpsTrackResponse(
+            points=points,
+            point_count=len(points),
+            aligned=True,
+            alignment_quality=quality,
+            clock_offset_ns=0,
+            origin_ns=origin_ns,
+            skipped_rows=skipped,
+        )
+
+    @staticmethod
+    def _read_first_mindlink_gaze_utc_ns(
+        source_dir: Path, gaze_files: tuple[str, ...]
+    ) -> Optional[int]:
+        for name in gaze_files:
+            gaze_path = source_dir / name
+            if not gaze_path.is_file():
+                continue
+            try:
+                with gaze_path.open("r", encoding="utf-8-sig", newline="") as handle:
+                    reader = csv.DictReader(handle)
+                    for row in reader:
+                        utc_ns = _parse_iso_utc_ns(row.get("UTC_Time"))
+                        if utc_ns is not None:
+                            return utc_ns
+            except (OSError, csv.Error):
+                continue
+        return None
+
     # ------------------------------------------------------------------
     # CSV readers
     # ------------------------------------------------------------------
@@ -197,10 +305,29 @@ class GpsTrackService:
                 f"'{path.name}' is not a parsable CSV file: {error}",
             ) from error
 
-    def _read_gps_rows(self, gps_path: Path) -> tuple[list[_GpsRow], int]:
+    @staticmethod
+    def _read_gps_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
+        try:
+            with path.open("r", encoding="utf-8-sig", newline="") as handle:
+                reader = csv.DictReader(handle)
+                header = list(reader.fieldnames or ())
+                return header, [dict(row) for row in reader]
+        except OSError as error:
+            raise HeadGazeError(
+                ErrorCode.SOURCE_NOT_READABLE,
+                f"Failed to read '{path.name}': {error}",
+            ) from error
+        except csv.Error as error:
+            raise HeadGazeError(
+                ErrorCode.SOURCE_NOT_READABLE,
+                f"'{path.name}' is not a parsable CSV file: {error}",
+            ) from error
+
+    @staticmethod
+    def _parse_ais_gps_rows(raw_rows: list[dict[str, str]]) -> tuple[list[_GpsRow], int]:
         skipped = 0
         rows: list[_GpsRow] = []
-        for raw in self._read_csv_rows(gps_path):
+        for raw in raw_rows:
             timestamp_ns = _parse_int(raw.get("timestamp_monotonic_ns"))
             latitude = _parse_float(raw.get("latitude"))
             longitude = _parse_float(raw.get("longitude"))
@@ -230,6 +357,42 @@ class GpsTrackService:
                         if bearing is not None and bearing != _INVALID_BEARING
                         else None
                     ),
+                    provider=provider,
+                )
+            )
+        return rows, skipped
+
+    @staticmethod
+    def _parse_mindlink_gps_rows(raw_rows: list[dict[str, str]]) -> tuple[list[_GpsRow], int]:
+        skipped = 0
+        rows: list[_GpsRow] = []
+        for raw in raw_rows:
+            elapsed_ms = _parse_int(raw.get("Elapsed_Ms"))
+            latitude = _parse_float(raw.get("Latitude"))
+            longitude = _parse_float(raw.get("Longitude"))
+            if (
+                elapsed_ms is None
+                or latitude is None
+                or longitude is None
+                or not -90.0 <= latitude <= 90.0
+                or not -180.0 <= longitude <= 180.0
+            ):
+                skipped += 1
+                continue
+            accuracy = _parse_float(raw.get("Accuracy"))
+            speed = _parse_float(raw.get("Speed"))
+            bearing = _parse_float(raw.get("Bearing"))
+            provider = (raw.get("Provider") or "").strip() or None
+            rows.append(
+                _GpsRow(
+                    timestamp_monotonic_ns=elapsed_ms * 1_000_000,
+                    utc_timestamp_ns=_parse_iso_utc_ns(raw.get("UTC_Time")),
+                    latitude=latitude,
+                    longitude=longitude,
+                    altitude_m=_parse_float(raw.get("Altitude")),
+                    accuracy_m=accuracy if accuracy is not None and accuracy >= 0.0 else None,
+                    speed_mps=speed if speed is not None and speed >= 0.0 else None,
+                    bearing_deg=bearing if bearing is not None and bearing >= 0.0 else None,
                     provider=provider,
                 )
             )

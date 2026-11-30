@@ -29,6 +29,7 @@ from hmet_analyzer.application.ports.project_port import ProjectPort
 from hmet_analyzer.application.services.batch_source_inspector import BatchSourceInspector
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from PySide6.QtCore import QCoreApplication
 
 logger = logging.getLogger(__name__)
 
@@ -156,7 +157,8 @@ class CreateProjectController(QObject):
                 continue
             try:
                 inspection = self._quick_import_port.inspect_source(
-                    group.source_dir.resolve(), draft.adapter_id
+                    group.source_dir.resolve(),
+                    _resolved_group_adapter_id(draft.adapter_id, group.adapter_id),
                 )
                 results[group.group_name] = inspection
             except Exception as error:
@@ -196,9 +198,9 @@ class CreateProjectController(QObject):
                 if group.group_name in recheck_errors:
                     issues.append(recheck_errors[group.group_name])
                 if insp and not insp.matched and not issues:
-                    issues.append("Source format does not match adapter")
+                    issues.append(self.tr("Source format does not match adapter"))
                 if not issues:
-                    issues.append("Inspection failed")
+                    issues.append(self.tr("Inspection failed"))
                 recheck_failure_details[group.group_name] = "; ".join(issues)
                 logger.warning(
                     "Recheck blocked group '%s': %s",
@@ -222,7 +224,7 @@ class CreateProjectController(QObject):
                 if curr_quick_fp != group.quick_fingerprint:
                     recheck_failures.append(group.group_name)
                     recheck_failure_details[group.group_name] = (
-                        "Source files changed since quick inspection."
+                        self.tr("Source files changed since quick inspection.")
                     )
                     logger.warning(
                         "Source files changed since quick check for group '%s'",
@@ -269,8 +271,8 @@ class CreateProjectController(QObject):
                         recording_id=None,
                         error=UserError(
                             code="IMPORT_CANCELLED",
-                            title="导入已取消",
-                            message=f"Batch import cancelled before '{group.group_name}'.",
+                            title=self.tr("Import cancelled"),
+                            message=self.tr("Batch import cancelled before '{group_name}'.").format(group_name=group.group_name),
                             retryable=True,
                         ),
                     ))
@@ -279,10 +281,9 @@ class CreateProjectController(QObject):
                 if batch_storage_error is not None:
                     blocked_error = UserError(
                         code=batch_storage_error.code,
-                        title="导入未执行",
+                        title=self.tr("Import not run"),
                         message=(
-                            f"未尝试导入“{group.group_name}”：批次级存储检查在前一组失败，"
-                            f"已停止后续导入。首个失败原因：{batch_storage_error.message}"
+                            self.tr("“{group_name}” was not imported: the batch storage check failed on an earlier group, so the remaining imports were stopped. First failure: {message}").format(group_name=group.group_name, message=batch_storage_error.message)
                         ),
                         retryable=batch_storage_error.retryable,
                         technical_detail=batch_storage_error.technical_detail,
@@ -316,7 +317,9 @@ class CreateProjectController(QObject):
                         ImportRequest(
                             project_id=project.project_id,
                             source_dir=source_dir,
-                            adapter_id=draft.adapter_id,
+                            adapter_id=_resolved_group_adapter_id(
+                                draft.adapter_id, group.adapter_id
+                            ),
                             recording_label=group.group_name,
                             storage_mode=draft.storage_mode,
                         ),
@@ -345,8 +348,8 @@ class CreateProjectController(QObject):
                     else:
                         job_error = job.error or UserError(
                             code="IMPORT_NO_RECORDING",
-                            title="导入完成但未返回录制ID",
-                            message=f"Import for '{group.group_name}' completed but no recording_id was returned.",
+                            title=self.tr("Import finished but returned no recording ID"),
+                            message=self.tr("Import for '{group_name}' completed but no recording_id was returned.").format(group_name=group.group_name),
                             retryable=True,
                         )
                         results.append(BatchImportItemResult(
@@ -399,9 +402,8 @@ class CreateProjectController(QObject):
                     )
                     mapped = UserError(
                         code="INTERNAL_ERROR",
-                        title="内部错误",
-                        message=f"An unexpected error occurred while importing '{group.group_name}'. "
-                                f"Check the application logs for details.",
+                        title=self.tr("Internal error"),
+                        message=self.tr("An unexpected error occurred while importing '{group_name}'. Check the application logs for details.").format(group_name=group.group_name),
                         retryable=False,
                         technical_detail=str(exc),
                     )
@@ -483,18 +485,25 @@ class CreateProjectController(QObject):
         message = str(getattr(error, "message", None) or error)
         action = getattr(error, "suggested_action", None)
         if action and action not in message:
-            message = f"{message}\n\n处理建议：{action}"
+            message = self.tr('{message}\n\nSuggestion: {action}').format(message=message, action=action)
         self.error_occurred.emit(message)
+
+
+def _resolved_group_adapter_id(
+    draft_adapter_id: str, group_adapter_id: str | None
+) -> str | None:
+    if (draft_adapter_id or "").strip().casefold() == "auto":
+        cleaned = (group_adapter_id or "").strip()
+        return None if cleaned.casefold() in {"", "auto", "unknown"} else cleaned
+    return draft_adapter_id
 
 
 def _project_name_collision(name: str) -> UserError:
     return UserError(
         code="PROJECT_ALREADY_EXISTS",
-        title="项目名已存在",
+        title=QCoreApplication.translate("CreateProjectController", "Project name already exists"),
         message=(
-            f"所选路径中已存在名为“{name.strip()}”的项目。应用不会自动覆盖或重用它。"
-            "若它是上次失败留下的空项目，请先检查并手动处理；"
-            "也可为新项目填写其他名称后重试。"
+            QCoreApplication.translate("CreateProjectController", "A project named “{value}” already exists at the selected path. The app does not overwrite or reuse it automatically. If it is an empty project left by an earlier failure, check and remove it manually, or enter another name for the new project and try again.").format(value=name.strip())
         ),
         retryable=False,
     )

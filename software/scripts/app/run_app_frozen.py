@@ -39,13 +39,27 @@ def configure_environment() -> Path:
     # the multi-GB resource trees can stay beside the executable instead of
     # inside _internal.
     os.environ.setdefault("HMET_ASSET_ROOT", str(root))
+    if sys.platform == "win32" and not os.environ.get("QT_QPA_PLATFORM"):
+        os.environ["QT_QPA_PLATFORM"] = "windows:fontengine=freetype"
     bin_dir = root / "bin"
     if bin_dir.is_dir():
         os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+    # ffmpeg downloaded in Settings (slim builds) lives under tools/ffmpeg/bin.
+    downloaded_ffmpeg_bin = root / "tools" / "ffmpeg" / "bin"
+    if downloaded_ffmpeg_bin.is_dir():
+        os.environ["PATH"] = str(downloaded_ffmpeg_bin) + os.pathsep + os.environ.get("PATH", "")
+    # PyTorch downloaded in Settings (slim builds). HMET_TORCH_SITE is set by the
+    # app once the download is linked, and inherited by worker subprocesses.
+    for torch_site in (os.environ.get("HMET_TORCH_SITE", ""), str(root / "runtime" / "pytorch" / "site-packages")):
+        if torch_site and (Path(torch_site) / "torch" / "__init__.py").is_file():
+            if torch_site not in sys.path:
+                sys.path.insert(0, torch_site)
+            os.environ["HMET_TORCH_SITE"] = torch_site
+            break
     return root
 
 
-def run_smoke_check(root: Path) -> int:
+def run_smoke_check(root: Path, *, online_assets: bool = False) -> int:
     """Import every lazily-loaded runtime dependency and verify bundled resources."""
     lines: list[str] = []
     failures = 0
@@ -59,7 +73,14 @@ def run_smoke_check(root: Path) -> int:
     report("python", True, sys.version.split()[0])
     report("bundle_root", True, str(root))
     report("HMET_ASSET_ROOT", True, os.environ.get("HMET_ASSET_ROOT", ""))
+    report("mode", True, "online-assets" if online_assets else "bundled-assets")
 
+    # Slim (online-assets) builds download PyTorch in Settings; until then the
+    # torch-based packages cannot import and are reported as pending.
+    import importlib.util
+
+    torch_present = importlib.util.find_spec("torch") is not None
+    torch_dependent = {"torch", "torchvision", "timm", "kornia", "roma"}
     for name in (
         "numpy",
         "pandas",
@@ -73,11 +94,14 @@ def run_smoke_check(root: Path) -> int:
         "scipy",
         "matplotlib",
         "matplotlib.backends.backend_qtagg",
-        "ultralytics",
         "hydra",
         "omegaconf",
         "timm",
         "kornia",
+        "einops",
+        "roma",
+        "yaml",
+        "requests",
         "safetensors",
         "huggingface_hub",
         "PySide6.QtWidgets",
@@ -86,7 +110,24 @@ def run_smoke_check(root: Path) -> int:
             __import__(name)
             report(f"import {name}", True)
         except Exception as exc:  # noqa: BLE001
-            report(f"import {name}", False, repr(exc))
+            if online_assets and not torch_present and name in torch_dependent:
+                lines.append(f"[PENDING] {name} - download PyTorch in Settings")
+            else:
+                report(f"import {name}", False, repr(exc))
+
+    # Ultralytics (AGPL-3.0) is bundled only in full builds; online-assets
+    # (slim) builds download it in Settings like the other source libraries.
+    try:
+        from headgaze_v01.application.asset_paths import prepare_ultralytics_import
+
+        prepare_ultralytics_import()
+        __import__("ultralytics")
+        report("import ultralytics", True)
+    except Exception as exc:  # noqa: BLE001
+        if online_assets:
+            lines.append(f"[PENDING] ultralytics - download it in Settings ({exc!r})")
+        else:
+            report("import ultralytics", False, repr(exc))
 
     try:
         import torch
@@ -95,7 +136,10 @@ def run_smoke_check(root: Path) -> int:
         device = torch.cuda.get_device_name(0) if cuda_available else "CPU only"
         report("torch.cuda", cuda_available, f"{torch.__version__} / {device}")
     except Exception as exc:  # noqa: BLE001
-        report("torch.cuda", False, repr(exc))
+        if online_assets and not torch_present:
+            lines.append("[PENDING] torch.cuda - download PyTorch in Settings")
+        else:
+            report("torch.cuda", False, repr(exc))
 
     import subprocess
 
@@ -111,7 +155,10 @@ def run_smoke_check(root: Path) -> int:
     for tool in ("ffmpeg", "ffprobe"):
         found = shutil.which(tool)
         if not found:
-            report(tool, False, "not on PATH")
+            if online_assets:
+                lines.append(f"[PENDING] {tool} - download FFmpeg in Settings")
+            else:
+                report(tool, False, "not on PATH")
             continue
         try:
             proc = subprocess.run(
@@ -150,7 +197,10 @@ def run_smoke_check(root: Path) -> int:
     )
     for rel in required_checkpoints:
         path = asset_path(*rel.split("/"))
-        report(f"checkpoint {Path(rel).name}", path.is_file(), str(path))
+        if online_assets and not path.is_file():
+            lines.append(f"[PENDING] {Path(rel).name} - {path}")
+        else:
+            report(f"checkpoint {Path(rel).name}", path.is_file(), str(path))
 
     optional_checkpoints = (
         "checkpoints/trackers/cutie/cutie-base-mega.pth",
@@ -167,7 +217,10 @@ def run_smoke_check(root: Path) -> int:
         / "mast3r"
         / "MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth"
     )
-    report("sync mast3r checkpoint", mast3r_weight.is_file(), str(mast3r_weight))
+    if online_assets and not mast3r_weight.is_file():
+        lines.append(f"[PENDING] sync mast3r checkpoint - {mast3r_weight}")
+    else:
+        report("sync mast3r checkpoint", mast3r_weight.is_file(), str(mast3r_weight))
     cotracker_weight = (
         software_root
         / "materials"
@@ -176,7 +229,16 @@ def run_smoke_check(root: Path) -> int:
         / "checkpoints"
         / "scaled_offline.pth"
     )
-    report("sync cotracker checkpoint", cotracker_weight.is_file(), str(cotracker_weight))
+    if online_assets and not cotracker_weight.is_file():
+        lines.append(f"[PENDING] sync cotracker checkpoint - {cotracker_weight}")
+    else:
+        report("sync cotracker checkpoint", cotracker_weight.is_file(), str(cotracker_weight))
+
+    for manifest_path in (
+        asset_path("MODEL_ASSETS_MANIFEST.json"),
+        software_root / "materials" / "sync_mapping" / "MODEL_ASSETS_MANIFEST.json",
+    ):
+        report(f"manifest {manifest_path.parent.name}", manifest_path.is_file(), str(manifest_path))
 
     ensure_vendor_import_path("sam2")
     ensure_vendor_import_path("lightglue")
@@ -186,7 +248,10 @@ def run_smoke_check(root: Path) -> int:
             __import__(vendor_mod)
             report(f"vendor import {vendor_mod}", True)
         except Exception as exc:  # noqa: BLE001
-            report(f"vendor import {vendor_mod}", False, repr(exc))
+            if online_assets:
+                lines.append(f"[PENDING] vendor {vendor_mod} - {exc!r}")
+            else:
+                report(f"vendor import {vendor_mod}", False, repr(exc))
 
     try:
         from hmet_analyzer.app.main import run  # noqa: F401
@@ -210,7 +275,9 @@ def run_smoke_check(root: Path) -> int:
 def main() -> int:
     root = configure_environment()
     if "--check" in sys.argv[1:]:
-        return run_smoke_check(root)
+        return run_smoke_check(
+            root, online_assets=("--online-assets" in sys.argv[1:])
+        )
     try:
         from hmet_analyzer.app.main import run
 

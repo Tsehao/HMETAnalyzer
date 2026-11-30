@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from hmet_analyzer.application.errors import UserError
+from PySide6.QtCore import QCoreApplication
 
 
 def dispatch_page6_aoi_mapping(
@@ -33,8 +34,8 @@ def dispatch_composite_aoi_mapping(
     if not selected_ids:
         aoi_controller.error_occurred.emit(UserError(
             code="AOI_BATCH_SCOPE_EMPTY",
-            title="未选择录制数据",
-            message="请在选择记录中勾选至少一条需要运行 Mapping 的 recording。",
+            title=QCoreApplication.translate("AoiMappingDispatch", "No recording selected"),
+            message=QCoreApplication.translate("AoiMappingDispatch", "Check at least one recording to run mapping in the recording selection."),
             retryable=False,
         ))
         return
@@ -78,8 +79,8 @@ def dispatch_composite_aoi_mapping(
     else:
         aoi_controller.error_occurred.emit(UserError(
             code="AOI_COMPOSITE_MAPPING_PIPELINE_UNAVAILABLE",
-            title="Composite Mapping 不可用",
-            message="当前后端没有提供 Composite Mapping 接口，任务未启动。",
+            title=QCoreApplication.translate("AoiMappingDispatch", "Composite mapping unavailable"),
+            message=QCoreApplication.translate("AoiMappingDispatch", "The current backend provides no composite mapping interface; the task was not started."),
             retryable=False,
         ))
 

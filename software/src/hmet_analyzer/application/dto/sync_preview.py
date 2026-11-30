@@ -26,6 +26,7 @@ class RecordingVideoChoiceView:
     unavailable_reason: Optional[str] = None
     has_external_video: bool = False
     mapping_available: bool = False
+    sync_transfer_available: bool = False
 
 
 @dataclass(frozen=True)
@@ -187,6 +188,8 @@ class AlignmentResultView:
     frame_sync_map: Mapping[int, tuple[int, float]] | None = None
     frame_sync_map_declared: bool = False
     frame_sync_map_error: Optional[str] = None
+    # Scene spans (seconds) backed by motion matching; the rest of the map is estimated.
+    frame_sync_supported_intervals: tuple[tuple[float, float], ...] = ()
     accepted: bool = False
 
 

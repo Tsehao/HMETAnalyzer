@@ -32,6 +32,7 @@ from hmet_analyzer.infrastructure.v01.cancellation_adapter import (
     to_v01_cancellation_token,
 )
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from PySide6.QtCore import QCoreApplication
 
 
 class V01ImportAdapter(ImportPort):
@@ -57,13 +58,19 @@ class V01ImportAdapter(ImportPort):
         adapter_id: str | None = None,
     ) -> SourceInspectionView:
         try:
-            req = InspectSourceRequest(source_dir=str(source_dir), adapter_id=adapter_id)
+            cleaned = (adapter_id or "").strip()
+            effective_adapter_id = (
+                None if not cleaned or cleaned.casefold() == "auto" else cleaned
+            )
+            req = InspectSourceRequest(
+                source_dir=str(source_dir), adapter_id=effective_adapter_id
+            )
             res = self._engine.inspect_source(req)
 
             blocking = tuple(
                 UserError(
                     code=iss.code,
-                    title="阻断项",
+                    title=QCoreApplication.translate("V01ImportAdapter", "Blocking issues"),
                     message=iss.message,
                     retryable=False,
                 )
@@ -72,7 +79,7 @@ class V01ImportAdapter(ImportPort):
             warnings = tuple(
                 UserError(
                     code=iss.code,
-                    title="警告",
+                    title=QCoreApplication.translate("V01ImportAdapter", "Warnings"),
                     message=iss.message,
                     retryable=True,
                 )
@@ -163,10 +170,14 @@ class V01ImportAdapter(ImportPort):
                 )
                 progress(pv)
 
+            cleaned = (request.adapter_id or "").strip()
+            effective_adapter_id = (
+                None if not cleaned or cleaned.casefold() == "auto" else cleaned
+            )
             req = StartImportRequest(
                 project_id=request.project_id,
                 source_dir=str(request.source_dir),
-                adapter_id=request.adapter_id,
+                adapter_id=effective_adapter_id,
                 recording_label=request.recording_label,
                 participant_label=request.participant_label,
                 storage_mode=request.storage_mode,
@@ -188,8 +199,8 @@ class V01ImportAdapter(ImportPort):
             if summary.error_code:
                 err = UserError(
                     code=summary.error_code,
-                    title="导入失败",
-                    message=summary.error_message or "未知错误",
+                    title=QCoreApplication.translate("V01ImportAdapter", "Import failed"),
+                    message=summary.error_message or QCoreApplication.translate("V01ImportAdapter", "Unknown error"),
                     retryable=True,
                 )
 

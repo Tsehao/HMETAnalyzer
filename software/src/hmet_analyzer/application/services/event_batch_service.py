@@ -14,6 +14,7 @@ from hmet_analyzer.application.services.analysis_pipeline_service import Analysi
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.application.dto.common import ProgressSink, ProgressView
 from hmet_analyzer.application.errors import UserError
+from PySide6.QtCore import QCoreApplication
 
 
 class EventBatchService:
@@ -92,11 +93,11 @@ class EventBatchService:
             if progress:
                 progress(ProgressView(
                     task_id=batch_run_id,
-                    stage="批量事件检测",
+                    stage=QCoreApplication.translate("EventBatchService", "Batch event detection"),
                     completed=idx,
                     total=total,
                     percent=(idx / max(1, total)) * 100.0,
-                    message=f"Processing recording {idx + 1}/{total} ({r_id[:8]})...",
+                    message=QCoreApplication.translate("EventBatchService", "Processing recording {value}/{total} ({value2})...").format(value=idx + 1, total=total, value2=r_id[:8]),
                 ))
 
             single_cmd = replace(command, project_id=project_id, recording_id=r_id)
@@ -126,7 +127,7 @@ class EventBatchService:
                 else:
                     self.batch_port.record_item_result(
                         project_id, batch_run_id, r_id, status="FAILED",
-                        error_code="UNKNOWN", error_message="No event run id returned"
+                        error_code="UNKNOWN", error_message=QCoreApplication.translate("EventBatchService", "No event run id returned")
                     )
                     failures += 1
             except UserError as ue:

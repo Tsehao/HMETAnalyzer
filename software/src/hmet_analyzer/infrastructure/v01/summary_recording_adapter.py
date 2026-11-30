@@ -6,6 +6,7 @@ from headgaze_v01.api.contracts import ListSummaryRecordingsRequest
 from headgaze_v01.api.errors import HeadGazeError
 
 from hmet_analyzer.application.dto.summary_recording import (
+    SummaryActivityView,
     SummaryRecordingView,
     SummaryRecordingsView,
 )
@@ -37,6 +38,12 @@ class V01SummaryRecordingAdapter(SummaryRecordingPort):
             external_video_status=item.external_video_status,
             external_video_file_name=item.external_video_file_name,
             external_video_reason=item.external_video_reason,
+            gaze_valid_percent=item.gaze_valid_percent,
+            duration_s=item.duration_s,
+            native_events_available=item.native_events_available,
+            event_run_count=item.event_run_count,
+            mapping_status=item.mapping_status,
+            epoch_status=item.epoch_status,
         )
 
     def list_summary_recordings(
@@ -58,6 +65,17 @@ class V01SummaryRecordingAdapter(SummaryRecordingPort):
                 project_id=result.project_id,
                 recordings=tuple(self._view(item) for item in result.recordings),
                 total_count=result.total_count,
+                source_root=result.source_root,
+                recent_activity=tuple(
+                    SummaryActivityView(
+                        kind=item.kind,
+                        recording_id=item.recording_id,
+                        participant_id=item.participant_id,
+                        at_utc=item.at_utc,
+                        status=item.status,
+                    )
+                    for item in result.recent_activity
+                ),
             )
         except HeadGazeError as error:
             raise map_v01_error(error) from error

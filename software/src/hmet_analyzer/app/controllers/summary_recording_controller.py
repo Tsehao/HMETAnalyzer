@@ -36,6 +36,10 @@ class SummaryRecordingController(QObject):
     discovery_loaded = Signal(object)
     deletion_preview_loaded = Signal(str, object)
     source_artifact_inventory_loaded = Signal(str, str, object)
+    project_trash_loaded = Signal(object)
+    project_trash_failed = Signal(str, object)
+    recording_restored = Signal(object)
+    recording_restore_failed = Signal(str, object)
     operation_started = Signal(str, str)
     operation_succeeded = Signal(str, object)
     operation_failed = Signal(str, object)
@@ -332,6 +336,66 @@ class SummaryRecordingController(QObject):
             lambda: self._management_port.empty_project_trash(
                 requested_project_id,
                 confirmation_token,
+            ),
+            task_id=task_id,
+            on_succeeded=succeeded,
+            on_failed=failed,
+        )
+        self._handles[task_id] = handle
+        return handle
+
+    def load_project_trash(self, project_id: str) -> TaskHandle:
+        """Read restorable recordings without touching the summary error path."""
+
+        requested_project_id = str(project_id)
+        task_id = f"summary_project_trash_{uuid4().hex}"
+
+        def succeeded(tid: str, result) -> None:
+            self._finish(tid, TaskState.SUCCEEDED)
+            if requested_project_id == self._project_id:
+                self.project_trash_loaded.emit(result)
+
+        def failed(tid: str, error: object) -> None:
+            self._finish(tid, TaskState.FAILED)
+            if requested_project_id == self._project_id:
+                self.project_trash_failed.emit(requested_project_id, error)
+
+        self.task_state_changed.emit(task_id, TaskState.RUNNING)
+        handle = self._runner.submit(
+            lambda: self._management_port.list_project_trash(requested_project_id),
+            task_id=task_id,
+            on_succeeded=succeeded,
+            on_failed=failed,
+        )
+        self._handles[task_id] = handle
+        return handle
+
+    def restore_recording(
+        self,
+        project_id: str,
+        trash_id: str,
+        recording_id: str,
+    ) -> TaskHandle:
+        requested_project_id = str(project_id)
+        requested_recording_id = str(recording_id)
+        task_id = f"summary_restore_recording_{uuid4().hex}"
+
+        def succeeded(tid: str, result: RecordingDeletionReceiptView) -> None:
+            self._finish(tid, TaskState.SUCCEEDED)
+            self.recording_restored.emit(result)
+            self.load(requested_project_id)
+
+        def failed(tid: str, error: object) -> None:
+            self._finish(tid, TaskState.FAILED)
+            self.recording_restore_failed.emit(requested_recording_id, error)
+            self.load_project_trash(requested_project_id)
+
+        self.task_state_changed.emit(task_id, TaskState.RUNNING)
+        handle = self._runner.submit(
+            lambda: self._management_port.restore_recording(
+                requested_project_id,
+                str(trash_id),
+                requested_recording_id,
             ),
             task_id=task_id,
             on_succeeded=succeeded,

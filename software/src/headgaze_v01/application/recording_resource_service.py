@@ -32,6 +32,7 @@ from headgaze_v01.application.event_input_resolution import (
     read_native_vendor_event_labels,
 )
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +70,8 @@ EVENTS_BASE_DIR = "events"
 LEGACY_EVENTS_BASE_DIR = "event_runs"
 
 #: Display labels for the default event identity surfaced to the page layer.
-EVENT_LABEL_NATIVE = "原厂事件"
-EVENT_LABEL_RECOMPUTED = "本地事件运行"
+EVENT_LABEL_NATIVE = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Vendor events"))
+EVENT_LABEL_RECOMPUTED = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Local event run"))
 
 
 class SnapshotWriteConflict(ValueError):
@@ -789,7 +790,7 @@ class RecordingResourceService:
                 {
                     "role": "scene_video",
                     "resource_id": SCENE_VIDEO_RESOURCE_ID,
-                    "detail": "缺少原始场景视频资源 (scene video resource is not declared)",
+                    "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Original scene video resource missing (scene video resource is not declared)")),
                 }
             )
         else:
@@ -800,7 +801,7 @@ class RecordingResourceService:
                     {
                         "role": "scene_video",
                         "resource_id": scene.resource_id,
-                        "detail": f"场景视频文件缺失: {scene.paths[video_role]}",
+                        "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Scene video file missing: {value}"), value=scene.paths[video_role]),
                     }
                 )
 
@@ -809,7 +810,7 @@ class RecordingResourceService:
                 {
                     "role": "canonical_gaze",
                     "resource_id": CANONICAL_GAZE_RESOURCE_ID,
-                    "detail": "缺少 canonical gaze 资源 (gaze_samples.parquet)",
+                    "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Canonical gaze resource missing (gaze_samples.parquet)")),
                 }
             )
         else:
@@ -819,7 +820,7 @@ class RecordingResourceService:
                     {
                         "role": "canonical_gaze",
                         "resource_id": gaze.resource_id,
-                        "detail": f"canonical gaze 文件缺失: {gaze.paths['gaze']}",
+                        "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Canonical gaze file missing: {value}"), value=gaze.paths['gaze']),
                     }
                 )
 
@@ -833,7 +834,7 @@ class RecordingResourceService:
                 {
                     "role": "fixation_events",
                     "resource_id": "",
-                    "detail": "缺少可用的注视事件资源 (no event resource with fixation capability)",
+                    "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "No usable fixation event resource (no event resource with fixation capability)")),
                 }
             )
 
@@ -901,7 +902,7 @@ class RecordingResourceService:
                             {
                                 "role": f"{label}.{role}",
                                 "resource_id": resource.resource_id,
-                                "detail": f"默认 bundle 声明的文件缺失: {rel_path}",
+                                "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "File declared by the default bundle is missing: {rel_path}"), rel_path=rel_path),
                             }
                         )
 
@@ -911,7 +912,7 @@ class RecordingResourceService:
                     {
                         "role": "aoi_reference",
                         "resource_id": "",
-                        "detail": f"AOI 参考文件缺失: {ref_path}",
+                        "detail": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "AOI reference file missing: {ref_path}"), ref_path=ref_path),
                     }
                 )
 

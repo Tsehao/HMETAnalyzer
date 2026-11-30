@@ -57,6 +57,9 @@ ASSET_KEY_SAM2_CHECKPOINT = asset_key(
 ASSET_KEY_YOLO_CHECKPOINT = asset_key(
     AOI_MANIFEST_NAME, "checkpoints/aoi_mapping_v3/yolo/yolo26n-seg.pt"
 )
+ASSET_KEY_BDD100K_YOLO = asset_key(
+    AOI_MANIFEST_NAME, "checkpoints/aoi_semantic/bdd100k_yolo26s/best.pt"
+)
 ASSET_KEY_SUPERPOINT_LIGHTGLUE = asset_key(
     AOI_MANIFEST_NAME,
     "checkpoints/lightglue/torch_hub/checkpoints/superpoint_lightglue_v0-1_arxiv.pth",
@@ -80,9 +83,7 @@ ASSET_KEY_COTRACKER = asset_key(
     SYNC_MANIFEST_NAME, "co-tracker/checkpoints/scaled_offline.pth"
 )
 
-# Official download locations (plan §2; no auto-download is offered).  The
-# project-trained YOLO26n-seg weights are distributed with this repository's
-# GitHub Release/Zenodo only — no third-party link exists.
+# Verified first-party upstream download URLs (never third-party mirrors/rehosts).
 _DOWNLOAD_URLS: dict[str, str] = {
     ASSET_KEY_DINOV2_CHECKPOINT: (
         "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth"
@@ -90,11 +91,43 @@ _DOWNLOAD_URLS: dict[str, str] = {
     ASSET_KEY_SAM2_CHECKPOINT: (
         "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
     ),
-    ASSET_KEY_YOLO_CHECKPOINT: "",
-    ASSET_KEY_SUPERPOINT_LIGHTGLUE: "https://github.com/fabio-sim/LightGlue",
+    ASSET_KEY_YOLO_CHECKPOINT: (
+        "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-seg.pt"
+    ),
+    ASSET_KEY_BDD100K_YOLO: (
+        "https://huggingface.co/dronefreak/bdd100k-yolo26s/resolve/main/best.pt"
+    ),
+    ASSET_KEY_SUPERPOINT_LIGHTGLUE: (
+        "https://github.com/cvg/LightGlue/releases/download/v0.1_arxiv/superpoint_lightglue.pth"
+    ),
+    ASSET_KEY_SUPERPOINT_V1: (
+        "https://github.com/magicleap/SuperPointPretrainedNetwork/raw/master/superpoint_v1.pth"
+    ),
+    ASSET_KEY_CUTIE_BASE: (
+        "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-base-mega.pth"
+    ),
+    ASSET_KEY_CUTIE_SMALL: (
+        "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-small-mega.pth"
+    ),
+    ASSET_KEY_XMEM: "",
+    ASSET_KEY_MAST3R: (
+        "https://download.europe.naverlabs.com/ComputerVision/MASt3R/"
+        "MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth"
+    ),
+    ASSET_KEY_COTRACKER: (
+        "https://huggingface.co/facebook/cotracker3/resolve/main/scaled_offline.pth"
+    ),
+}
+
+_UPSTREAM_REPOS: dict[str, str] = {
+    ASSET_KEY_DINOV2_CHECKPOINT: "https://github.com/facebookresearch/dinov2",
+    ASSET_KEY_SAM2_CHECKPOINT: "https://github.com/facebookresearch/sam2",
+    ASSET_KEY_YOLO_CHECKPOINT: "https://github.com/ultralytics/ultralytics",
+    ASSET_KEY_BDD100K_YOLO: "https://huggingface.co/dronefreak/bdd100k-yolo26s",
+    ASSET_KEY_SUPERPOINT_LIGHTGLUE: "https://github.com/cvg/LightGlue",
     ASSET_KEY_SUPERPOINT_V1: "https://github.com/magicleap/SuperPointPretrainedNetwork",
-    ASSET_KEY_CUTIE_BASE: "https://github.com/hkchengrex/Cutie/releases",
-    ASSET_KEY_CUTIE_SMALL: "https://github.com/hkchengrex/Cutie/releases",
+    ASSET_KEY_CUTIE_BASE: "https://github.com/hkchengrex/Cutie",
+    ASSET_KEY_CUTIE_SMALL: "https://github.com/hkchengrex/Cutie",
     ASSET_KEY_XMEM: "https://github.com/hkchengrex/XMem",
     ASSET_KEY_MAST3R: "https://github.com/naver/mast3r",
     ASSET_KEY_COTRACKER: "https://github.com/facebookresearch/co-tracker",
@@ -103,7 +136,8 @@ _DOWNLOAD_URLS: dict[str, str] = {
 _LICENSES: dict[str, str] = {
     ASSET_KEY_DINOV2_CHECKPOINT: "CC BY-NC 4.0 (weights)",
     ASSET_KEY_SAM2_CHECKPOINT: "Apache-2.0",
-    ASSET_KEY_YOLO_CHECKPOINT: "AGPL-3.0 (project-trained)",
+    ASSET_KEY_YOLO_CHECKPOINT: "AGPL-3.0",
+    ASSET_KEY_BDD100K_YOLO: "AGPL-3.0 / BDD100K (Non-commercial)",
     ASSET_KEY_SUPERPOINT_LIGHTGLUE: "Apache-2.0",
     ASSET_KEY_SUPERPOINT_V1: "Magic Leap non-commercial, no redistribution",
     ASSET_KEY_CUTIE_BASE: "MIT",
@@ -115,8 +149,12 @@ _LICENSES: dict[str, str] = {
 
 _NOTES: dict[str, str] = {
     ASSET_KEY_YOLO_CHECKPOINT: (
-        "Project-trained weights (BDD100K); distributed with this "
-        "repository's GitHub Release/Zenodo."
+        "Ultralytics YOLO26n-seg instance segmentation weights; "
+        "commercial use requires an Ultralytics license."
+    ),
+    ASSET_KEY_BDD100K_YOLO: (
+        "BDD100K 10-class driving detection model (research, educational & "
+        "non-profit use only)."
     ),
     ASSET_KEY_SUPERPOINT_V1: (
         "Non-commercial and no redistribution; must be downloaded by the user "
@@ -126,6 +164,109 @@ _NOTES: dict[str, str] = {
         "Registered but not runnable: the XMem Python inference source is not "
         "present in this repository."
     ),
+}
+
+# Compliance & consent policies keyed by asset_key:
+# (commercial_use_allowed, redistribution_allowed, require_explicit_consent, downloadable, optional, license_summary)
+_COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
+    ASSET_KEY_DINOV2_CHECKPOINT: (
+        False,
+        True,
+        True,
+        True,
+        False,
+        "Pretrained weights licensed under CC BY-NC 4.0 (non-commercial research only, attribution required).",
+    ),
+    ASSET_KEY_SAM2_CHECKPOINT: (
+        True,
+        True,
+        False,
+        True,
+        False,
+        "Licensed under Apache-2.0; retain upstream license and copyright notices.",
+    ),
+    ASSET_KEY_YOLO_CHECKPOINT: (
+        False,
+        True,
+        True,
+        True,
+        False,
+        "Licensed under AGPL-3.0; commercial deployment requires a commercial license from Ultralytics.",
+    ),
+    ASSET_KEY_BDD100K_YOLO: (
+        False,
+        True,
+        True,
+        True,
+        False,
+        "Model card specifies AGPL-3.0; BDD100K dataset terms restrict use to research, educational, and non-profit purposes.",
+    ),
+    ASSET_KEY_SUPERPOINT_LIGHTGLUE: (
+        True,
+        True,
+        False,
+        True,
+        False,
+        "Licensed under Apache-2.0; retain upstream license notice.",
+    ),
+    ASSET_KEY_SUPERPOINT_V1: (
+        False,
+        False,
+        True,
+        True,
+        False,
+        "Magic Leap Non-Commercial Research License: non-transferable, no redistribution, downloaded directly from Magic Leap by the end user.",
+    ),
+    ASSET_KEY_CUTIE_BASE: (
+        True,
+        True,
+        False,
+        True,
+        False,
+        "Licensed under MIT; retain copyright and permission notices.",
+    ),
+    ASSET_KEY_CUTIE_SMALL: (
+        True,
+        True,
+        False,
+        True,
+        False,
+        "Licensed under MIT; retain copyright and permission notices.",
+    ),
+    ASSET_KEY_XMEM: (
+        False,
+        False,
+        True,
+        False,
+        True,
+        "Optional placeholder only: XMem inference source is absent and license status is pending confirmation.",
+    ),
+    ASSET_KEY_MAST3R: (
+        False,
+        True,
+        True,
+        True,
+        False,
+        "Licensed under CC BY-NC-SA 4.0 plus CHECKPOINTS_NOTICE training-data terms; non-commercial use with attribution & share-alike only.",
+    ),
+    ASSET_KEY_COTRACKER: (
+        False,
+        True,
+        True,
+        True,
+        False,
+        "Licensed under CC BY-NC 4.0; non-commercial use with attribution required.",
+    ),
+}
+
+_BDD100K_YOLO_SPEC = {
+    "asset_key": ASSET_KEY_BDD100K_YOLO,
+    "manifest_name": AOI_MANIFEST_NAME,
+    "relative_path": "checkpoints/aoi_semantic/bdd100k_yolo26s/best.pt",
+    "component": "BDD100K YOLO26s Detection",
+    "size_bytes": 20340357,
+    "sha256": "47a879aff374b22093da1744812f15b8b586e3b15b7a9b52a099f4c7d1e43ac0",
+    "default_root": "assets",
 }
 
 
@@ -145,6 +286,13 @@ class ModelAssetEntry:
     # Manifest-internal root the relative path resolves against when no user
     # link exists ("assets" or "materials/sync_mapping" below software_root()).
     default_root: str = ""
+    upstream_repo_url: str = ""
+    commercial_use_allowed: bool = False
+    redistribution_allowed: bool = True
+    require_explicit_consent: bool = True
+    license_summary: str = ""
+    downloadable: bool = True
+    optional: bool = False
 
     @property
     def default_path(self) -> Path:
@@ -177,6 +325,43 @@ class ScanReport:
     skipped_file_count: int = 0
 
 
+def _build_entry(
+    *,
+    key: str,
+    manifest_name: str,
+    relative_path: str,
+    component: str,
+    size_bytes: int,
+    sha256: str,
+    default_root: str,
+) -> ModelAssetEntry:
+    commercial_ok, redist_ok, consent_req, downloadable, optional, summary = (
+        _COMPLIANCE_POLICIES.get(
+            key,
+            (False, True, True, bool(_DOWNLOAD_URLS.get(key, "")), False, ""),
+        )
+    )
+    return ModelAssetEntry(
+        asset_key=key,
+        manifest_name=manifest_name,
+        relative_path=relative_path,
+        component=component,
+        size_bytes=size_bytes,
+        sha256=sha256,
+        license=_LICENSES.get(key, "Unknown"),
+        download_url=_DOWNLOAD_URLS.get(key, ""),
+        note=_NOTES.get(key, ""),
+        default_root=default_root,
+        upstream_repo_url=_UPSTREAM_REPOS.get(key, ""),
+        commercial_use_allowed=commercial_ok,
+        redistribution_allowed=redist_ok,
+        require_explicit_consent=consent_req,
+        license_summary=summary,
+        downloadable=downloadable,
+        optional=optional,
+    )
+
+
 def load_import_catalog() -> list[ModelAssetEntry]:
     """Merge both manifests into the importable checkpoint catalog.
 
@@ -191,6 +376,19 @@ def load_import_catalog() -> list[ModelAssetEntry]:
     entries.extend(
         _load_sync_manifest(root.joinpath(*_SYNC_MANIFEST_SUBPATH))
     )
+    seen = {entry.asset_key for entry in entries}
+    if ASSET_KEY_BDD100K_YOLO not in seen:
+        entries.append(
+            _build_entry(
+                key=str(_BDD100K_YOLO_SPEC["asset_key"]),
+                manifest_name=str(_BDD100K_YOLO_SPEC["manifest_name"]),
+                relative_path=str(_BDD100K_YOLO_SPEC["relative_path"]),
+                component=str(_BDD100K_YOLO_SPEC["component"]),
+                size_bytes=int(_BDD100K_YOLO_SPEC["size_bytes"]),
+                sha256=str(_BDD100K_YOLO_SPEC["sha256"]),
+                default_root=str(_BDD100K_YOLO_SPEC["default_root"]),
+            )
+        )
     return entries
 
 
@@ -205,16 +403,13 @@ def _load_aoi_manifest(path: Path) -> list[ModelAssetEntry]:
             continue
         key = asset_key(AOI_MANIFEST_NAME, relative_path)
         entries.append(
-            ModelAssetEntry(
-                asset_key=key,
+            _build_entry(
+                key=key,
                 manifest_name=AOI_MANIFEST_NAME,
                 relative_path=relative_path,
                 component=str(item.get("component", "") or relative_path),
                 size_bytes=int(item.get("size_bytes", 0) or 0),
                 sha256=str(item.get("sha256", "") or "").strip().lower(),
-                license=_LICENSES.get(key, "Unknown"),
-                download_url=_DOWNLOAD_URLS.get(key, ""),
-                note=_NOTES.get(key, ""),
                 default_root="assets",
             )
         )
@@ -234,16 +429,13 @@ def _load_sync_manifest(path: Path) -> list[ModelAssetEntry]:
             continue
         key = asset_key(SYNC_MANIFEST_NAME, relative_path)
         entries.append(
-            ModelAssetEntry(
-                asset_key=key,
+            _build_entry(
+                key=key,
                 manifest_name=SYNC_MANIFEST_NAME,
                 relative_path=relative_path,
                 component=str(component_id),
                 size_bytes=int(checkpoint.get("size_bytes", 0) or 0),
                 sha256=str(checkpoint.get("sha256", "") or "").strip().lower(),
-                license=_LICENSES.get(key, "Unknown"),
-                download_url=_DOWNLOAD_URLS.get(key, ""),
-                note=_NOTES.get(key, ""),
                 default_root="materials/sync_mapping",
             )
         )

@@ -1,39 +1,77 @@
-# 第三方组件声明
+**English** · [简体中文](THIRD_PARTY_NOTICES.zh-CN.md)
 
-本项目自有代码以 [PolyForm Noncommercial 1.0.0](LICENSE) 发布，仅限非商业用途。软件运行依赖下列第三方源码、模型权重和工具，它们保留各自的许可。其中多项限制商业使用，部分要求署名，个别禁止再分发。使用、修改或再分发前，请阅读各组件的许可文本。
+# Third-Party Notices
 
-- **源码**：第三方源码不随本仓库提供。各目录下仅有一份 `README.md`，写明上游项目、所用版本与许可；使用者运行 `software/scripts/fetch_third_party.py` 即可按固定版本从上游下载，许可与声明文件（LICENSE、NOTICE 等）随下载的源码一并获得，位置见第 4 节。
-- **模型权重**：因许可条款或文件体积，所有权重均不随本仓库提供。请从上游获取，并在应用内“设置 → 模型与权重”中关联，软件会按 SHA-256 校验。各权重的大小、哈希与许可文件路径记录在 [`software/assets/MODEL_ASSETS_MANIFEST.json`](software/assets/MODEL_ASSETS_MANIFEST.json) 和 [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json)。
-- 本文件与上述清单或各组件许可原文不一致时，以清单和许可原文为准。
+HMET Analyzer's own source code is released under [PolyForm Noncommercial 1.0.0](LICENSE) for non-commercial use only. Running the application depends on the third-party source trees, model weights, and tools listed below, each governed by its own license. Several restrict commercial use, require attribution, or prohibit redistribution. Please read each component's license text before using, modifying, or redistributing it.
 
-## 1. 限制商业使用或再分发的组件
+- **Source trees:** Third-party source trees are not committed to this repository. Each folder ships only a `README.md` naming the upstream project, revision, and license. You can fetch pinned revisions either via `software/scripts/fetch_third_party.py` or inside **Settings → Model checkpoints**; upstream license and notice files (`LICENSE`, `NOTICE`, etc.) are included when fetched (see Section 4).
+- **Model weights:** Due to license restrictions or file sizes, weights are not bundled in git. Download them inside **Settings → Model checkpoints** (or place them manually and scan/link); the app verifies every file against SHA-256 hashes recorded in [`software/assets/MODEL_ASSETS_MANIFEST.json`](software/assets/MODEL_ASSETS_MANIFEST.json) and [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json).
+- If anything in this summary differs from the manifests above or the upstream license files, the manifests and upstream license texts prevail.
 
-| 组件 | 用途 | 上游 | 许可 | 本仓库提供 | 使用条件 |
+## 1. Components with non-commercial or redistribution restrictions
+
+| Component | Purpose | Upstream | License | Bundled in git | Conditions |
 | --- | --- | --- | --- | --- | --- |
-| MASt3R、DUSt3R、CroCo（NAVER） | 视频同步 | [mast3r](https://github.com/naver/mast3r)（f5209afc）、[dust3r](https://github.com/naver/dust3r)（3cc8c88c）、[croco](https://github.com/naver/croco)（d7de0705） | CC BY-NC-SA 4.0；MASt3R 权重另受训练数据条款约束（见 `CHECKPOINTS_NOTICE`） | 源码：否（由脚本从上游下载至 `software/materials/sync_mapping/mast3r/`）；权重：否 | 署名、相同方式共享、仅限非商业。预编译的 `curope` 扩展与 Python / PyTorch / CUDA 版本绑定，需自行编译 |
-| CoTracker（Meta） | 视频同步中的点跟踪 | [co-tracker](https://github.com/facebookresearch/co-tracker)（82e02e80） | CC BY-NC 4.0 | 源码：否（由脚本下载至 `software/materials/sync_mapping/co-tracker/`）；权重：否 | 署名、仅限非商业 |
-| DINOv2（Meta） | AOI 映射的视觉特征 | [dinov2](https://github.com/facebookresearch/dinov2) | 代码 Apache-2.0；权重 CC BY-NC 4.0（依据最初发布的许可，上游后来有调整，请以其现行许可为准） | 源码：否（由脚本下载至 `software/assets/third_party/dinov2/`）；权重：否 | 权重仅限非商业并需署名 |
-| SuperPoint v1 权重（Magic Leap） | LightGlue 的特征点提取 | [SuperPointPretrainedNetwork](https://github.com/magicleap/SuperPointPretrainedNetwork) | Magic Leap 非商业研究许可（不可转让） | 否 | **禁止再分发**。须由使用者自行从上游获取，仅限本人用于非商业研究 |
-| Ultralytics 与 YOLO26n-seg 权重 | Frame / Photo AOI 的分割 | [ultralytics](https://github.com/ultralytics/ultralytics) | AGPL-3.0 | 否（运行库经 pip 安装） | 再分发须遵守 AGPL-3.0，包括提供对应源码；商业使用需向 Ultralytics 取得许可 |
-| BDD100K YOLO26s 检测权重（`bdd100k_yolo26s/best.pt`） | YOLO 语义 AOI（车辆、交通标志等 10 类驾驶目标） | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s)（第三方在 Ultralytics YOLO26s 上用 BDD100K 微调） | AGPL-3.0（按模型卡）；训练数据 BDD100K 仅限教育、科研和非营利用途，商用须另向 UC Berkeley 取得许可 | 否 | 模型卡注明仅限非商业再分发；使用前请阅读模型卡与 BDD100K 许可 |
-| 卫星底图（EOX Sentinel-2 cloudless） | GPS Epoch 离线地图 | [s2maps.eu](https://s2maps.eu)、[cloudless.eox.at](https://cloudless.eox.at) | CC BY-NC-SA 4.0 | 否；由 `software/scripts/maintenance/prepare_basemaps.py` 在本地生成 | 署名（要求见 [EOX 非商业许可](https://cloudless.eox.at/license-non-commercial)）、相同方式共享、仅限非商业 |
-| 道路底图（OpenStreetMap） | GPS Epoch 离线地图 | © OpenStreetMap contributors；离线包来自 [download.tiles.coalition.space](https://download.tiles.coalition.space) | ODbL 1.0 | 否；同上，在本地生成 | 保留 “© OpenStreetMap contributors” 署名，衍生数据库使用相同许可；不得用 `tile.openstreetmap.org` 批量下载 |
-| ffmpeg / ffprobe（Windows GPL 构建） | 视频解码与元数据读取 | [ffmpeg.org](https://ffmpeg.org) | GPL-3.0（构建选项 `--enable-gpl --enable-version3`） | 否；由使用者自备，放入 `software/bin/` 或加入 `PATH` | 自行分发该二进制须遵守 GPL-3.0，并提供对应源码或书面源码要约 |
+| MASt3R, DUSt3R, CroCo (NAVER) | Video synchronisation | [mast3r](https://github.com/naver/mast3r) (`f5209afc`), [dust3r](https://github.com/naver/dust3r) (`3cc8c88c`), [croco](https://github.com/naver/croco) (`d7de0705`) | CC BY-NC-SA 4.0; MASt3R weights carry additional training-data terms (see `CHECKPOINTS_NOTICE`) | Source: No (fetched to `software/materials/sync_mapping/mast3r/`); Weights: No | Attribution, ShareAlike, non-commercial only. The `curope` extension is tied to Python/PyTorch/CUDA and must be compiled locally. |
+| CoTracker (Meta) | Point tracking for video sync | [co-tracker](https://github.com/facebookresearch/co-tracker) (`82e02e80`) | CC BY-NC 4.0 | Source: No (fetched to `software/materials/sync_mapping/co-tracker/`); Weights: No | Attribution, non-commercial only. |
+| DINOv2 (Meta) | Visual features for AOI mapping | [dinov2](https://github.com/facebookresearch/dinov2) | Code Apache-2.0; weights CC BY-NC 4.0 (per initial release; check upstream for current terms) | Source: No (fetched to `software/assets/third_party/dinov2/`); Weights: No | Weights non-commercial only with attribution. |
+| SuperPoint v1 weights (Magic Leap) | Keypoint extraction for LightGlue | [SuperPointPretrainedNetwork](https://github.com/magicleap/SuperPointPretrainedNetwork) | Magic Leap Non-Commercial Research License (non-transferable) | No | **No redistribution.** Users must obtain directly from upstream for their own non-commercial research. |
+| Ultralytics & `yolo26n-seg` weights | Instance segmentation for Frame / Photo AOI | [ultralytics](https://github.com/ultralytics/ultralytics) | AGPL-3.0 | Library: No. Not included in the Windows installer either; downloaded from the official repository (tag `v8.4.193`) in **Settings → Model checkpoints → Third-party open-source libraries** to `software/assets/third_party/ultralytics/`, or installed via pip in a source setup. Weights: No | Redistribution must comply with AGPL-3.0 including corresponding source; commercial use requires an Ultralytics license. |
+| BDD100K YOLO26s weights (`bdd100k_yolo26s/best.pt`) | YOLO semantic AOI (10 driving classes) | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s) (third-party fine-tune on BDD100K) | AGPL-3.0 per model card; BDD100K dataset restricted to educational/research/non-profit use (commercial rights via UC Berkeley) | No | Model card specifies non-commercial redistribution only; review both model card and BDD100K terms before use. |
+| Satellite basemap (EOX Sentinel-2 cloudless) | GPS Epoch offline map | [s2maps.eu](https://s2maps.eu), [cloudless.eox.at](https://cloudless.eox.at) | CC BY-NC-SA 4.0 | No; built locally via `software/scripts/maintenance/prepare_basemaps.py` | Attribution ([EOX Non-Commercial License](https://cloudless.eox.at/license-non-commercial)), ShareAlike, non-commercial only. |
+| Road basemap (OpenStreetMap) | GPS Epoch offline map | © OpenStreetMap contributors; regional extracts from [download.tiles.coalition.space](https://download.tiles.coalition.space) | ODbL 1.0 | No; built locally | Retain `"© OpenStreetMap contributors"` attribution; derived databases under ODbL; do not bulk-scrape `tile.openstreetmap.org`. |
+| `ffmpeg` / `ffprobe` (Windows GPL builds) | Video decoding and probing | [ffmpeg.org](https://ffmpeg.org) | GPL-3.0 (`--enable-gpl --enable-version3`) | No. Not included in the Windows installer either; downloaded in **Settings → Model checkpoints → Third-party open-source libraries** (gyan.dev 7.1.1 essentials build, [GyanD/codexffmpeg](https://github.com/GyanD/codexffmpeg/releases/tag/7.1.1)) to `software/tools/ffmpeg/`, or user-provided under `software/bin/` or `PATH` | HMET runs them as separate programs. Redistributing these binaries triggers GPL-3.0 source/written-offer obligations; the build includes x264/x265, which may be subject to patent licensing in some countries. |
 
-## 2. 宽松许可组件
+## 2. Permissively licensed components
 
-| 组件 | 用途 | 上游 | 许可 | 本仓库提供 | 使用条件 |
+| Component | Purpose | Upstream | License | Bundled in git | Conditions |
 | --- | --- | --- | --- | --- | --- |
-| SAM2（Meta） | Frame AOI 的交互分割 | [sam2](https://github.com/facebookresearch/sam2) | Apache-2.0；内含的 cctorch 组件为 BSD-3-Clause | 源码：否（由脚本下载至 `software/assets/third_party/sam2/`）；权重（SAM2.1 hiera tiny，Apache-2.0）：否 | 保留许可与声明文件 |
-| LightGlue（CVG） | 特征匹配 | [LightGlue](https://github.com/cvg/LightGlue)（eb42fee2） | Apache-2.0 | 源码：否（由脚本下载至 `software/assets/third_party/lightglue/`）；权重（SuperPoint matcher，Apache-2.0）：否 | 保留许可文件 |
-| Cutie | 视频目标跟踪 | [Cutie](https://github.com/hkchengrex/Cutie)（ec5cdd4c） | MIT；`gui/ritm/` 内嵌组件另有许可文件 | 源码：否（由脚本下载；脚本对其中两个文件做本地推理修改，修改内容见 `software/assets/third_party/cutie/local-changes.diff`）；权重（base / small-mega，MIT）：否 | 保留许可与版权声明 |
+| SAM2 (Meta) | Interactive segmentation for Frame AOI | [sam2](https://github.com/facebookresearch/sam2) | Apache-2.0 (`cctorch` component BSD-3-Clause) | Source: No (fetched to `software/assets/third_party/sam2/`); Weights (`sam2.1_hiera_tiny.pt`, Apache-2.0): No | Retain license and notice files. |
+| LightGlue (CVG) | Local feature matching | [LightGlue](https://github.com/cvg/LightGlue) (`eb42fee2`) | Apache-2.0 | Source: No (fetched to `software/assets/third_party/lightglue/`); Weights (Apache-2.0): No | Retain license files. |
+| Cutie | Video object tracking | [Cutie](https://github.com/hkchengrex/Cutie) (`ec5cdd4c`) | MIT (`gui/ritm/` carries its own notices) | Source: No (local inference patches in `software/assets/third_party/cutie/local-changes.diff`); Weights (`base` / `small-mega`, MIT): No | Retain license and copyright notices. |
 
-## 3. Python 依赖
+## 3. Python dependencies
 
-依赖在 `software/pyproject.toml` 和 `requirements-aoi-env.txt` 中声明。PySide6 使用 LGPL-3.0，本软件以动态链接方式使用，未修改其源码。PyTorch、numpy、pandas、pyarrow、opencv-python、matplotlib、kornia、hydra-core、pydantic、loguru 等其余依赖均为 MIT、BSD 或 Apache 系许可。ultralytics 为 AGPL-3.0，见第 1 节。各依赖的确切许可以其发行包附带的许可文本为准。
+Declared in `software/pyproject.toml` and `requirements-aoi-env.txt`. PySide6 is used under LGPL-3.0 via unmodified dynamic linking. The Windows installer does not include PyTorch or the NVIDIA CUDA/cuDNN runtime libraries: the app downloads the official PyTorch 2.14 wheel (BSD-3-Clause; CUDA builds carry NVIDIA's license terms) from `download.pytorch.org` in **Settings → Model checkpoints**. PyTorch, `numpy`, `pandas`, `pyarrow`, `opencv-python`, `matplotlib`, `kornia`, `hydra-core`, `pydantic`, `loguru`, and other listed libraries carry MIT, BSD, or Apache-family licenses; `ultralytics` is AGPL-3.0 (Section 1). Exact terms are governed by the license files shipped with each package.
 
-## 4. 许可文件位置（运行下载脚本后）
+## 4. License file locations (after fetching sources)
 
-- 以下路径在运行 `fetch_third_party.py` 后出现，仓库本身不含这些文件。
-- 视频同步：`software/materials/sync_mapping/mast3r/{LICENSE,NOTICE,CHECKPOINTS_NOTICE}`、`mast3r/dust3r/LICENSE`、`mast3r/dust3r/croco/{LICENSE,NOTICE}`、`co-tracker/LICENSE.md`
-- AOI 与跟踪：`software/assets/third_party/sam2/{LICENSE,LICENSE_cctorch}`、`third_party/dinov2/facebookresearch_dinov2_main/LICENSE`、`third_party/lightglue/LICENSE`、`third_party/cutie/repo/LICENSE`
+These files appear after running `fetch_third_party.py` or completing in-app dependency setup:
+
+- Video sync: `software/materials/sync_mapping/mast3r/{LICENSE,NOTICE,CHECKPOINTS_NOTICE}`, `mast3r/dust3r/LICENSE`, `mast3r/dust3r/croco/{LICENSE,NOTICE}`, `co-tracker/LICENSE.md`
+- AOI & tracking: `software/assets/third_party/sam2/{LICENSE,LICENSE_cctorch}`, `third_party/dinov2/facebookresearch_dinov2_main/LICENSE`, `third_party/lightglue/LICENSE`, `third_party/cutie/repo/LICENSE`
+
+## 5. Rust crates inside optional `hmet_native`
+
+`hmet_native` (authored for this project under PolyForm Noncommercial 1.0.0) compiles with PyO3 and `rust-numpy`. Resolved normal/build-time dependencies from `cargo metadata` (including proc-macro crates used at compile time):
+
+| Crate | Version | License | Upstream |
+| --- | --- | --- | --- |
+| `heck` | 0.5.0 | MIT OR Apache-2.0 | [withoutboats/heck](https://github.com/withoutboats/heck) |
+| `indoc` | 2.0.8 | MIT OR Apache-2.0 | [dtolnay/indoc](https://github.com/dtolnay/indoc) |
+| `libc` | 0.2.191 | MIT OR Apache-2.0 | [rust-lang/libc](https://github.com/rust-lang/libc) |
+| `matrixmultiply` | 0.3.11 | MIT/Apache-2.0 | [bluss/matrixmultiply](https://github.com/bluss/matrixmultiply/) |
+| `memoffset` | 0.9.1 | MIT | [Gilnaa/memoffset](https://github.com/Gilnaa/memoffset) |
+| `ndarray` | 0.16.1 | MIT OR Apache-2.0 | [rust-ndarray/ndarray](https://github.com/rust-ndarray/ndarray) |
+| `num-complex` | 0.4.6 | MIT OR Apache-2.0 | [rust-num/num-complex](https://github.com/rust-num/num-complex) |
+| `num-integer` | 0.1.47 | MIT OR Apache-2.0 | [rust-num/num-integer](https://github.com/rust-num/num-integer) |
+| `num-traits` | 0.2.19 | MIT OR Apache-2.0 | [rust-num/num-traits](https://github.com/rust-num/num-traits) |
+| `numpy` (`rust-numpy`) | 0.25.0 | BSD-2-Clause | [PyO3/rust-numpy](https://github.com/PyO3/rust-numpy) |
+| `once_cell` | 1.21.4 | MIT OR Apache-2.0 | [matklad/once_cell](https://github.com/matklad/once_cell) |
+| `portable-atomic` | 1.15.0 | Apache-2.0 OR MIT | [taiki-e/portable-atomic](https://github.com/taiki-e/portable-atomic) |
+| `portable-atomic-util` | 0.2.8 | Apache-2.0 OR MIT | [taiki-e/portable-atomic](https://github.com/taiki-e/portable-atomic) |
+| `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 | [dtolnay/proc-macro2](https://github.com/dtolnay/proc-macro2) |
+| `pyo3` | 0.25.1 | MIT OR Apache-2.0 | [PyO3/pyo3](https://github.com/PyO3/pyo3) |
+| `pyo3-build-config` | 0.25.1 | MIT OR Apache-2.0 | [PyO3/pyo3](https://github.com/PyO3/pyo3) |
+| `pyo3-ffi` | 0.25.1 | MIT OR Apache-2.0 | [PyO3/pyo3](https://github.com/PyO3/pyo3) |
+| `pyo3-macros` | 0.25.1 | MIT OR Apache-2.0 | [PyO3/pyo3](https://github.com/PyO3/pyo3) |
+| `pyo3-macros-backend` | 0.25.1 | MIT OR Apache-2.0 | [PyO3/pyo3](https://github.com/PyO3/pyo3) |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 | [dtolnay/quote](https://github.com/dtolnay/quote) |
+| `rawpointer` | 0.2.1 | MIT/Apache-2.0 | [bluss/rawpointer](https://github.com/bluss/rawpointer/) |
+| `rustc-hash` | 2.1.3 | Apache-2.0 OR MIT | [rust-lang/rustc-hash](https://github.com/rust-lang/rustc-hash) |
+| `syn` | 2.0.119 | MIT OR Apache-2.0 | [dtolnay/syn](https://github.com/dtolnay/syn) |
+| `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception | [bytecodealliance/target-lexicon](https://github.com/bytecodealliance/target-lexicon) |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 | [dtolnay/unicode-ident](https://github.com/dtolnay/unicode-ident) |
+| `unindent` | 0.2.4 | MIT OR Apache-2.0 | [dtolnay/indoc](https://github.com/dtolnay/indoc) |
+
+License texts for these crates ship with their crates.io source archives. Preserve these notices when redistributing `hmet_native` wheels or packaged installers.

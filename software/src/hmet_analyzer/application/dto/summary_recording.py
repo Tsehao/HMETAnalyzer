@@ -30,6 +30,23 @@ class SummaryRecordingView:
     external_video_status: str = "not_detected"
     external_video_file_name: str | None = None
     external_video_reason: str | None = None
+    gaze_valid_percent: float | None = None
+    duration_s: float | None = None
+    native_events_available: bool = False
+    event_run_count: int = 0
+    mapping_status: str = "none"
+    epoch_status: str = "none"
+
+
+@dataclass(frozen=True)
+class SummaryActivityView:
+    """One persisted project milestone for the Overview activity list."""
+
+    kind: str
+    recording_id: str
+    participant_id: str | None
+    at_utc: str
+    status: str = ""
 
 
 @dataclass(frozen=True)
@@ -39,6 +56,8 @@ class SummaryRecordingsView:
     project_id: str
     recordings: tuple[SummaryRecordingView, ...] = ()
     total_count: int = 0
+    source_root: str | None = None
+    recent_activity: tuple[SummaryActivityView, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -164,6 +183,23 @@ class RecordingDeletionPreviewView:
     trash_item_count: int = 0
     can_empty_trash: bool = False
     trash_confirmation_token: str | None = None
+
+
+@dataclass(frozen=True)
+class TrashedRecordingView:
+    trash_id: str
+    recording_id: str
+    participant_id: str | None = None
+    trashed_at_utc: str | None = None
+    size_bytes: int = 0
+    can_restore: bool = True
+    blocked_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class ProjectTrashView:
+    project_id: str
+    recordings: tuple[TrashedRecordingView, ...] = ()
 
 
 @dataclass(frozen=True)

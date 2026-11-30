@@ -19,6 +19,7 @@ from headgaze_v01.application.epoch_models import (
     EpochSectionRevision,
     ProjectEpochDesign,
 )
+from headgaze_v01.application.geofence_models import ProjectGeofenceSet
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import create_sibling_temp_path, ensure_path_budget
 
@@ -67,8 +68,48 @@ class EpochStore:
     def _v2_project_active_path(self, project_id: str) -> Path:
         return self._v2_project_dir(project_id) / "active.json"
 
+    def _v2_geofence_set_path(self, project_id: str) -> Path:
+        return self._v2_project_dir(project_id) / "geofences.json"
+
+    def load_geofence_set(self, project_id: str) -> ProjectGeofenceSet | None:
+        path = self._v2_geofence_set_path(project_id)
+        payload = self._read_json(path)
+        if payload is None:
+            return None
+        if not isinstance(payload, dict):
+            raise HeadGazeError(ErrorCode.SOURCE_NOT_READABLE, "Epoch geofence set JSON must be an object")
+        try:
+            return ProjectGeofenceSet.model_validate(payload)
+        except Exception as error:
+            raise HeadGazeError(ErrorCode.SOURCE_NOT_READABLE, f"Epoch geofence set is invalid: {error}") from error
+
+    def save_geofence_set(self, geofence_set: ProjectGeofenceSet) -> ProjectGeofenceSet:
+        with self._v2_write_lock:
+            path = self._v2_geofence_set_path(geofence_set.project_id)
+            self._write_json_atomic(
+                path,
+                geofence_set.model_dump(mode="json"),
+                operation="save project Epoch geofence set",
+            )
+            return geofence_set
+
     def _v2_recording_active_path(self, project_id: str, recording_id: str) -> Path:
         return self._v2_recording_dir(project_id, recording_id) / "active.json"
+
+    def _v2_review_state_path(self, project_id: str, recording_id: str) -> Path:
+        return self._v2_recording_dir(project_id, recording_id) / "review_state.json"
+
+    def load_review_state(self, project_id: str, recording_id: str) -> dict[str, Any]:
+        payload = self._read_json(self._v2_review_state_path(project_id, recording_id))
+        return dict(payload) if isinstance(payload, dict) else {}
+
+    def save_review_state(self, project_id: str, recording_id: str, state: dict[str, Any]) -> None:
+        with self._v2_write_lock:
+            self._write_json_atomic(
+                self._v2_review_state_path(project_id, recording_id),
+                dict(state or {}),
+                operation="save Epoch V2 review state",
+            )
 
     @staticmethod
     def _read_json(path: Path) -> dict[str, object] | list[object] | None:

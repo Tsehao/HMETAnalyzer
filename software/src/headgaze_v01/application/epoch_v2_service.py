@@ -30,10 +30,13 @@ from headgaze_v01.api.contracts import (
     GetEpochSectionRevisionRequest,
     GetEpochSegmentationPreviewRequest,
     ProjectEpochDesignDTO,
+    PublishEpochReviewRequest,
     ReopenEpochSectionsRequest,
     ResolveEpochConditionRequest,
+    RestoreGpsEpochSectionRequest,
     SaveEpochDesignRequest,
     SaveEpochSectionRequest,
+    SetEpochSectionReviewStatusRequest,
 )
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.epoch_models import (
@@ -48,6 +51,7 @@ from headgaze_v01.application.epoch_models import (
     ProjectEpochDesign,
     utc_now_iso,
 )
+from headgaze_v01.application.epoch_naming import format_condition_display_name
 from headgaze_v01.application.epoch_time_boundaries import EpochTimeBoundaryResolver
 from headgaze_v01.application.marker_models import (
     MarkerAvailability,
@@ -56,6 +60,7 @@ from headgaze_v01.application.marker_models import (
 from headgaze_v01.domain.ids import new_ulid
 from headgaze_v01.infrastructure.epoch_store import EpochStore
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 class EpochV2Service:
@@ -192,10 +197,10 @@ class EpochV2Service:
             supersedes = prior.section_id
         for item in retained:
             if self._ranges_overlap(request.start_frame_idx, request.end_frame_idx, item.start_frame_idx, item.end_frame_idx):
-                hint = f"相邻区间请从第 {item.end_frame_idx + 1} 帧开始。" if request.start_frame_idx == item.end_frame_idx else ""
+                hint = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Start an adjacent interval at frame {value}."), value=item.end_frame_idx + 1) if request.start_frame_idx == item.end_frame_idx else ""
                 raise HeadGazeError(
                     ErrorCode.EPOCH_SECTION_OVERLAP,
-                    f"所选区间 [{request.start_frame_idx}, {request.end_frame_idx}] 与已有区间 [{item.start_frame_idx}, {item.end_frame_idx}] 重叠。{hint}".strip(),
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The selected interval [{start_frame_idx}, {end_frame_idx}] overlaps the existing interval [{start_frame_idx2}, {end_frame_idx2}]. {hint}"), start_frame_idx=request.start_frame_idx, end_frame_idx=request.end_frame_idx, start_frame_idx2=item.start_frame_idx, end_frame_idx2=item.end_frame_idx, hint=hint),
                     message_params={"conflicting_section_id": item.section_id},
                 )
         # Resolve/create the condition only after all conflict checks pass so
@@ -314,7 +319,7 @@ class EpochV2Service:
         if revision.status == EpochV2RevisionStatus.FINALIZED:
             return self._revision_dto(revision)
         if not revision.sections:
-            raise HeadGazeError(ErrorCode.EPOCH_NOT_FINALIZABLE, "当前 recording 尚未保存任何适用的 Epoch 区间；请先添加区间，或在后续版本中明确记录无适用区间原因。")
+            raise HeadGazeError(ErrorCode.EPOCH_NOT_FINALIZABLE, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording has no applicable Epoch intervals saved yet. Add intervals first, or record explicitly why none apply in a later version.")))
         if any(section.time_quality == EpochTimeQuality.UNRESOLVED or section.start_time_us is None or section.end_time_exclusive_us is None for section in revision.sections):
             raise HeadGazeError(ErrorCode.EPOCH_NOT_FINALIZABLE, "Every Epoch section needs resolved source-relative time boundaries before confirmation.")
         finalized = revision.model_copy(update={"epoch_revision_id": "", "parent_revision_id": revision.epoch_revision_id, "status": EpochV2RevisionStatus.FINALIZED, "finalized_at_utc": utc_now_iso()})
@@ -326,6 +331,154 @@ class EpochV2Service:
         reopened = revision.model_copy(update={"epoch_revision_id": "", "parent_revision_id": revision.epoch_revision_id, "status": EpochV2RevisionStatus.DRAFT, "finalized_at_utc": None})
         sidecars = self._store.load_generation_sidecars(request.project_id, request.recording_id, revision.epoch_revision_id)
         return self._revision_dto(self._store.commit_section_revision(reopened, sidecars or None))
+
+    def set_section_review_status(self, request: SetEpochSectionReviewStatusRequest) -> EpochSectionRevisionDTO:
+        revision = self._store.load_section_revision(
+            request.project_id,
+            request.recording_id,
+            request.epoch_revision_id,
+            request.analysis_source_id,
+        )
+        if not any(s.section_id == request.section_id for s in revision.sections):
+            raise HeadGazeError(ErrorCode.SOURCE_NOT_FOUND, "The selected Epoch section does not exist.")
+        state = self._store.load_review_state(request.project_id, request.recording_id)
+        rev_key = f"{request.analysis_source_id}::{revision.epoch_revision_id}"
+        rev_entry = dict(state.get(rev_key) or {})
+        sec_map = dict(rev_entry.get("sections") or {})
+        sec_map[request.section_id] = str(request.review_status)
+        rev_entry["sections"] = sec_map
+        state[rev_key] = rev_entry
+        self._store.save_review_state(request.project_id, request.recording_id, state)
+        return self._revision_dto(revision)
+
+    def restore_gps_section(self, request: RestoreGpsEpochSectionRequest) -> EpochSectionRevisionDTO:
+        active_id = self._store._load_v2_active_revision_id(
+            request.project_id, request.recording_id, request.analysis_source_id
+        )
+        if active_id != request.based_on_revision_id:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_REVISION_CONFLICT,
+                "A newer Epoch V2 revision exists. Reload before restoring.",
+                recoverable=True,
+            )
+        parent = self._store.load_section_revision(
+            request.project_id, request.recording_id, active_id, request.analysis_source_id
+        )
+        if parent.status == EpochV2RevisionStatus.FINALIZED:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_REVISION_CONFLICT,
+                "This Epoch revision is finalized. Reopen it before restoring sections.",
+                recoverable=True,
+            )
+        if parent.video_sha256 != request.video_sha256 or parent.total_frames != request.total_frames:
+            raise HeadGazeError(ErrorCode.EPOCH_VIDEO_CHANGED, "The current video/source does not match the Epoch V2 revision.")
+        target_sec = next((s for s in parent.sections if s.section_id == request.section_id), None)
+        if target_sec is None:
+            raise HeadGazeError(ErrorCode.SOURCE_NOT_FOUND, "The Epoch section selected for restore no longer exists.")
+
+        origins = self._load_section_origins(request.project_id, request.recording_id, parent.epoch_revision_id)
+        origin_entry = next((dict(e) for e in origins if str(e.get("section_id") or "") == request.section_id), None)
+        if origin_entry is None or origin_entry.get("original_start_frame_idx") is None:
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                "No original GPS geofence boundary snapshot is stored for this section.",
+            )
+        orig_sf = int(origin_entry["original_start_frame_idx"])
+        orig_ef = int(origin_entry["original_end_frame_idx"])
+        orig_fid = str(origin_entry.get("original_factor_id") or "")
+        orig_lid = str(origin_entry.get("original_level_id") or "")
+        if request.total_frames > 0 and orig_ef >= request.total_frames:
+            raise HeadGazeError(ErrorCode.EPOCH_FRAME_RANGE_INVALID, "Restored GPS end frame is outside the recording.")
+        others = [s for s in parent.sections if s.section_id != request.section_id]
+        if any(self._ranges_overlap(orig_sf, orig_ef, s.start_frame_idx, s.end_frame_idx) for s in others):
+            raise HeadGazeError(
+                ErrorCode.EPOCH_SECTION_OVERLAP,
+                "Restored GPS boundaries overlap another saved Epoch section.",
+                recoverable=True,
+            )
+
+        design = parent.design
+        assignments = self._validate_assignments(
+            design, [EpochFactorAssignmentDTO(factor_id=orig_fid, level_id=orig_lid)]
+        )
+        condition_dto = self.resolve_condition(
+            ResolveEpochConditionRequest(
+                project_id=request.project_id,
+                design_revision_id=design.design_revision_id,
+                assignments=[EpochFactorAssignmentDTO(factor_id=orig_fid, level_id=orig_lid)],
+            )
+        )
+        condition = self._condition_model(condition_dto)
+        conditions = (
+            parent.conditions
+            if any(item.condition_id == condition.condition_id for item in parent.conditions)
+            else (*parent.conditions, condition)
+        )
+        bounds = EpochTimeBoundaryResolver.resolve_section_bounds(
+            orig_sf,
+            orig_ef,
+            frame_rate=request.frame_rate,
+            timestamp_index_path=self._timestamp_index_path(
+                request.project_id, request.recording_id, request.analysis_source_id
+            ),
+        )
+        restored = EpochSection(
+            project_id=request.project_id,
+            recording_id=request.recording_id,
+            section_id=f"es_{new_ulid()[:12]}",
+            condition_id=condition.condition_id,
+            design_revision_id=design.design_revision_id,
+            analysis_source_id=request.analysis_source_id,
+            analysis_source_kind=target_sec.analysis_source_kind,
+            video_sha256=request.video_sha256,
+            start_frame_idx=orig_sf,
+            end_frame_idx=orig_ef,
+            start_time_us=bounds.start_time_us,
+            end_time_exclusive_us=bounds.end_time_exclusive_us,
+            time_quality=bounds.quality,
+            time_index_id=("video_timestamp.csv" if bounds.quality == EpochTimeQuality.INDEXED else None),
+            supersedes_section_id=target_sec.section_id,
+            note=f"GPS Geofence: {origin_entry.get('zone_name') or 'Restored'}",
+        )
+        sidecars = self._store.load_generation_sidecars(
+            request.project_id, request.recording_id, parent.epoch_revision_id
+        )
+        new_origins = [dict(e) for e in origins if str(e.get("section_id") or "") != target_sec.section_id]
+        restored_entry = dict(origin_entry)
+        restored_entry["section_id"] = restored.section_id
+        restored_entry["origin"] = "gps_geofence"
+        restored_entry["override"] = False
+        restored_entry["deleted"] = False
+        new_origins.append(restored_entry)
+        sidecars["section_origins.json"] = json.dumps(new_origins, ensure_ascii=False, indent=2)
+        sections = tuple(sorted((*others, restored), key=lambda item: (item.start_frame_idx, item.section_id)))
+        new_rev = parent.model_copy(
+            update={
+                "epoch_revision_id": "",
+                "parent_revision_id": parent.epoch_revision_id,
+                "status": EpochV2RevisionStatus.DRAFT,
+                "conditions": conditions,
+                "sections": sections,
+                "created_at_utc": utc_now_iso(),
+            }
+        )
+        return self._revision_dto(self._store.commit_section_revision(new_rev, sidecars or None))
+
+    def publish_epoch_review(self, request: PublishEpochReviewRequest) -> EpochSectionRevisionDTO:
+        finalized = self.finalize_sections(
+            FinalizeEpochSectionsRequest(
+                project_id=request.project_id,
+                recording_id=request.recording_id,
+                epoch_revision_id=request.epoch_revision_id,
+                analysis_source_id=request.analysis_source_id,
+            )
+        )
+        state = self._store.load_review_state(request.project_id, request.recording_id)
+        rev_key = f"{request.analysis_source_id}::{finalized.epoch_revision_id}"
+        sec_map = {sec.section_id: "confirmed" for sec in finalized.sections}
+        state[rev_key] = {"sections": sec_map, "published_at_utc": finalized.finalized_at_utc}
+        self._store.save_review_state(request.project_id, request.recording_id, state)
+        return finalized
 
     # ------------------------------------------------------------------
     # Marker-generation provenance sidecars
@@ -358,16 +511,30 @@ class EpochV2Service:
             entries = []
         entries = [item for item in entries if isinstance(item, dict)]
         if edited_old_id is not None:
+            prior = next((dict(item) for item in entries if item.get("section_id") == edited_old_id), None)
             for entry in entries:
                 if entry.get("section_id") == edited_old_id:
                     entry["override"] = True
             if new_section is not None:
-                entries.append({
+                replacement: dict[str, Any] = {
                     "section_id": new_section.section_id,
                     "origin": "manual_edit_of_generated",
                     "supersedes_section_id": edited_old_id,
                     "override": True,
-                })
+                }
+                if prior is not None:
+                    for key in (
+                        "zone_id",
+                        "zone_name",
+                        "overlap_trimmed",
+                        "original_start_frame_idx",
+                        "original_end_frame_idx",
+                        "original_factor_id",
+                        "original_level_id",
+                    ):
+                        if key in prior:
+                            replacement[key] = prior[key]
+                entries.append(replacement)
         if deleted_old_id is not None:
             for entry in entries:
                 if entry.get("section_id") == deleted_old_id:
@@ -787,12 +954,12 @@ class EpochV2Service:
         }
         pairs = tuple(assignments)
         if len(pairs) != 1:
-            return "需重新选择因子与水平"
+            return CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Reselect factor and level"))
         factor_name, level_name = levels.get(
             (pairs[0].factor_id, pairs[0].level_id),
             (pairs[0].factor_id, pairs[0].level_id),
         )
-        return f"{factor_name} {level_name}"
+        return format_condition_display_name(factor_name, level_name)
 
     @staticmethod
     def _ranges_overlap(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
@@ -811,10 +978,77 @@ class EpochV2Service:
         return EpochConditionDTO.model_validate(condition.model_dump(mode="json"))
 
     @staticmethod
-    def _section_dto(section: EpochSection) -> EpochSectionDTO:
-        return EpochSectionDTO.model_validate(section.model_dump(mode="json"))
+    def _section_dto(
+        section: EpochSection,
+        *,
+        origin: str = "manual",
+        review_status: str = "unreviewed",
+        source_zone_id: Optional[str] = None,
+        source_zone_name: Optional[str] = None,
+        overlap_trimmed: bool = False,
+        can_restore_gps: bool = False,
+    ) -> EpochSectionDTO:
+        return EpochSectionDTO.model_validate(
+            {
+                **section.model_dump(mode="json"),
+                "origin": origin,
+                "review_status": review_status,
+                "source_zone_id": source_zone_id,
+                "source_zone_name": source_zone_name,
+                "overlap_trimmed": overlap_trimmed,
+                "can_restore_gps": can_restore_gps,
+            }
+        )
 
     def _revision_dto(self, revision: EpochSectionRevision) -> EpochSectionRevisionDTO:
+        origins_by_section: dict[str, dict[str, Any]] = {}
+        if revision.epoch_revision_id:
+            for entry in self._load_section_origins(
+                revision.project_id,
+                revision.recording_id,
+                revision.epoch_revision_id,
+            ):
+                sid = str(entry.get("section_id") or "")
+                origin = str(entry.get("origin") or "")
+                if sid and origin and not entry.get("deleted"):
+                    origins_by_section[sid] = entry
+        review_state = (
+            self._store.load_review_state(revision.project_id, revision.recording_id)
+            if revision.epoch_revision_id
+            else {}
+        )
+        rev_key = f"{revision.analysis_source_id}::{revision.epoch_revision_id}"
+        rev_sec_map = dict((review_state.get(rev_key) or {}).get("sections") or {})
+        is_finalized = revision.status == EpochV2RevisionStatus.FINALIZED
+
+        section_dtos: list[EpochSectionDTO] = []
+        for item in revision.sections:
+            entry = origins_by_section.get(item.section_id) or {}
+            origin = str(entry.get("origin") or "manual")
+            if is_finalized:
+                rev_status = "confirmed"
+            elif item.section_id in rev_sec_map:
+                rev_status = str(rev_sec_map[item.section_id])
+            elif origin == "manual_edit_of_generated":
+                rev_status = "edited"
+            else:
+                rev_status = "unreviewed"
+            can_restore = (
+                origin == "manual_edit_of_generated"
+                and entry.get("original_start_frame_idx") is not None
+                and entry.get("original_end_frame_idx") is not None
+            )
+            section_dtos.append(
+                self._section_dto(
+                    item,
+                    origin=origin,
+                    review_status=rev_status,
+                    source_zone_id=(str(entry["zone_id"]) if entry.get("zone_id") else None),
+                    source_zone_name=(str(entry["zone_name"]) if entry.get("zone_name") else None),
+                    overlap_trimmed=bool(entry.get("overlap_trimmed", False)),
+                    can_restore_gps=bool(can_restore),
+                )
+            )
         return EpochSectionRevisionDTO(
             epoch_revision_id=revision.epoch_revision_id,
             project_id=revision.project_id,
@@ -827,7 +1061,7 @@ class EpochV2Service:
             video_sha256=revision.video_sha256,
             total_frames=revision.total_frames,
             created_at_utc=revision.created_at_utc,
-            sections=[self._section_dto(item) for item in revision.sections],
+            sections=section_dtos,
             conditions=[self._condition_dto(item) for item in revision.conditions],
             design=self._design_dto(revision.design),
             finalized_at_utc=revision.finalized_at_utc,

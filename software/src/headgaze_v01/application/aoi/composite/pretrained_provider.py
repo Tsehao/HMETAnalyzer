@@ -128,11 +128,15 @@ class PretrainedYoloProvider:
         if model_asset_id in self._loaded_models:
             return self._loaded_models[model_asset_id]
 
+        from headgaze_v01.application.asset_paths import prepare_ultralytics_import
+
+        prepare_ultralytics_import()
         try:
             from ultralytics import YOLO  # type: ignore[import-untyped]
         except ImportError as exc:
             raise RuntimeError(
-                f"Ultralytics package not available to run pretrained model '{model_asset_id}'"
+                f"Ultralytics library is missing; cannot run pretrained model '{model_asset_id}'. "
+                "Download it from Settings > Model checkpoints."
             ) from exc
 
         from headgaze_v01.application.aoi.composite.model_registry import PretrainedYoloModelRegistry

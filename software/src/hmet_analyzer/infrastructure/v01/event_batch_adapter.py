@@ -1,9 +1,9 @@
 import json
 import os
 from dataclasses import asdict
-from typing import Optional
+from pathlib import Path
+from typing import Optional, Protocol
 
-from headgaze_v01.infrastructure.derived_run_store import DerivedRunStore
 from hmet_analyzer.application.dto.analysis import (
     BatchEventRunView,
     PreprocessingConfigView,
@@ -12,8 +12,14 @@ from hmet_analyzer.application.dto.analysis import (
 from hmet_analyzer.application.ports.event_batch_port import EventBatchPort
 
 
+class EventBatchRunStore(Protocol):
+    """Structural view of the V01 derived-run store: only batch-run file paths are used."""
+
+    def batch_run_file(self, project_id: str, batch_run_id: str) -> Path: ...
+
+
 class EventBatchAdapter(EventBatchPort):
-    def __init__(self, store: DerivedRunStore):
+    def __init__(self, store: EventBatchRunStore):
         self.store = store
 
     def create_batch_run(self, batch_view: BatchEventRunView) -> None:

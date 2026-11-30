@@ -32,7 +32,13 @@ from headgaze_v01.application.asset_paths import asset_path, third_party_path
 from headgaze_v01.application.aoi.geometry import mask_area, mask_to_bbox
 from headgaze_v01.application.aoi.models import AoiAnchor
 from headgaze_v01.application.aoi.rle import encode_mask
-from hmet_analyzer.application.ports.cancellation_port import CancellationPort
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
+
+
+class CancellationPort(Protocol):
+    """Core-side cancellation check; any object with ``is_cancel_requested()`` fits."""
+
+    def is_cancel_requested(self) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -165,7 +171,7 @@ class OpenCVFrameReader(FrameReaderProtocol):
                 ErrorCode.AOI_LOCALIZATION_UNAVAILABLE,
                 f"OpenCV is required for AOI localization: {error}",
                 recoverable=True,
-                suggested_action="安装 OpenCV 后重试 AOI 匹配。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Install OpenCV, then retry AOI matching.")),
             ) from error
 
         key = str(video_path)
@@ -256,11 +262,27 @@ class DinoV2FeatureExtractor(FeatureExtractorProtocol):
     ) -> None:
         self.model_name = model_name
         self._device_name = device or os.environ.get("HMET_DINO_DEVICE")
+        self._explicit_repo = repo
         self._repo = self._resolve_repo(repo)
         self._checkpoint = self._resolve_checkpoint(checkpoint)
         self._torch = None
         self._model = None
         self._device: Optional[str] = None
+
+    def set_runtime_paths(
+        self,
+        *,
+        checkpoint: Optional[str | Path] = None,
+        repo: Optional[str | Path] = None,
+    ) -> None:
+        """Hot-update DINOv2 repository or checkpoint path without restarting."""
+        new_repo = self._resolve_repo(repo if repo is not None else self._explicit_repo)
+        new_checkpoint = self._resolve_checkpoint(checkpoint)
+        if new_repo == self._repo and new_checkpoint == self._checkpoint:
+            return
+        self._repo = new_repo
+        self._checkpoint = new_checkpoint
+        self._model = None
 
     @property
     def backend_name(self) -> str:
@@ -299,7 +321,7 @@ class DinoV2FeatureExtractor(FeatureExtractorProtocol):
                 "DINOv2 repository or checkpoint is missing: "
                 f"{self._repo} / {self._checkpoint}",
                 recoverable=True,
-                suggested_action="配置 HMET_DINO_REPO 和 HMET_DINO_CHECKPOINT 后重试。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Set HMET_DINO_REPO and HMET_DINO_CHECKPOINT, then retry.")),
             )
         try:
             import torch
@@ -336,7 +358,7 @@ class DinoV2FeatureExtractor(FeatureExtractorProtocol):
                 ErrorCode.AOI_LOCALIZATION_UNAVAILABLE,
                 f"DINOv2 model could not be loaded: {error}",
                 recoverable=True,
-                suggested_action="检查 DINOv2 checkpoint、源码目录和设备配置。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Check the DINOv2 checkpoint, source folder and device settings.")),
             ) from error
         self._torch = torch
         self._model = model

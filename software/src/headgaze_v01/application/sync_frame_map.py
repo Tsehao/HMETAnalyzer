@@ -343,9 +343,9 @@ def validate_required_scene_frames(frame_map: FrameSyncMap, scene_frames: Any) -
         )
 
 
-def selected_frame_sync_map_path(alignment: Any) -> Path | None:
-    """Resolve the declared diagnostic file without searching nearby folders."""
-    diagnostics = getattr(alignment, "diagnostic_files", None) or {}
+def resolve_declared_frame_sync_map_path(diagnostic_files: Any, output_dir: Any) -> Path | None:
+    """Resolve the declared diagnostic file from plain diagnostic/output values."""
+    diagnostics = diagnostic_files or {}
     if not isinstance(diagnostics, Mapping) or "frame_sync_map" not in diagnostics:
         return None
     raw_path = diagnostics.get("frame_sync_map")
@@ -355,9 +355,77 @@ def selected_frame_sync_map_path(alignment: Any) -> Path | None:
         )
     path = Path(raw_path).expanduser()
     if not path.is_absolute():
-        alignment_dir = getattr(alignment, "output_dir", None)
-        path = (Path(alignment_dir).expanduser() / path) if alignment_dir else path
+        path = (Path(output_dir).expanduser() / path) if output_dir else path
     return path.resolve()
+
+
+def selected_frame_sync_map_path(alignment: Any) -> Path | None:
+    """Resolve the declared diagnostic file without searching nearby folders."""
+    return resolve_declared_frame_sync_map_path(
+        getattr(alignment, "diagnostic_files", None),
+        getattr(alignment, "output_dir", None),
+    )
+
+
+def _supported_scene_intervals(diagnostics: Any, output_dir: Any) -> tuple[tuple[float, float], ...]:
+    """Read the scene spans backed by motion matching from the declared metadata."""
+    raw_path = diagnostics.get("frame_sync_map_metadata") if isinstance(diagnostics, Mapping) else None
+    if not isinstance(raw_path, (str, Path)) or not str(raw_path).strip():
+        return ()
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute() and output_dir:
+        path = Path(output_dir).expanduser() / path
+    try:
+        document = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return ()
+    items = document.get("dtw_supported_scene_intervals_sec") if isinstance(document, dict) else None
+    intervals: list[tuple[float, float]] = []
+    for item in items if isinstance(items, list) else ():
+        try:
+            start, end = float(item["start_sec"]), float(item["end_sec"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if math.isfinite(start) and math.isfinite(end) and end > start:
+            intervals.append((start, end))
+    return tuple(sorted(intervals))
+
+
+def describe_frame_sync_map(diagnostic_files: Any, output_dir: Any) -> dict[str, Any]:
+    """Return the frame-map view fields for an alignment's declared CSV.
+
+    Loads only the explicitly declared ``frame_sync_map`` file.  Load failures
+    are reported in the returned fields instead of raised.
+    """
+    diagnostics = diagnostic_files or {}
+    declared = isinstance(diagnostics, dict) and "frame_sync_map" in diagnostics
+    if not declared:
+        return {
+            "frame_sync_map": None,
+            "frame_sync_map_declared": False,
+            "frame_sync_map_error": None,
+            "frame_sync_supported_intervals": (),
+        }
+    try:
+        path = resolve_declared_frame_sync_map_path(diagnostics, output_dir)
+        if path is None:
+            raise FrameSyncMapError(
+                "Selected alignment declares frame_sync_map without a path."
+            )
+        frame_map = load_frame_sync_map(path)
+        return {
+            "frame_sync_map": frame_map.as_lookup(),
+            "frame_sync_map_declared": True,
+            "frame_sync_map_error": None,
+            "frame_sync_supported_intervals": _supported_scene_intervals(diagnostics, output_dir),
+        }
+    except (FrameSyncMapError, OSError, ValueError) as exc:
+        return {
+            "frame_sync_map": None,
+            "frame_sync_map_declared": True,
+            "frame_sync_map_error": str(exc),
+            "frame_sync_supported_intervals": (),
+        }
 
 
 def selected_frame_sync_relations_path(alignment: Any) -> Path | None:

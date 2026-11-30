@@ -2,9 +2,58 @@ from __future__ import annotations
 
 from typing import Any
 import pyarrow as pa
+import pyarrow.compute as pc
 
-from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.preprocessing.config import ValidityFilterConfig
+from headgaze_v01.preprocessing.method_registry import resolve_handler
+
+
+def _processed_coordinate(
+    batch: pa.RecordBatch,
+    primary: str,
+    fallback: str,
+    num_rows: int,
+) -> pa.Array:
+    """Return the float64 coordinate column (nulls preserved), or all-null when absent."""
+    col_names = batch.schema.names
+    if primary in col_names:
+        source = batch.column(primary)
+    elif fallback in col_names:
+        source = batch.column(fallback)
+    else:
+        return pa.nulls(num_rows, pa.float64())
+    return pc.cast(source, pa.float64(), safe=False)
+
+
+def _raw_valid_flags(batch: pa.RecordBatch) -> tuple[Any, Any, Any]:
+    """Return ``(is_null, equals_1, equals_0)`` numpy masks for the ``gaze_valid`` column.
+
+    Mirrors Python ``value == 1`` / ``value == 0`` on the ``to_pylist()`` values:
+    ``True == 1`` and ``1.0 == 1`` hold, NULL and NaN compare unequal to both.
+    A missing column behaves as an all-valid ``1`` column, as before.
+    """
+    import numpy as np
+
+    num_rows = batch.num_rows
+    if "gaze_valid" not in batch.schema.names:
+        return (
+            np.zeros(num_rows, dtype=bool),
+            np.ones(num_rows, dtype=bool),
+            np.zeros(num_rows, dtype=bool),
+        )
+
+    col = batch.column("gaze_valid")
+    is_null = np.asarray(col.is_null().to_numpy(zero_copy_only=False), dtype=bool)
+    if pa.types.is_boolean(col.type) or pa.types.is_integer(col.type) or pa.types.is_floating(col.type):
+        values = np.asarray(pc.cast(col, pa.float64(), safe=False).to_numpy(zero_copy_only=False), dtype=np.float64)
+        return is_null, values == 1.0, values == 0.0
+
+    # Other types: fall back to the exact Python comparisons.
+    py_values = col.to_pylist()
+    equals_1 = np.fromiter((v == 1 for v in py_values), dtype=bool, count=num_rows)
+    equals_0 = np.fromiter((v == 0 for v in py_values), dtype=bool, count=num_rows)
+    return is_null, equals_1, equals_0
+
 
 def apply_validity_filter(
     batch: pa.RecordBatch,
@@ -19,61 +68,79 @@ def apply_validity_filter(
       - preprocess_valid (int8: 1=valid, 0=invalid)
       - preprocess_reason (string, nullable)
       - interpolated (bool)
+
+    The method is looked up in the preprocessing method registry
+    (:mod:`headgaze_v01.preprocessing.method_registry`) and its handler runs.
     """
+    if not config.enabled or config.method == "none":
+        # Identity / pass-through: NULL or 1 is valid, everything else is not.
+        raw_is_null, raw_equals_1, _ = _raw_valid_flags(batch)
+        valid_mask = raw_is_null | raw_equals_1
+        return _assemble_validity_batch(batch, valid_mask, "gaze_invalid_raw"), []
+
+    handler = resolve_handler("validity", config.method)
+    return handler(batch, config)
+
+
+def handle_gaze_valid(
+    batch: pa.RecordBatch,
+    config: ValidityFilterConfig,
+) -> tuple[pa.RecordBatch, list[dict[str, Any]]]:
+    """Registry handler for ``gaze_valid``: keep samples whose flag equals 1."""
+    import numpy as np
+
     col_names = batch.schema.names
+    _, raw_equals_1, raw_equals_0 = _raw_valid_flags(batch)
+    valid_mask = raw_equals_1
+    reason_if_invalid = "gaze_invalid"
+
+    exclusions: list[dict[str, Any]] = []
+    invalid_idx = np.flatnonzero(~valid_mask)
+    if invalid_idx.size:
+        take_idx = pa.array(invalid_idx, type=pa.int64())
+        if "sample_id" in col_names:
+            sample_ids = batch.column("sample_id").take(take_idx).to_pylist()
+        else:
+            sample_ids = invalid_idx.tolist()
+        if "t_session_us" in col_names:
+            t_session_us = batch.column("t_session_us").take(take_idx).to_pylist()
+        else:
+            t_session_us = [0] * int(invalid_idx.size)
+        original_gaze_valid = np.where(raw_equals_0[invalid_idx], 0, -1).tolist()
+        exclusions = [
+            {
+                "sample_id": sample_id,
+                "t_session_us": t_us,
+                "reason": reason_if_invalid,
+                "original_gaze_valid": original,
+            }
+            for sample_id, t_us, original in zip(sample_ids, t_session_us, original_gaze_valid)
+        ]
+
+    return _assemble_validity_batch(batch, valid_mask, reason_if_invalid), exclusions
+
+
+def _assemble_validity_batch(
+    batch: pa.RecordBatch,
+    valid_mask,
+    reason_if_invalid: str,
+) -> pa.RecordBatch:
+    """Append the canonical processed columns for ``valid_mask`` (shared by all methods)."""
+    import numpy as np
+
     num_rows = batch.num_rows
 
     # Extract or initialize base coordinates
-    if "gaze_x_processed_px" in col_names:
-        x_processed = batch.column("gaze_x_processed_px").to_pylist()
-    elif "gaze_x_px" in col_names:
-        x_processed = batch.column("gaze_x_px").to_pylist()
-    else:
-        x_processed = [None] * num_rows
+    x_processed = _processed_coordinate(batch, "gaze_x_processed_px", "gaze_x_px", num_rows)
+    y_processed = _processed_coordinate(batch, "gaze_y_processed_px", "gaze_y_px", num_rows)
 
-    if "gaze_y_processed_px" in col_names:
-        y_processed = batch.column("gaze_y_processed_px").to_pylist()
-    elif "gaze_y_px" in col_names:
-        y_processed = batch.column("gaze_y_px").to_pylist()
-    else:
-        y_processed = [None] * num_rows
-
-    sample_ids = batch.column("sample_id").to_pylist() if "sample_id" in col_names else list(range(num_rows))
-    t_session_us = batch.column("t_session_us").to_pylist() if "t_session_us" in col_names else [0] * num_rows
-    raw_valid = batch.column("gaze_valid").to_pylist() if "gaze_valid" in col_names else [1] * num_rows
-
-    preprocess_valid: list[int] = []
-    preprocess_reason: list[str | None] = []
-    interpolated: list[bool] = [False] * num_rows
-    exclusions: list[dict[str, Any]] = []
-
-    if not config.enabled or config.method == "none":
-        # Identity / pass-through
-        for i in range(num_rows):
-            v = 1 if (raw_valid[i] is None or raw_valid[i] == 1) else 0
-            preprocess_valid.append(v)
-            preprocess_reason.append(None if v == 1 else "gaze_invalid_raw")
-    elif config.method == "gaze_valid":
-        for i in range(num_rows):
-            rv = raw_valid[i]
-            if rv == 1:
-                preprocess_valid.append(1)
-                preprocess_reason.append(None)
-            else:
-                preprocess_valid.append(0)
-                reason = "gaze_invalid"
-                preprocess_reason.append(reason)
-                exclusions.append({
-                    "sample_id": sample_ids[i],
-                    "t_session_us": t_session_us[i],
-                    "reason": reason,
-                    "original_gaze_valid": 0 if rv == 0 else -1,
-                })
-    else:
-        raise HeadGazeError(
-            ErrorCode.NOT_IMPLEMENTED,
-            f"Validity filter method '{config.method}' is not implemented",
-        )
+    preprocess_valid = pa.array(valid_mask.astype(np.int8), type=pa.int8())
+    preprocess_reason = pc.if_else(
+        pa.array(valid_mask, type=pa.bool_()),
+        pa.scalar(None, type=pa.string()),
+        pa.scalar(reason_if_invalid, type=pa.string()),
+    )
+    interpolated = pa.array(np.zeros(num_rows, dtype=bool), type=pa.bool_())
 
     # Build new arrays
     new_arrays: list[pa.Array] = []
@@ -101,13 +168,12 @@ def apply_validity_filter(
         pa.field("interpolated", pa.bool_()),
     ])
     new_arrays.extend([
-        pa.array(x_processed, type=pa.float64()),
-        pa.array(y_processed, type=pa.float64()),
-        pa.array(preprocess_valid, type=pa.int8()),
-        pa.array(preprocess_reason, type=pa.string()),
-        pa.array(interpolated, type=pa.bool_()),
+        x_processed,
+        y_processed,
+        preprocess_valid,
+        preprocess_reason,
+        interpolated,
     ])
 
     new_schema = pa.schema(new_fields, metadata=batch.schema.metadata)
-    new_batch = pa.RecordBatch.from_arrays(new_arrays, schema=new_schema)
-    return new_batch, exclusions
+    return pa.RecordBatch.from_arrays(new_arrays, schema=new_schema)

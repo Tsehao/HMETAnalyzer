@@ -163,8 +163,43 @@ class EventRunDetailView:
 
 
 @dataclass(frozen=True)
+class PreprocessingParameterView:
+    """GUI description of one tunable parameter of a preprocessing method."""
+
+    name: str
+    label: str
+    kind: str  # "int" | "float"
+    unit: str | None = None
+    default: float | int | None = None
+    minimum: float | None = None
+    maximum: float | None = None
+    required: bool = False
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class PreprocessingMethodView:
+    """GUI description of one registered preprocessing method (from the Core catalogue)."""
+
+    stage: str  # "validity" | "smoothing" | "interpolation"
+    method_id: str
+    display_name: str
+    description: str = ""
+    parameters: tuple[PreprocessingParameterView, ...] = ()
+    available: bool = True
+    unavailable_reason: str | None = None
+
+
+@dataclass(frozen=True)
 class PreprocessingConfigView:
-    """GUI view model for data preprocessing parameters."""
+    """GUI view model for data preprocessing parameters.
+
+    ``smoothing_params`` / ``interpolation_params`` carry method parameter values
+    keyed by the Core config field name (e.g. ``window_ms``, ``max_gap_ms``).
+    When a key is absent the legacy scalar field (``smoothing_window_ms`` /
+    ``interpolation_max_gap_ms``) is used, so views created before the registry
+    existed keep their meaning.
+    """
 
     validity_filter_enabled: bool = True
     validity_filter_method: str = "gaze_valid"
@@ -174,6 +209,24 @@ class PreprocessingConfigView:
     interpolation_enabled: bool = False
     interpolation_method: str = "linear"
     interpolation_max_gap_ms: int = 100
+    smoothing_params: dict[str, float | int] = field(default_factory=dict)
+    interpolation_params: dict[str, float | int] = field(default_factory=dict)
+
+    def __hash__(self) -> int:
+        # The frozen dataclass hash would fail on the dict fields; hash the
+        # parameter mappings as sorted item tuples instead.
+        return hash((
+            self.validity_filter_enabled,
+            self.validity_filter_method,
+            self.smoothing_enabled,
+            self.smoothing_filter,
+            self.smoothing_window_ms,
+            self.interpolation_enabled,
+            self.interpolation_method,
+            self.interpolation_max_gap_ms,
+            tuple(sorted(self.smoothing_params.items())),
+            tuple(sorted(self.interpolation_params.items())),
+        ))
 
 
 @dataclass(frozen=True)

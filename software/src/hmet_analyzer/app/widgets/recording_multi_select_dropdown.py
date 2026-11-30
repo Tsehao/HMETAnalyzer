@@ -31,6 +31,7 @@ from hmet_analyzer.app.themes.analysis_light_theme import (
     install_analysis_light_card_shadow,
     is_analysis_light_widget,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 @dataclass(frozen=True)
@@ -154,7 +155,7 @@ def build_recording_selection_items(
             if eligible and reason.casefold() in {"ready", "available", "ok"}:
                 reason = ""
             elif not eligible and not reason:
-                reason = "缺少前置数据"
+                reason = QCoreApplication.translate("RecordingSelectionItem", "Prerequisite data missing")
 
         name_counts[disp] = name_counts.get(disp, 0) + 1
         raw_entries.append((rec, rec_id, disp, eligible, reason))
@@ -272,7 +273,7 @@ class RecordingItemRow(QFrame):
 
         self.reason_label: QLabel | None = None
         if not self.eligible:
-            reason_text = self.disabled_reason or "不可运行"
+            reason_text = self.disabled_reason or QCoreApplication.translate("RecordingSelectionItem", "Cannot run")
             self.reason_label = QLabel(reason_text, self)
             self.reason_label.setObjectName("recordingRowDisabledReason")
             self.reason_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -309,9 +310,9 @@ class RecordingItemRow(QFrame):
 
         tooltip_parts = [self.display_name]
         if self.subtitle:
-            tooltip_parts.append(f"标识: {self.subtitle}")
+            tooltip_parts.append(QCoreApplication.translate("RecordingSelectionItem", "ID: {subtitle}").format(subtitle=self.subtitle))
         if not self.eligible and self.disabled_reason:
-            tooltip_parts.append(f"不可运行原因: {self.disabled_reason}")
+            tooltip_parts.append(QCoreApplication.translate("RecordingSelectionItem", "Cannot run because: {disabled_reason}").format(disabled_reason=self.disabled_reason))
         self.setToolTip("\n".join(tooltip_parts))
 
     def isChecked(self) -> bool:  # noqa: N802
@@ -439,7 +440,7 @@ class RecordingMultiSelectPopup(QFrame):
 
         self.search_edit = QLineEdit(self.card)
         self.search_edit.setObjectName("recordingPopupSearchEdit")
-        self.search_edit.setPlaceholderText("搜索 recording...")
+        self.search_edit.setPlaceholderText(QCoreApplication.translate("RecordingSelectionItem", "Search recordings..."))
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setFixedHeight(28)
         self.search_edit.setStyleSheet(
@@ -464,19 +465,19 @@ class RecordingMultiSelectPopup(QFrame):
             f"QPushButton#recordingPopupActionBtn:hover {{"
             f" background: #EAF1FD; color: #2563EB; border-color: #3B82F6; }}"
         )
-        self.select_all_btn = QPushButton("全选可运行项", self.card)
+        self.select_all_btn = QPushButton(QCoreApplication.translate("RecordingSelectionItem", "Select all runnable"), self.card)
         self.select_all_btn.setObjectName("recordingPopupActionBtn")
         self.select_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.select_all_btn.setStyleSheet(btn_qss)
         self.select_all_btn.clicked.connect(self.select_all_eligible)
 
-        self.clear_all_btn = QPushButton("清空", self.card)
+        self.clear_all_btn = QPushButton(QCoreApplication.translate("RecordingSelectionItem", "Clear"), self.card)
         self.clear_all_btn.setObjectName("recordingPopupActionBtn")
         self.clear_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_all_btn.setStyleSheet(btn_qss)
         self.clear_all_btn.clicked.connect(self.clear_selection)
 
-        self.summary_label = QLabel("已选 0 条", self.card)
+        self.summary_label = QLabel(QCoreApplication.translate("RecordingSelectionItem", "0 selected"), self.card)
         self.summary_label.setObjectName("recordingPopupSummaryLabel")
         self.summary_label.setStyleSheet(
             f"background: transparent; color: {muted_col}; font-size: 11px;"
@@ -507,7 +508,7 @@ class RecordingMultiSelectPopup(QFrame):
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setSpacing(2)
 
-        self.empty_label = QLabel("无匹配的 recording", self.scroll_content)
+        self.empty_label = QLabel(QCoreApplication.translate("RecordingSelectionItem", "No matching recordings"), self.scroll_content)
         self.empty_label.setObjectName("recordingPopupEmptyLabel")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setStyleSheet(
@@ -594,7 +595,7 @@ class RecordingMultiSelectPopup(QFrame):
         if self.summary_label is None:
             return
         eligible_count = sum(1 for item in self._items if item.eligible)
-        self.summary_label.setText(f"已选 {len(self._selected_ids)}/{eligible_count} 可运行")
+        self.summary_label.setText(QCoreApplication.translate("RecordingSelectionItem", "Selected {selected_ids}/{eligible_count} runnable").format(selected_ids=len(self._selected_ids), eligible_count=eligible_count))
 
     def selected_ids(self) -> tuple[str, ...]:
         """Return selected recording IDs preserving the project recording order."""
@@ -787,7 +788,7 @@ class RecordingMultiSelectDropdown(QPushButton):
     def _update_button_text(self) -> None:
         total = len(self._recordings)
         selected_count = len(self._selected_ids)
-        self.setText(f"选中 {selected_count}/{total} 记录")
+        self.setText(QCoreApplication.translate("RecordingSelectionItem", "Selected {selected_count}/{total} recordings").format(selected_count=selected_count, total=total))
 
     def _on_row_toggled(self, recording_id: str, checked: bool) -> None:
         if checked:

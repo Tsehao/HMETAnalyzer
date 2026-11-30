@@ -27,6 +27,9 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from headgaze_v01.api.runtime import probe_compute_runtime
+from PySide6.QtCore import QCoreApplication
+
 
 @dataclass(frozen=True)
 class ProbeItem:
@@ -53,6 +56,13 @@ class HardwareSnapshot:
     ffmpeg: ProbeItem
     probed_at_utc: str
     source_notes: tuple[str, ...] = field(default_factory=tuple)
+    cpu_logical_cores: int | None = None
+    ram_total_gib: float | None = None
+    ram_free_gib: float | None = None
+    gpu_vram_total_mib: int | None = None
+    gpu_vram_free_mib: int | None = None
+    cuda_available: bool = False
+    cuda_compute_capability: tuple[int, int] | None = None
 
     def summary_lines(self) -> tuple[str, ...]:
         """Human-readable diagnostic summary (no personal paths)."""
@@ -79,8 +89,8 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def _query_windows_memory() -> tuple[str | None, str | None]:
-    """Return (total, free) human strings via GlobalMemoryStatusEx."""
+def _query_windows_memory_gib() -> tuple[float | None, float | None]:
+    """Return (total_gib, free_gib) via GlobalMemoryStatusEx."""
     if not sys.platform.startswith("win"):
         return None, None
 
@@ -105,9 +115,15 @@ def _query_windows_memory() -> tuple[str | None, str | None]:
     except Exception:
         return None, None
     gib = 1024.0**3
-    total = f"{statex.ullTotalPhys / gib:.2f} GiB"
-    free = f"{statex.ullAvailPhys / gib:.2f} GiB"
-    return total, free
+    return float(statex.ullTotalPhys / gib), float(statex.ullAvailPhys / gib)
+
+
+def _query_windows_memory() -> tuple[str | None, str | None]:
+    """Return (total, free) human strings via GlobalMemoryStatusEx."""
+    total_gib, free_gib = _query_windows_memory_gib()
+    if total_gib is None or free_gib is None:
+        return None, None
+    return f"{total_gib:.2f} GiB", f"{free_gib:.2f} GiB"
 
 
 def _query_nvidia_smi() -> tuple[str | None, str | None, str | None, str | None]:
@@ -146,106 +162,129 @@ def _query_nvidia_smi() -> tuple[str | None, str | None, str | None, str | None]
     return name, driver, total_mib, free_mib
 
 
+def _format_torch_probe(info: object) -> tuple[str, str, str]:
+    """Return (value, status, detail) for the given ComputeRuntimeInfo."""
+    if not getattr(info, "installed", False):
+        return QCoreApplication.translate("ProbeItem", "Not installed"), "unavailable", str(getattr(info, "error", "") or "")
+    if getattr(info, "probe_failed", False):
+        return QCoreApplication.translate("ProbeItem", "Installed, but the probe failed"), "error", str(getattr(info, "error", "") or "")
+    version = str(getattr(info, "version", "") or "")
+    if getattr(info, "cuda_available", False):
+        device_name = str(getattr(info, "device_name", "") or "")
+        return QCoreApplication.translate("ProbeItem", "{version} (CUDA available · {device_name})").format(version=version, device_name=device_name), "ok", ""
+    return (
+        QCoreApplication.translate("ProbeItem", "{version} (CUDA unavailable: this environment cannot access a CUDA device)").format(version=version),
+        "unavailable",
+        QCoreApplication.translate("ProbeItem", "Processing pipelines run with their own CPU/fallback behaviour"),
+    )
+
+
 def _probe_torch() -> tuple[str, str, str]:
     """Return (value, status, detail) for the torch runtime in THIS env."""
-    try:
-        import torch  # noqa: PLC0415 - lazy: only the hardware page pays this
-    except Exception as error:  # ImportError or broken install
-        return "未安装", "unavailable", str(error)
-    try:
-        version = str(torch.__version__)
-        cuda_available = bool(torch.cuda.is_available())
-        if cuda_available:
-            device_name = torch.cuda.get_device_name(0)
-            return f"{version}（CUDA 可用 · {device_name}）", "ok", ""
-        return (
-            f"{version}（CUDA 不可用：本环境无法访问 CUDA 设备）",
-            "unavailable",
-            "处理管线将按其各自的 CPU/降级语义运行",
-        )
-    except Exception as error:
-        return "已安装但探测失败", "error", str(error)
+    return _format_torch_probe(probe_compute_runtime())
+
+
+def _parse_int_or_none(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    digits = "".join(ch for ch in str(raw) if ch.isdigit())
+    return int(digits) if digits else None
 
 
 def probe_hardware() -> HardwareSnapshot:
     """Collect the full read-only snapshot.  Never raises."""
     notes: list[str] = []
 
+    cpu_cores = os.cpu_count()
     cpu = ProbeItem(
         label="CPU",
-        value=platform.processor() or platform.machine() or "未知",
+        value=platform.processor() or platform.machine() or QCoreApplication.translate("ProbeItem", "Unknown"),
     )
-    ram_total_value, ram_free_value = _query_windows_memory()
+    ram_total_gib, ram_free_gib = _query_windows_memory_gib()
+    ram_total_value = f"{ram_total_gib:.2f} GiB" if ram_total_gib is not None else None
+    ram_free_value = f"{ram_free_gib:.2f} GiB" if ram_free_gib is not None else None
     ram_total = ProbeItem(
-        label="系统内存（总量）",
-        value=ram_total_value or "未知",
+        label=QCoreApplication.translate("ProbeItem", "System memory (total)"),
+        value=ram_total_value or QCoreApplication.translate("ProbeItem", "Unknown"),
         status="ok" if ram_total_value else "unavailable",
     )
     ram_free = ProbeItem(
-        label="系统内存（当前可用）",
-        value=ram_free_value or "未知",
+        label=QCoreApplication.translate("ProbeItem", "System memory (free now)"),
+        value=ram_free_value or QCoreApplication.translate("ProbeItem", "Unknown"),
         status="ok" if ram_free_value else "unavailable",
-        detail="动态快照",
+        detail=QCoreApplication.translate("ProbeItem", "Dynamic snapshot"),
     )
 
     gpu_name, driver, total_mib, free_mib = _query_nvidia_smi()
+    gpu_vram_total_mib = _parse_int_or_none(total_mib)
+    gpu_vram_free_mib = _parse_int_or_none(free_mib)
+
+    runtime_info = probe_compute_runtime()
+    cuda_available = bool(
+        runtime_info.installed and not runtime_info.probe_failed and runtime_info.cuda_available
+    )
+    cuda_cap = getattr(runtime_info, "cuda_capability", None)
+    if gpu_vram_total_mib is None and getattr(runtime_info, "vram_total_mib", None) is not None:
+        gpu_vram_total_mib = int(runtime_info.vram_total_mib)
+
     if gpu_name:
         gpu = ProbeItem(label="GPU", value=gpu_name)
-        gpu_driver = ProbeItem(label="GPU 驱动", value=driver or "未知")
+        gpu_driver = ProbeItem(label=QCoreApplication.translate("ProbeItem", "GPU driver"), value=driver or QCoreApplication.translate("ProbeItem", "Unknown"))
         gpu_memory = ProbeItem(
-            label="显存（总量 / 当前空闲）",
+            label=QCoreApplication.translate("ProbeItem", "VRAM (total / free now)"),
             value=f"{total_mib} MiB / {free_mib} MiB",
-            detail="动态快照 · nvidia-smi",
+            detail=QCoreApplication.translate("ProbeItem", "Dynamic snapshot · nvidia-smi"),
         )
     else:
         gpu = ProbeItem(
             label="GPU",
-            value="未检测到 NVIDIA GPU（nvidia-smi 不可用）",
+            value=QCoreApplication.translate("ProbeItem", "No NVIDIA GPU detected (nvidia-smi unavailable)"),
             status="unavailable",
         )
-        gpu_driver = ProbeItem(label="GPU 驱动", value="—", status="unavailable")
+        gpu_driver = ProbeItem(label=QCoreApplication.translate("ProbeItem", "GPU driver"), value="—", status="unavailable")
         gpu_memory = ProbeItem(
-            label="显存（总量 / 当前空闲）",
+            label=QCoreApplication.translate("ProbeItem", "VRAM (total / free now)"),
             value="—",
             status="unavailable",
         )
 
-    torch_value, torch_status, torch_detail = _probe_torch()
+    torch_value, torch_status, torch_detail = _format_torch_probe(runtime_info)
     torch_item = ProbeItem(
-        label="Python 环境 · PyTorch",
+        label=QCoreApplication.translate("ProbeItem", "Python environment · PyTorch"),
         value=torch_value,
         status=torch_status,
         detail=torch_detail,
     )
-    if "CUDA 可用" in torch_value:
+    if cuda_available:
         cuda_runtime = ProbeItem(
-            label="CUDA 运行时",
-            value="可用（本应用环境）",
-            detail="以 torch.cuda 实际探测为准",
+            label=QCoreApplication.translate("ProbeItem", "CUDA runtime"),
+            value=QCoreApplication.translate("ProbeItem", "Available (this app environment)"),
+            detail=QCoreApplication.translate("ProbeItem", "Based on the actual torch.cuda probe"),
         )
-    elif torch_status == "ok":
+    elif runtime_info.installed and not runtime_info.probe_failed:
         cuda_runtime = ProbeItem(
-            label="CUDA 运行时",
-            value="不可用（本应用环境）",
+            label=QCoreApplication.translate("ProbeItem", "CUDA runtime"),
+            value=QCoreApplication.translate("ProbeItem", "Unavailable (this app environment)"),
             status="unavailable",
-            detail="GPU 硬件存在不代表本环境的 CUDA 可用",
+            detail=QCoreApplication.translate("ProbeItem", "A GPU in the machine does not mean CUDA is usable in this environment"),
         )
-        notes.append("系统识别到 NVIDIA GPU，但本应用环境无法使用 CUDA。")
+        if gpu_name:
+            notes.append(QCoreApplication.translate("ProbeItem", "The system has an NVIDIA GPU, but this app environment cannot use CUDA."))
     else:
         cuda_runtime = ProbeItem(
-            label="CUDA 运行时",
-            value="未知（PyTorch 不可用）",
+            label=QCoreApplication.translate("ProbeItem", "CUDA runtime"),
+            value=QCoreApplication.translate("ProbeItem", "Unknown (PyTorch unavailable)"),
             status="unavailable",
         )
 
     ffmpeg_exe = shutil.which("ffmpeg")
     ffmpeg_item = ProbeItem(
         label="FFmpeg",
-        value=ffmpeg_exe or "未在 PATH 中找到 ffmpeg",
+        value=ffmpeg_exe or QCoreApplication.translate("ProbeItem", "ffmpeg not found in PATH"),
         status="ok" if ffmpeg_exe else "unavailable",
     )
 
-    notes.append("显存分档阈值来自共享 CUDA 内存策略，属经验值，尚需校准。")
+    notes.append(QCoreApplication.translate("ProbeItem", "VRAM tier thresholds come from the shared CUDA memory policy; they are empirical values pending calibration."))
     return HardwareSnapshot(
         cpu=cpu,
         ram_total=ram_total,
@@ -258,6 +297,13 @@ def probe_hardware() -> HardwareSnapshot:
         ffmpeg=ffmpeg_item,
         probed_at_utc=_utc_now(),
         source_notes=tuple(notes),
+        cpu_logical_cores=int(cpu_cores) if cpu_cores else None,
+        ram_total_gib=round(ram_total_gib, 3) if ram_total_gib is not None else None,
+        ram_free_gib=round(ram_free_gib, 3) if ram_free_gib is not None else None,
+        gpu_vram_total_mib=gpu_vram_total_mib,
+        gpu_vram_free_mib=gpu_vram_free_mib,
+        cuda_available=cuda_available,
+        cuda_compute_capability=cuda_cap,
     )
 
 
@@ -325,6 +371,19 @@ def save_hardware_snapshot_cache(path: Path, snapshot: HardwareSnapshot) -> bool
         "probed_at_utc": snapshot.probed_at_utc,
         "source_notes": list(snapshot.source_notes),
         "items": {name: _item_to_dict(getattr(snapshot, name)) for name in _SNAPSHOT_ITEM_FIELDS},
+        "metrics": {
+            "cpu_logical_cores": snapshot.cpu_logical_cores,
+            "ram_total_gib": snapshot.ram_total_gib,
+            "ram_free_gib": snapshot.ram_free_gib,
+            "gpu_vram_total_mib": snapshot.gpu_vram_total_mib,
+            "gpu_vram_free_mib": snapshot.gpu_vram_free_mib,
+            "cuda_available": bool(snapshot.cuda_available),
+            "cuda_compute_capability": (
+                list(snapshot.cuda_compute_capability)
+                if snapshot.cuda_compute_capability is not None
+                else None
+            ),
+        },
     }
     target = Path(path)
     try:
@@ -335,6 +394,33 @@ def save_hardware_snapshot_cache(path: Path, snapshot: HardwareSnapshot) -> bool
         return True
     except OSError:
         return False
+
+
+def _optional_int(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_float(value: object) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _optional_capability(value: object) -> tuple[int, int] | None:
+    if not isinstance(value, (list, tuple)) or len(value) < 2:
+        return None
+    try:
+        return (int(value[0]), int(value[1]))
+    except (TypeError, ValueError):
+        return None
 
 
 def load_hardware_snapshot_cache(path: Path) -> HardwareSnapshot | None:
@@ -359,10 +445,18 @@ def load_hardware_snapshot_cache(path: Path) -> HardwareSnapshot | None:
         items[name] = item
     probed_at = payload.get("probed_at_utc")
     notes = payload.get("source_notes")
+    metrics = payload.get("metrics") if isinstance(payload.get("metrics"), dict) else {}
     return HardwareSnapshot(
         **items,
-        probed_at_utc=probed_at if isinstance(probed_at, str) else "未知时间",
+        probed_at_utc=probed_at if isinstance(probed_at, str) else QCoreApplication.translate("ProbeItem", "Unknown time"),
         source_notes=tuple(note for note in notes if isinstance(note, str))
         if isinstance(notes, list)
         else (),
+        cpu_logical_cores=_optional_int(metrics.get("cpu_logical_cores")),
+        ram_total_gib=_optional_float(metrics.get("ram_total_gib")),
+        ram_free_gib=_optional_float(metrics.get("ram_free_gib")),
+        gpu_vram_total_mib=_optional_int(metrics.get("gpu_vram_total_mib")),
+        gpu_vram_free_mib=_optional_int(metrics.get("gpu_vram_free_mib")),
+        cuda_available=bool(metrics.get("cuda_available", False)),
+        cuda_compute_capability=_optional_capability(metrics.get("cuda_compute_capability")),
     )

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 import os
 from pathlib import Path
-from typing import Mapping, Optional
+import threading
+from typing import Callable, Mapping, Optional
 
 from headgaze_v01.application.asset_paths import asset_path
 from headgaze_v01.application.model_asset_import_service import (
@@ -82,6 +84,42 @@ class TrackingRuntimeConfig:
         )
 
 
+RuntimeResolution = tuple[Optional[object], Optional[str]]
+
+
+class _LazyRuntime:
+    """Runs one official-runtime resolution on first use and reuses its result.
+
+    The import probe (which pulls torch/Cutie/XMem in) must not run while the
+    engine is constructed; it runs when a tracker first reports capabilities
+    or is first used.
+    """
+
+    def __init__(self, resolve: Callable[[], RuntimeResolution]) -> None:
+        self._resolve = resolve
+        self._lock = threading.Lock()
+        self._result: Optional[RuntimeResolution] = None
+
+    def __call__(self) -> RuntimeResolution:
+        with self._lock:
+            if self._result is None:
+                self._result = self._resolve()
+            return self._result
+
+
+def _resolve_cutie_runtime(checkpoint: str, device: Optional[str]) -> RuntimeResolution:
+    runtime_error = runtime_import_error("cutie")
+    if runtime_error is not None:
+        return None, runtime_error
+    return OfficialCutieRuntimeProvider(checkpoint, device), None
+
+
+def _resolve_xmem_runtime(checkpoint: str, device: Optional[str]) -> RuntimeResolution:
+    if runtime_import_error("xmem") is not None:
+        return None, None
+    return OfficialXMemRuntimeProvider(checkpoint, device), None
+
+
 class TrackerRegistry:
     def __init__(self, trackers: dict[str, VideoObjectTracker]) -> None:
         self._trackers = dict(trackers)
@@ -89,26 +127,31 @@ class TrackerRegistry:
     @classmethod
     def from_runtime_config(cls, config: TrackingRuntimeConfig) -> "TrackerRegistry":
         cutie_provider = config.cutie_runtime_provider
-        cutie_runtime_error = None
+        cutie_resolver = None
         if cutie_provider is None and config.cutie_checkpoint:
-            cutie_runtime_error = runtime_import_error("cutie")
-            if cutie_runtime_error is None:
-                cutie_provider = OfficialCutieRuntimeProvider(config.cutie_checkpoint, config.device)
+            cutie_resolver = _LazyRuntime(
+                partial(_resolve_cutie_runtime, config.cutie_checkpoint, config.device)
+            )
         xmem_provider = config.xmem_runtime_provider
-        if xmem_provider is None and config.xmem_checkpoint and runtime_import_error("xmem") is None:
-            xmem_provider = OfficialXMemRuntimeProvider(config.xmem_checkpoint, config.device)
+        xmem_resolver = None
+        if xmem_provider is None and config.xmem_checkpoint:
+            xmem_resolver = _LazyRuntime(
+                partial(_resolve_xmem_runtime, config.xmem_checkpoint, config.device)
+            )
         return cls(
             {
                 "cutie": CutieAdapter(
                     checkpoint_path=config.cutie_checkpoint,
                     device=config.device,
                     runtime_provider=cutie_provider,
-                    runtime_error=cutie_runtime_error,
+                    runtime_error=None,
+                    runtime_resolver=cutie_resolver,
                 ),
                 "xmem": XMemAdapter(
                     checkpoint_path=config.xmem_checkpoint,
                     device=config.device,
                     runtime_provider=xmem_provider,
+                    runtime_resolver=xmem_resolver,
                 ),
             }
         )

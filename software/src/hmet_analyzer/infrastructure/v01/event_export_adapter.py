@@ -13,6 +13,7 @@ from hmet_analyzer.application.dto.analysis import (
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.event_export_port import EventExportPort
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from PySide6.QtCore import QCoreApplication
 
 
 class V01EventExportAdapter(EventExportPort):
@@ -55,7 +56,7 @@ class V01EventExportAdapter(EventExportPort):
         except Exception as e:
             raise UserError(
                 code="EVENT_EXPORT_FAILED",
-                title="导出失败",
+                title=QCoreApplication.translate("V01EventExportAdapter", "Export failed"),
                 message=str(e),
                 retryable=False,
             ) from e

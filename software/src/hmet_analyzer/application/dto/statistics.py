@@ -8,7 +8,7 @@ from typing import Optional
 from hmet_analyzer.application.dto.aoi import AoiDefinitionView
 from hmet_analyzer.application.dto.analysis_source import AnalysisSourceView
 from hmet_analyzer.application.dto.common import CapabilityState
-from headgaze_v01.application.statistics_models import (
+from headgaze_v01.api.statistics import (
     RecordingSourceSnapshot,
     StatisticsDataset,
     StatisticsDatasetExportOptions,

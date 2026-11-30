@@ -11,6 +11,7 @@ from headgaze_v01 import HeadGazeEngine
 from hmet_analyzer.application.dto.analysis import RunNoteView
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.project_notes_port import ProjectNotesPort
+from PySide6.QtCore import QCoreApplication
 
 
 class V01ProjectNotesAdapter(ProjectNotesPort):
@@ -20,7 +21,7 @@ class V01ProjectNotesAdapter(ProjectNotesPort):
         self._engine = engine
 
     def _notes_file_path(self, project_id: str, recording_id: str, run_id: str | None) -> Path:
-        rec_dir = self._engine.filesystem_store.recording_path(project_id, recording_id)
+        rec_dir = self._engine.recording_path(project_id, recording_id)
         if run_id:
             return rec_dir / f"note_{run_id}.json"
         return rec_dir / "notes.json"
@@ -45,8 +46,8 @@ class V01ProjectNotesAdapter(ProjectNotesPort):
             except Exception as exc:
                 raise UserError(
                     code="NOTE_CORRUPTED",
-                    title="备注文件已损坏",
-                    message=f"备注文件 '{path}' 无法解析，原始文件已保留。",
+                    title=QCoreApplication.translate("V01ProjectNotesAdapter", "Notes file corrupt"),
+                    message=QCoreApplication.translate("V01ProjectNotesAdapter", "The notes file '{path}' cannot be parsed; the original file was kept.").format(path=path),
                     retryable=False,
                 ) from exc
 
@@ -97,7 +98,7 @@ class V01ProjectNotesAdapter(ProjectNotesPort):
         except Exception as exc:
             raise UserError(
                 code="NOTE_CORRUPTED",
-                title="备注文件已损坏",
-                message=f"备注文件 '{path}' 无法解析，原始文件已保留。",
+                title=QCoreApplication.translate("V01ProjectNotesAdapter", "Notes file corrupt"),
+                message=QCoreApplication.translate("V01ProjectNotesAdapter", "The notes file '{path}' cannot be parsed; the original file was kept.").format(path=path),
                 retryable=False,
             ) from exc

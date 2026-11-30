@@ -239,6 +239,14 @@ class GazeTransferService:
         linked = str(self._sync_weight_overrides.get(asset_key, "") or "").strip()
         return Path(linked).expanduser().resolve() if linked else None
 
+    def update_sync_weight_overrides(
+        self, overrides: Optional[Mapping[str, str | Path]]
+    ) -> None:
+        """Hot-update verified MASt3R/CoTracker weight paths without restart."""
+        self._sync_weight_overrides = {
+            str(key): str(val) for key, val in dict(overrides or {}).items()
+        }
+
     def _seed_display_pts_cache_after_publication(
         self,
         *,
@@ -508,7 +516,7 @@ class GazeTransferService:
         progress_callback: Optional[Callable[[Any], None]] = None,
     ) -> SyncGazeTransferResultDTO:
         run_started = time.perf_counter()
-        mapping_mode = str(request.mapping_mode or "samplewise_mast3r")
+        mapping_mode = str(request.mapping_mode or "cross_fixation_keyframe_mast3r")
         # Older API callers may send only the former CoTracker boolean. Keep
         # that explicit request reproducible as the named legacy algorithm;
         # new callers select one of the mapping modes directly.
@@ -608,7 +616,7 @@ class GazeTransferService:
             output_dir / "event_time_projection.csv",
             output_dir / "post_fixation_mapping_lineage.json",
         ]
-        if mapping_mode == "keyframe_mast3r":
+        if mapping_mode in POST_FIXATION_STAGE_MODES:
             sidecar_dir = output_dir.parent / "postfix" / transfer_run_id
             generated_paths.extend(
                 (
@@ -1856,9 +1864,15 @@ class GazeTransferService:
 
     @classmethod
     def _resolve_model_root(cls, model_root: str | None) -> Path:
-        """Resolve explicit assets first, then bundled and source Software assets."""
+        """Resolve explicit assets first, then user overrides, HMET_ASSET_ROOT, bundle & source."""
         if model_root and str(model_root).strip():
             return Path(model_root).expanduser().resolve()
+
+        from headgaze_v01.application.asset_paths import sync_mapping_root
+
+        override_or_asset_root = sync_mapping_root()
+        if override_or_asset_root.is_dir():
+            return override_or_asset_root
 
         software_root = Path(__file__).resolve().parents[3]
         source_root = software_root / "materials" / "sync_mapping"
@@ -1871,7 +1885,7 @@ class GazeTransferService:
         for candidate in candidates:
             if candidate.is_dir():
                 return candidate.resolve()
-        return candidates[0].resolve()
+        return override_or_asset_root
 
     @classmethod
     def _pipeline_script_path(cls) -> Path:

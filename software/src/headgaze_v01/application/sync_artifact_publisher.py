@@ -30,6 +30,7 @@ from headgaze_v01.domain.ids import new_ulid
 from headgaze_v01.infrastructure.media_probe import display_dimensions, probe_media_file
 from headgaze_v01.application.sync_frame_map import FrameSyncMap
 from headgaze_v01.application.fixation_display_fill import derive_fixation_display_points
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 SCHEMA_VERSION = "analysis-source/v1"
@@ -647,7 +648,7 @@ class SyncArtifactPublisher:
             "event_source_id": event_source.source_id,
             "event_lineage": event_source.lineage,
             "created_at_utc": _utc_now(),
-            "display_name": "外部摄像机 · 已同步",
+            "display_name": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External camera · synced")),
             "video": video_meta,
             "scene_video": {
                 "path": str(scene_video.resolve()),

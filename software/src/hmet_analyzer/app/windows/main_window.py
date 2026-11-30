@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
+import time
+
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter, QResizeEvent
+from PySide6.QtCore import QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QKeySequence, QResizeEvent, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMessageBox,
     QProgressDialog,
@@ -23,20 +24,8 @@ from PySide6.QtWidgets import (
 
 from hmet_analyzer.app.application_icon import application_icon
 from hmet_analyzer.app.bootstrap import ApplicationBootstrap
-from hmet_analyzer.app.i18n import translate
-from hmet_analyzer.app.navigation.responsive_policy import LayoutMode, ResponsivePolicy
 from hmet_analyzer.app.navigation.route_ids import PrimaryRoute
-from hmet_analyzer.app.themes.analysis_light_theme import (
-    ANALYSIS_LIGHT_GRID_SPACING,
-    paint_analysis_grid,
-)
-from hmet_analyzer.app.widgets.analysis_shell import AnalysisLeftNavigation, Gemma4Panel
-from hmet_analyzer.app.widgets.drawer_panel import DrawerCoordinator, DrawerPanel
-from hmet_analyzer.app.widgets.footer_status import FooterStatus
-from hmet_analyzer.app.widgets.primary_navigation_list import PrimaryNavigationList
 from hmet_analyzer.app.widgets.resize_scheduler import ResizeUpdateScheduler
-from hmet_analyzer.app.widgets.secondary_tab_rail import SecondaryTabRail
-from hmet_analyzer.app.widgets.top_navigation import TopNavigation
 from hmet_analyzer.app.widgets.workspace_activity_bar import WorkspaceActivityBar
 from hmet_analyzer.application.dto.current_results_export import (
     CurrentResultExportContext,
@@ -45,6 +34,20 @@ from hmet_analyzer.application.dto.current_results_export import (
 from hmet_analyzer.infrastructure.v01.cancellation_adapter import V01CancellationBridge
 from hmet_analyzer.infrastructure.logging.logger import log_event
 from hmet_analyzer.infrastructure.logging.qt import install_ui_action_audit
+from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
+from hmet_analyzer.app.shell import (
+    MainWindowShellAdapter,
+    ShellController,
+    ShellView,
+)
+from hmet_analyzer.app.shell.guide_controller import GuideController
+from hmet_analyzer.infrastructure.qsettings_onboarding_store import QSettingsOnboardingStore
+from hmet_analyzer.app.run_progress_text import parse_progress, progress_summary
+from hmet_analyzer.app.shell.shell_controller import (
+    AUTO_COLLAPSE_BELOW_WIDTH,
+    activity_task_rows,
+)
+from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
 
 # Gate names + operator guidance for V3 Mapping preflight failures, keyed by
@@ -57,41 +60,20 @@ from hmet_analyzer.infrastructure.logging.qt import install_ui_action_audit
 #   raised from AOI reference resolution/snapshot.
 # - CUDA 门控: FIXATION_ATTRIBUTION_UNAVAILABLE from the device preflight.
 _AOI_MAPPING_GATE_DEFAULT_GUIDANCE: dict[str, str] = {
-    "resources": "确认当前 recording 的原厂/本地事件、视频与 AOI reference 文件存在；原厂事件无需先重算 IVT。",
-    "event": "在事件检测页对该 recording 运行事件检测，或在事件源中选择一个已完成的结果",
-    "source": "检查该 recording 的视频是否可读，或在同步页重新发布匹配结果",
-    "aoi_reference": "在 AOI 库为所选 AOI 建立视觉 reference 并保存 anchor",
-    "cuda": "检查 GPU/CUDA 环境或在设置中调整解码与推理设备",
+    "resources": QT_TRANSLATE_NOOP("MainWindow", "Make sure the recording's vendor/local events, video and AOI reference files exist; vendor events do not need an IVT recompute first."),
+    "event": QT_TRANSLATE_NOOP("MainWindow", "Run event detection for this recording on the Events page, or select a finished result as the event source"),
+    "source": QT_TRANSLATE_NOOP("MainWindow", "Check that the recording's video is readable, or republish the matching result on the Sync page"),
+    "aoi_reference": QT_TRANSLATE_NOOP("MainWindow", "Create a visual reference for the selected AOI in the AOI library and save an anchor"),
+    "cuda": QT_TRANSLATE_NOOP("MainWindow", "Check the GPU/CUDA environment, or adjust the decoding and inference device in Settings"),
 }
 _AOI_MAPPING_GATE_LABELS: dict[str, str] = {
-    "resources": "资源门控",
-    "event": "Event 输入门控",
-    "source": "Source 视频门控",
-    "aoi_reference": "AOI Reference 门控",
-    "cuda": "CUDA 门控",
+    "resources": QT_TRANSLATE_NOOP("MainWindow", "Resource gate"),
+    "event": QT_TRANSLATE_NOOP("MainWindow", "Event input gate"),
+    "source": QT_TRANSLATE_NOOP("MainWindow", "Source video gate"),
+    "aoi_reference": QT_TRANSLATE_NOOP("MainWindow", "AOI reference gate"),
+    "cuda": QT_TRANSLATE_NOOP("MainWindow", "CUDA gate"),
 }
 
-
-class _Page5GridBackdrop(QWidget):
-    """Keep the active light Analysis page's grid continuous behind the dock."""
-
-    GRID_SPACING = ANALYSIS_LIGHT_GRID_SPACING
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setObjectName("page5LeftGridBackdrop")
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self._grid_origin = QPoint()
-
-    def set_grid_origin(self, origin: QPoint) -> None:
-        if self._grid_origin == origin:
-            return
-        self._grid_origin = QPoint(origin)
-        self.update()
-
-    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
-        painter = QPainter(self)
-        paint_analysis_grid(painter, self.rect(), self._grid_origin)
 
 
 def _aoi_mapping_error_text(error: object, name: str) -> str:
@@ -113,8 +95,12 @@ def aoi_mapping_preflight_gate(error: object) -> tuple[str, str]:
     suggested = _aoi_mapping_error_text(error, "suggested_action")
 
     def gate(key: str) -> tuple[str, str]:
-        guidance = suggested or _AOI_MAPPING_GATE_DEFAULT_GUIDANCE.get(key, "")
-        return _AOI_MAPPING_GATE_LABELS.get(key, key), guidance
+        # Module tables are QT_TRANSLATE_NOOP-marked under this context.
+        ctx = "MainWindow"
+        default = _AOI_MAPPING_GATE_DEFAULT_GUIDANCE.get(key, "")
+        guidance = suggested or (QCoreApplication.translate(ctx, default) if default else "")
+        label = _AOI_MAPPING_GATE_LABELS.get(key)
+        return (QCoreApplication.translate(ctx, label) if label else key), guidance
 
     # The light readiness gate names the specific missing resource first so
     # its message (e.g. "缺少参考掩膜文件") never falls into the keyword
@@ -142,8 +128,8 @@ def aoi_mapping_preflight_gate(error: object) -> tuple[str, str]:
         # its video failed to resolve.
         return gate("source")
     if code == "INVALID_ARGUMENT":
-        return gate("aoi_reference") if mentions_aoi else ("V3 输入门控", suggested)
-    return "V3 输入门控", suggested
+        return gate("aoi_reference") if mentions_aoi else (QCoreApplication.translate("MainWindow", "V3 input gate"), suggested)
+    return QCoreApplication.translate("MainWindow", "V3 input gate"), suggested
 
 
 def format_aoi_mapping_preflight_failure(error: object) -> str:
@@ -157,25 +143,41 @@ def format_aoi_mapping_preflight_failure(error: object) -> str:
     title = _aoi_mapping_error_text(error, "title")
     message = _aoi_mapping_error_text(error, "message")
     code = _aoi_mapping_error_text(error, "code")
-    lines = [f"阻拦门控：{gate_label}"]
+    lines = [QCoreApplication.translate("MainWindow", "Blocking gate: {gate_label}").format(gate_label=gate_label)]
     reason = " · ".join(part for part in (title, message) if part)
     if reason:
-        lines.append(f"原因：{reason}")
+        lines.append(QCoreApplication.translate("MainWindow", "Reason: {reason}").format(reason=reason))
     if code:
-        lines.append(f"问题代码：{code}")
-    lines.append(f"建议操作：{guidance or '请检查 V3 Mapping 输入后重新检查。'}")
+        lines.append(QCoreApplication.translate("MainWindow", "Issue code: {code}").format(code=code))
+    lines.append(QCoreApplication.translate("MainWindow", "Suggested action: {value}").format(value=guidance or QCoreApplication.translate("MainWindow", "Check the V3 mapping inputs and check again.")))
     return "\n".join(lines)
 
 
+
+_ROUTE_LABELS = {
+    "welcome": QT_TRANSLATE_NOOP("MainWindow", "Welcome"),
+    "project": QT_TRANSLATE_NOOP("MainWindow", "Project"),
+    "analysis": QT_TRANSLATE_NOOP("MainWindow", "Analysis"),
+    "results": QT_TRANSLATE_NOOP("MainWindow", "Results"),
+    "settings": QT_TRANSLATE_NOOP("MainWindow", "Settings"),
+}
+
+
+def _route_label(route: object) -> str:
+    """Translated name of a primary route (shown in task-centre rows)."""
+    key = str(getattr(route, "value", route) or "")
+    source = _ROUTE_LABELS.get(key)
+    return QCoreApplication.translate("MainWindow", source) if source else key.capitalize()
+
+
+def _workspace_prefix() -> str:
+    return QCoreApplication.translate("MainWindow", "Workspace")
+
+
 class MainWindow(QMainWindow):
-    """Main window shell incorporating 6 primary routes, responsive navigation, and drawers."""
+    """Main window: hosts the QML shell (sidebar, top bar) around the page stack."""
 
     reserved_action_requested = Signal(str, object)
-
-    # The navigation rail absorbed the former 12 px inset into its 68 px
-    # width, so the workspace stack keeps its exact left position (0 + 68 + 10).
-    ANALYSIS_WORKSPACE_LEFT_INSET = 0
-    ANALYSIS_WORKSPACE_SPACING = 10
 
     def __init__(
         self,
@@ -210,14 +212,20 @@ class MainWindow(QMainWindow):
         # window so late snapshots cannot turn a completed task back to
         # "running".
         self._sync_terminal_task_ids: dict[str, None] = {}
-        self._analysis_navigation_reposition_pending = False
         self._project_open_pending = False
         self._close_coordinated = False
         self._current_results_export_cancellation = None
         self._current_results_export_progress_dialog = None
+        # Many page/controller signals ask for an export-state refresh; inspect()
+        # reads run artifacts, so coalesce bursts into one check.
+        self._export_state_timer = QTimer(self)
+        self._export_state_timer.setSingleShot(True)
+        self._export_state_timer.setInterval(120)
+        self._export_state_timer.timeout.connect(self._refresh_current_results_export_state)
+        self._on_welcome_chrome: bool | None = None
 
         self.setup_ui()
-        self._report_startup_progress(0.85, "创建主窗口界面")
+        self._report_startup_progress(0.85, QCoreApplication.translate("MainWindow", "Creating the main window"))
         # MainWindow is the only reliable resize source for pages without
         # their own responsive metrics. This no-op request marks the shared
         # app resize state and schedules the common trailing repaint without
@@ -228,14 +236,10 @@ class MainWindow(QMainWindow):
             skip_when_hidden=False,
         )
         self.setup_connections()
-        self._report_startup_progress(0.95, "连接页面信号")
+        self._report_startup_progress(0.95, QCoreApplication.translate("MainWindow", "Connecting page signals"))
         self._ui_action_audit = install_ui_action_audit(self)
-        self._install_workspace_click_filters()
         self._apply_initial_window_geometry()
 
-        # Apply initial responsive layout mode based on initial size
-        self.current_layout_mode = ResponsivePolicy.for_width(self.width())
-        self._apply_layout_mode(self.current_layout_mode)
         self._set_welcome_chrome_visible(False)
 
         main_window_init_ms = round((perf_counter() - t_win_start) * 1000.0, 2)
@@ -249,7 +253,6 @@ class MainWindow(QMainWindow):
             level="INFO",
             width=self.width(),
             height=self.height(),
-            layout_mode=self.current_layout_mode.value,
             startup_timings_ms=self.startup_timings_ms,
         )
 
@@ -290,126 +293,106 @@ class MainWindow(QMainWindow):
         central_widget.setObjectName("appCentralWidget")
         self.setCentralWidget(central_widget)
 
-        root_layout = QVBoxLayout(central_widget)
-        root_layout.setContentsMargins(0, 0, 0, 0)
-        root_layout.setSpacing(0)
-
-        # 1. Top Navigation Bar
-        self.top_nav = TopNavigation()
-        root_layout.addWidget(self.top_nav)
-
-        # 2. Main Middle Workspace Area (Horizontal: Left Drawer + Stacked Content + Tab Rail + Right Drawer)
+        # Page stack area between the QML top bar and the window bottom.
         self.workspace_container = QWidget()
         self.workspace_container.setObjectName("workspaceContainer")
-        self._page5_grid_backdrop = _Page5GridBackdrop(self.workspace_container)
-        self._page5_grid_backdrop.setGeometry(self.workspace_container.rect())
-        self._page5_grid_backdrop.lower()
-        self._page5_grid_backdrop.hide()
         self.workspace_layout = QHBoxLayout(self.workspace_container)
         self.workspace_layout.setContentsMargins(0, 0, 0, 0)
         self.workspace_layout.setSpacing(0)
-
-        # Analysis uses a fixed Page4-style left dock.  It remains a layout
-        # member only while the Analysis route is active; other routes keep
-        # their existing shell geometry.
-        self.analysis_left_navigation = AnalysisLeftNavigation(
-            self.bootstrap.language_manager,
-            self.workspace_container,
-        )
-        self.analysis_left_navigation.hide()
-        self.workspace_layout.addWidget(
-            self.analysis_left_navigation,
-            0,
-            Qt.AlignmentFlag.AlignBottom,
-        )
-
-        # Central QStackedWidget containing primary workspace pages
         self.bootstrap.stack.setObjectName("primaryWorkspaceStack")
         self.workspace_layout.addWidget(self.bootstrap.stack, stretch=1)
 
-        # Secondary Tab Rail (Right side bookmarks)
-        self.tab_rail = SecondaryTabRail(self.workspace_container)
-        self.tab_rail.hide()
-
-        # Keep the shared assistant object and its existing service wiring for
-        # compatibility, while omitting its visible rail from the application UI.
-        self.gemma4_panel = Gemma4Panel(self.workspace_container)
-        self.gemma4_panel.hide()
-
-        # Floating drawers are children of the workspace, not layout members.
-        self.left_drawer = DrawerPanel(
-            title="Primary Menu",
-            edge="left",
-            parent=self.workspace_container,
-        )
-        self.right_drawer = DrawerPanel(
-            title="Sub-Page Tabs",
-            edge="right",
-            parent=self.workspace_container,
-        )
-        self.left_navigation = PrimaryNavigationList()
-        self.drawer_tab_rail = SecondaryTabRail()
-        self.left_drawer.set_content(self.left_navigation)
-        self.right_drawer.set_content(self.drawer_tab_rail)
-        self._drawer_switcher = None
-
-        # Drawer Coordinator enforcing mutual exclusion
-        self.drawer_coordinator = DrawerCoordinator(self.left_drawer, self.right_drawer)
-
-        root_layout.addWidget(self.workspace_container, stretch=1)
-
-        # 3. Shared bottom workspace control.  It replaces the old split
-        # progress indicator/footer pair with one reusable task surface.
+        # Hidden status bar: its messages are forwarded to the QML shell as
+        # notices.  The activity bar is the hidden task model behind the
+        # top-bar task centre and the Run Monitor page.
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
         self.status_bar.setSizeGripEnabled(False)
+        self.status_bar.hide()
         self.workspace_activity_bar = WorkspaceActivityBar()
-        self.workspace_activity_bar.setMinimumWidth(520)
-        self.status_bar.addWidget(self.workspace_activity_bar, 1)
-
-        # Compatibility handles for existing integrations.  The visible
-        # footer is now WorkspaceActivityBar; FooterStatus remains a hidden
-        # legacy state mirror for callers that still inspect its old labels.
+        self.workspace_activity_bar.setParent(central_widget)
+        self.workspace_activity_bar.hide()
         self.global_task_indicator = self.workspace_activity_bar
-        self.footer_status = FooterStatus()
+
+        self._qml_shell_shortcuts: list[QShortcut] = []
+        self.qml_shell_controller = ShellController(
+            adapter=MainWindowShellAdapter(self),
+            bootstrap=self.bootstrap,
+            activity_bar=self.workspace_activity_bar,
+            include_welcome=True,
+            parent=self,
+        )
+        # Page onboarding tours; "don't show again" is kept per page in QSettings.
+        self.guide_controller = GuideController(
+            store=QSettingsOnboardingStore(QSettings("HMET", "HMET Analyzer")),
+            parent=self,
+        )
+        self.qml_shell_view = ShellView(
+            self.qml_shell_controller, central_widget, guide=self.guide_controller
+        )
+        self.qml_shell_controller.alertActionRequested.connect(self._on_shell_alert_action)
+        # Guard hint "Go to …" buttons switch pages through the shell.
+        from hmet_analyzer.app.viewmodels._navigation import page_navigator
+
+        page_navigator().requested.connect(self.qml_shell_controller.activate)
+        # Run Monitor lists every running task (AOI mapping, Sync, SAM2 ...),
+        # from the same activity bar as the top-bar task centre.
+        bar = self.workspace_activity_bar
+        for task_signal in (bar.task_started, bar.task_updated, bar.task_finished, bar.task_removed):
+            task_signal.connect(self._push_run_monitor_tasks)
+        self._push_run_monitor_tasks()
+
+        shell_root_layout = QHBoxLayout(central_widget)
+        shell_root_layout.setContentsMargins(0, 0, 0, 0)
+        shell_root_layout.setSpacing(0)
+        shell_root_layout.addWidget(self.qml_shell_view.sidebar)
+        right_column = QVBoxLayout()
+        right_column.setContentsMargins(0, 0, 0, 0)
+        right_column.setSpacing(0)
+        right_column.addWidget(self.qml_shell_view.top_bar)
+        right_column.addWidget(self.workspace_container, stretch=1)
+        shell_root_layout.addLayout(right_column, stretch=1)
+
+        self.status_bar.messageChanged.connect(self._forward_status_message_to_shell)
+        self._install_qml_shell_shortcuts()
         self.bootstrap.analysis_workspace.aoi_page.set_inline_mapping_progress_visible(False)
 
-    def setup_connections(self) -> None:
-        # Route requests from Top Navigation -> Router
-        self.top_nav.route_requested.connect(self._request_primary_route)
-        self.top_nav.current_results_export_requested.connect(
-            self._on_current_results_export_requested
-        )
-        self.top_nav.toggle_left_drawer.connect(self.drawer_coordinator.toggle_left)
-        self.top_nav.toggle_right_drawer.connect(self.drawer_coordinator.toggle_right)
-        self.left_navigation.route_requested.connect(self._request_primary_route)
-        self.tab_rail.tab_selected.connect(self._on_secondary_tab_selected)
-        self.tab_rail.width_changed.connect(self._on_tab_rail_width_changed)
-        self.drawer_tab_rail.tab_selected.connect(self._on_drawer_tab_selected)
-        # The Statistics page reuses the shared Analysis dock.  Its non-
-        # statistics entries must first leave the RESULTS primary route;
-        # switching only the hidden AnalysisWorkspace stack would otherwise
-        # leave Page9 visible and make the dock appear unresponsive.
-        self.analysis_left_navigation.tab_selected.connect(
-            self._on_analysis_dock_tab_selected
-        )
-        self.analysis_left_navigation.statistics_requested.connect(
-            lambda: self._request_primary_route(PrimaryRoute.RESULTS)
-        )
-        self.gemma4_panel.width_changed.connect(self._on_gemma4_width_changed)
+    def _forward_status_message_to_shell(self, message: str) -> None:
+        if self.qml_shell_controller is None:
+            return
+        text = str(message or "").strip()
+        if text:
+            self.qml_shell_controller.notify("info", text)
 
+    def _install_qml_shell_shortcuts(self) -> None:
+        if self.qml_shell_controller is None:
+            return
+        for index, key in enumerate(self.qml_shell_controller.leaf_keys()[:9], start=1):
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{index}"), self)
+            shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+            shortcut.activated.connect(
+                lambda k=key: self.qml_shell_controller.activate(k)
+            )
+            self._qml_shell_shortcuts.append(shortcut)
+        collapse_shortcut = QShortcut(QKeySequence("Ctrl+B"), self)
+        collapse_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        collapse_shortcut.activated.connect(self.qml_shell_controller.toggleCollapsed)
+        self._qml_shell_shortcuts.append(collapse_shortcut)
+        # F1 replays the current page's tour, ignoring "don't show again".
+        guide_shortcut = QShortcut(QKeySequence("F1"), self)
+        guide_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        guide_shortcut.activated.connect(
+            lambda: self.guide_controller.start(self.qml_shell_controller.currentKey)
+        )
+        self._qml_shell_shortcuts.append(guide_shortcut)
+
+    def setup_connections(self) -> None:
         # Router route_changed -> UI updates
         self.router.route_changed.connect(self._on_route_changed)
         self.router.route_blocked.connect(self._on_route_blocked)
 
         # State project_changed -> Top Nav label
         self.state.project_changed.connect(self._on_active_project_changed)
-        self.state.project_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.state.recording_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
 
         # Welcome page buttons
         self.bootstrap.welcome_page.create_requested.connect(
@@ -418,6 +401,10 @@ class MainWindow(QMainWindow):
         self.bootstrap.welcome_page.open_requested.connect(
             self._open_existing_project
         )
+        if hasattr(self.bootstrap.welcome_page, "settings_requested"):
+            self.bootstrap.welcome_page.settings_requested.connect(
+                lambda: self._request_primary_route(PrimaryRoute.SETTINGS)
+            )
         self.bootstrap.project_workspace.enter_analysis_requested.connect(
             lambda: self.router.navigate(PrimaryRoute.ANALYSIS)
         )
@@ -460,84 +447,10 @@ class MainWindow(QMainWindow):
         self.bootstrap.analysis_controller.task_state_changed.connect(
             self._on_project_task_state
         )
-        self.bootstrap.analysis_controller.task_state_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.analysis_controller.step_states_updated.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
         self.bootstrap.analysis_controller.error_occurred.connect(
             lambda error: self.status_bar.showMessage(
                 f"{error.title}: {error.message}"
             )
-        )
-        self.bootstrap.analysis_workspace.secondary_tabs_changed.connect(
-            self._refresh_current_secondary_tabs
-        )
-        self.bootstrap.analysis_workspace.sub_page_changed.connect(
-            lambda _index: self._schedule_analysis_navigation_position()
-        )
-        self.bootstrap.analysis_workspace.sub_page_changed.connect(
-            lambda _index: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.analysis_workspace.event_detection_page.visual_event_combo.currentIndexChanged.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.sync_preview_controller.gaze_transfer_state_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.analysis_workspace.sync_preview_page.subject_selected.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        for signal_name in (
-            "gaze_transfer_started",
-            "gaze_transfer_finished",
-            "gaze_transfer_cancelled",
-            "gaze_transfer_error",
-            "alignment_started",
-            "alignment_finished",
-            "alignment_cancelled",
-            "alignment_error",
-        ):
-            signal = getattr(self.bootstrap.sync_preview_controller, signal_name, None)
-            if signal is not None:
-                signal.connect(lambda *_args: self._refresh_current_results_export_button())
-        epoch_controller = self.bootstrap.epoch_labeling_controller
-        epoch_controller.section_revision_loaded.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        epoch_controller.save_state_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        epoch_page = self.bootstrap.analysis_workspace.epoch_labeling_page
-        epoch_page.analysis_source_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        epoch_page.recording_selected.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        epoch_page.draft_state_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        review_page = self.bootstrap.analysis_workspace.aoi_review_page
-        aoi_page = self.bootstrap.analysis_workspace.aoi_page
-        aoi_page.recording_selected.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        aoi_page.analysis_source_changed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        review_page.recording_selected.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        review_page.review_version_selected.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.review_controller.review_session_summary_loaded.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.review_controller.review_version_history_loaded.connect(
-            lambda *_args: self._refresh_current_results_export_button()
         )
         self.bootstrap.create_project_controller.state_changed.connect(
             self._set_footer_state
@@ -631,18 +544,6 @@ class MainWindow(QMainWindow):
         self.bootstrap.aoi_controller.fixation_attribution_batch_finished.connect(
             self._on_aoi_mapping_batch_finished
         )
-        self.bootstrap.aoi_controller.fixation_attribution_started.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.aoi_controller.fixation_attribution_completed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.aoi_controller.fixation_attribution_failed.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
-        self.bootstrap.aoi_controller.fixation_attribution_cancelled.connect(
-            lambda *_args: self._refresh_current_results_export_button()
-        )
         self.bootstrap.aoi_tracking_controller.tracking_started.connect(
             self._on_tracking_started
         )
@@ -703,8 +604,7 @@ class MainWindow(QMainWindow):
         self.bootstrap.language_manager.language_changed.connect(self._apply_language)
         self._apply_language(self.bootstrap.language_manager.language)
         self._connect_reserved_actions()
-
-        self._refresh_current_results_export_button()
+        self._connect_current_results_export()
 
     def _current_results_export_context(self) -> CurrentResultExportContext | None:
         """Capture the active page's immutable result identity for export."""
@@ -714,7 +614,7 @@ class MainWindow(QMainWindow):
         if not project_id:
             return None
 
-        if index == 1:
+        if index == AnalysisPage.EVENTS:
             page = workspace.event_detection_page
             recording_id = str(
                 page._visual_recording_id or page._current_recording_id or ""
@@ -751,7 +651,7 @@ class MainWindow(QMainWindow):
                 status=event_status,
             )
 
-        if index == 2:
+        if index == AnalysisPage.SYNC:
             controller = self.bootstrap.sync_preview_controller
             recording_id = self._sync_export_recording_id()
             transfer = controller._current_gaze_transfer
@@ -791,7 +691,7 @@ class MainWindow(QMainWindow):
                 status="running" if sync_running else str(getattr(transfer, "status", "") or ""),
             )
 
-        if index == 7:
+        if index == AnalysisPage.AOI_REVIEW:
             # AOI results are exported from the Mapping review page only; the
             # adapter enables it once the shown version is fully reviewed and
             # published.
@@ -800,7 +700,11 @@ class MainWindow(QMainWindow):
             source_id = review_page.analysis_source_id_for_recording(
                 recording_id
             ) if recording_id else ""
-            summary = review_page.review_operation_panel.settlement_panel.summary
+            summary = (
+                review_page.settlement_summary()
+                if hasattr(review_page, "settlement_summary")
+                else review_page.review_operation_panel.settlement_panel.summary
+            )
             mapping_run_id = str(review_page.review_mapping_run_id or "")
             version_id = str(review_page.review_display_version_id or "")
             aoi_running = bool(
@@ -831,7 +735,7 @@ class MainWindow(QMainWindow):
                 ),
             )
 
-        if index == 6:
+        if index == AnalysisPage.EPOCH:
             controller = self.bootstrap.epoch_labeling_controller
             page = workspace.epoch_labeling_page
             revision = getattr(page, "_section_revision", None)
@@ -857,7 +761,11 @@ class MainWindow(QMainWindow):
             review_source_id = review_page.analysis_source_id_for_recording(
                 review_recording_id
             ) if review_recording_id else ""
-            summary = review_page.review_operation_panel.settlement_panel.summary
+            summary = (
+                review_page.settlement_summary()
+                if hasattr(review_page, "settlement_summary")
+                else review_page.review_operation_panel.settlement_panel.summary
+            )
             summary_complete = bool(
                 summary is not None
                 and str(getattr(summary, "head_version_id", "") or "")
@@ -903,8 +811,7 @@ class MainWindow(QMainWindow):
         """Recording highlighted in the sync page's left list."""
         page = self.bootstrap.analysis_workspace.sync_preview_page
         for candidate in (
-            getattr(page, "_selected_subject_id", None),
-            getattr(page, "_active_recording_id", None),
+            getattr(page, "_selected_recording_id", None),
             getattr(self.bootstrap.sync_preview_controller, "_active_recording_id", None),
             self.state.active_recording_id,
         ):
@@ -913,65 +820,159 @@ class MainWindow(QMainWindow):
                 return value
         return ""
 
-    def _refresh_current_results_export_button(self) -> None:
-        if not hasattr(self, "top_nav"):
+    _EXPORT_PAGES = frozenset({
+        AnalysisPage.EVENTS,
+        AnalysisPage.SYNC,
+        AnalysisPage.AOI_DEFINE,
+        AnalysisPage.AOI_REVIEW,
+        AnalysisPage.EPOCH,
+    })
+    _EXPORT_HINTS = {
+        CurrentResultKind.EVENT: QT_TRANSLATE_NOOP(
+            "MainWindow", "Export the selected event-detection run of this recording as CSV"
+        ),
+        CurrentResultKind.SYNC: QT_TRANSLATE_NOOP(
+            "MainWindow", "Export the synced gaze of this recording as CSV"
+        ),
+        CurrentResultKind.AOI: QT_TRANSLATE_NOOP(
+            "MainWindow", "Export the published AOI mapping of this recording as CSV"
+        ),
+        CurrentResultKind.EPOCH: QT_TRANSLATE_NOOP(
+            "MainWindow", "Export the samples of this recording with their Epoch labels as CSV"
+        ),
+    }
+
+    def _connect_current_results_export(self) -> None:
+        """Top-bar export button: availability follows the analysis page state."""
+        shell = self.qml_shell_controller
+        shell.exportCurrentResultsRequested.connect(self._on_current_results_export_requested)
+        refresh = lambda *_args: self._schedule_current_results_export_refresh()  # noqa: E731
+        workspace = self.bootstrap.analysis_workspace
+        sources = [
+            self.state.project_changed,
+            self.state.recording_changed,
+            self.bootstrap.language_manager.language_changed,
+            workspace.sub_page_changed,
+            self.bootstrap.analysis_controller.task_state_changed,
+            self.bootstrap.analysis_controller.step_states_updated,
+            self.bootstrap.sync_preview_controller.gaze_transfer_state_changed,
+            self.bootstrap.epoch_labeling_controller.section_revision_loaded,
+            self.bootstrap.epoch_labeling_controller.save_state_changed,
+            self.bootstrap.review_controller.review_session_summary_loaded,
+            self.bootstrap.review_controller.review_version_history_loaded,
+        ]
+        for owner, names in (
+            (workspace.event_detection_page, ("visual_event_run_changed",)),
+            (workspace.sync_preview_page, ("subject_selected",)),
+            (workspace.epoch_labeling_page, (
+                "analysis_source_changed", "recording_selected", "draft_state_changed",
+            )),
+            (workspace.aoi_page, ("recording_selected", "analysis_source_changed")),
+            (workspace.aoi_review_page, ("recording_selected", "review_version_selected")),
+            (self.bootstrap.sync_preview_controller, (
+                "gaze_transfer_started", "gaze_transfer_finished",
+                "gaze_transfer_cancelled", "gaze_transfer_error",
+                "alignment_started", "alignment_finished",
+                "alignment_cancelled", "alignment_error",
+            )),
+            (self.bootstrap.aoi_controller, (
+                "fixation_attribution_started", "fixation_attribution_completed",
+                "fixation_attribution_failed", "fixation_attribution_cancelled",
+            )),
+        ):
+            for name in names:
+                signal = getattr(owner, name, None)
+                if signal is not None:
+                    sources.append(signal)
+        for signal in sources:
+            signal.connect(refresh)
+        self._schedule_current_results_export_refresh()
+
+    def _schedule_current_results_export_refresh(self) -> None:
+        timer = getattr(self, "_export_state_timer", None)
+        if timer is not None:
+            timer.start()
+
+    def _refresh_current_results_export_state(self) -> None:
+        shell = getattr(self, "qml_shell_controller", None)
+        if shell is None:
             return
-        workspace = getattr(self.bootstrap, "analysis_workspace", None)
-        index = workspace.stack.currentIndex() if workspace is not None else -1
-        supported_page = index in {1, 2, 3, 6, 7}
-        visible = (
-            self.router.current_route == PrimaryRoute.ANALYSIS
-            and supported_page
-        )
-        if not visible:
-            self.top_nav.set_current_results_export_state(
-                visible=False, enabled=False, tooltip="无可以导出项"
-            )
+        workspace = self.bootstrap.analysis_workspace
+        index = workspace.stack.currentIndex()
+        if self.router.current_route != PrimaryRoute.ANALYSIS or index not in self._EXPORT_PAGES:
+            shell.set_export_state(visible=False, enabled=False)
             return
-        if index == 3:
-            # AOI definition has no exportable result of its own.
-            self.top_nav.set_current_results_export_state(
+        if self._current_results_export_cancellation is not None:
+            shell.set_export_state(
                 visible=True,
                 enabled=False,
-                tooltip="AOI 定义页不导出结果\n请在 Mapping 审核页完成审核后导出",
+                busy=True,
+                hint=QCoreApplication.translate("MainWindow", "Exporting the current results…"),
             )
             return
-        service = getattr(self.bootstrap, "current_results_export_service", None)
-        context = self._current_results_export_context()
-        availability = service.inspect(context) if service is not None and context else None
-        enabled = bool(availability and availability.available)
-        tooltip = "可导出当前计算结果" if enabled else (
-            "无可以导出项"
-            + (
-                f"\n{availability.reason}"
-                if availability is not None and availability.reason
-                else ""
+        if index == AnalysisPage.AOI_DEFINE:
+            shell.set_export_state(
+                visible=True,
+                enabled=False,
+                hint=QCoreApplication.translate(
+                    "MainWindow",
+                    "AOI definition has no results to export.\n"
+                    "Export from AOI Review once the mapping is reviewed and published.",
+                ),
             )
-        )
-        if self._current_results_export_cancellation is not None:
-            enabled = False
-            tooltip = "正在导出当前计算结果…"
-        self.top_nav.set_current_results_export_state(
-            visible=True, enabled=enabled, tooltip=tooltip
-        )
+            return
+        availability = self._current_results_export_availability()
+        if availability is not None and availability.available:
+            kind = availability.snapshot.context.kind
+            shell.set_export_state(
+                visible=True,
+                enabled=True,
+                hint=QCoreApplication.translate("MainWindow", self._EXPORT_HINTS[kind]),
+            )
+            return
+        hint = QCoreApplication.translate("MainWindow", "Nothing to export yet")
+        reason = str(getattr(availability, "reason", "") or "")
+        if reason:
+            hint = f"{hint}\n{reason}"
+        shell.set_export_state(visible=True, enabled=False, hint=hint)
+
+    def _current_results_export_availability(self):
+        service = getattr(self.bootstrap, "current_results_export_service", None)
+        if service is None:
+            return None
+        try:
+            context = self._current_results_export_context()
+            return service.inspect(context) if context is not None else None
+        except Exception as error:  # page state mid-reload must not break the shell
+            log_event(
+                "results.export_inspect_failed",
+                "Current-results export availability check failed",
+                level="WARNING",
+                exc=error,
+            )
+            return None
 
     def _on_current_results_export_requested(self) -> None:
         service = getattr(self.bootstrap, "current_results_export_service", None)
         context = self._current_results_export_context()
         if service is None or context is None:
-            self._refresh_current_results_export_button()
+            self._refresh_current_results_export_state()
             return
         availability = service.inspect(context)
         snapshot = availability.snapshot
         if not availability.available or snapshot is None:
-            self._refresh_current_results_export_button()
+            # State changed since the button was enabled: say why, then refresh it.
+            self._refresh_current_results_export_state()
+            reason = str(availability.reason or "")
+            if reason:
+                self.qml_shell_controller.notify("error", reason)
             return
         default_path = str(Path(snapshot.file_stem + ".csv"))
         selected_path, _ = QFileDialog.getSaveFileName(
             self,
-            "导出当前计算结果",
+            QCoreApplication.translate("MainWindow", "Export current results"),
             default_path,
-            "CSV 文件 (*.csv)",
+            QCoreApplication.translate("MainWindow", "CSV files (*.csv)"),
         )
         if not selected_path:
             return
@@ -982,8 +983,8 @@ class MainWindow(QMainWindow):
         if target.exists():
             answer = QMessageBox.question(
                 self,
-                "确认覆盖",
-                f"文件已存在，是否覆盖？\n{target}",
+                QCoreApplication.translate("MainWindow", "Confirm overwrite"),
+                QCoreApplication.translate("MainWindow", 'The file already exists. Overwrite it?\n{target}').format(target=target),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -993,13 +994,13 @@ class MainWindow(QMainWindow):
 
         cancellation = V01CancellationBridge()
         progress = QProgressDialog(
-            "正在导出当前计算结果…",
-            "取消",
+            QCoreApplication.translate("MainWindow", "Exporting the current results…"),
+            QCoreApplication.translate("MainWindow", "Cancel"),
             0,
             0,
             self,
         )
-        progress.setWindowTitle("导出当前计算结果")
+        progress.setWindowTitle(QCoreApplication.translate("MainWindow", "Export current results"))
         progress.setObjectName("currentResultsExportProgressDialog")
         progress.setMinimumWidth(360)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -1007,7 +1008,7 @@ class MainWindow(QMainWindow):
         progress.canceled.connect(cancellation.request_cancel)
         self._current_results_export_cancellation = cancellation
         self._current_results_export_progress_dialog = progress
-        self._refresh_current_results_export_button()
+        self._refresh_current_results_export_state()
         progress.show()
 
         def close_progress() -> None:
@@ -1017,26 +1018,25 @@ class MainWindow(QMainWindow):
                 dialog.deleteLater()
             self._current_results_export_progress_dialog = None
             self._current_results_export_cancellation = None
-            self._refresh_current_results_export_button()
+            self._refresh_current_results_export_state()
 
         def succeeded(_task_id: str, receipt: object) -> None:
             close_progress()
             QMessageBox.information(
                 self,
-                "导出完成",
-                f"已导出 {getattr(receipt, 'row_count', 0):,} 条逐样本记录。\n"
-                f"{getattr(receipt, 'output_path', str(target))}",
+                QCoreApplication.translate("MainWindow", "Export finished"),
+                QCoreApplication.translate("MainWindow", 'Exported {receipt:,} per-sample records.\n{receipt2}').format(receipt=getattr(receipt, 'row_count', 0), receipt2=getattr(receipt, 'output_path', str(target))),
             )
 
         def failed(_task_id: str, error: object) -> None:
             close_progress()
-            title = str(getattr(error, "title", "导出失败") or "导出失败")
-            message = str(getattr(error, "message", "当前结果无法导出") or "当前结果无法导出")
+            title = str(getattr(error, "title", "") or QCoreApplication.translate("MainWindow", "Export failed"))
+            message = str(getattr(error, "message", "") or QCoreApplication.translate("MainWindow", "The current results cannot be exported"))
             QMessageBox.critical(self, title, message)
 
         def cancelled(_task_id: str) -> None:
             close_progress()
-            self.status_bar.showMessage("已取消导出当前计算结果", 5000)
+            self.status_bar.showMessage(QCoreApplication.translate("MainWindow", "Export of the current results cancelled"), 5000)
 
         try:
             self.bootstrap.task_runner.submit(
@@ -1062,7 +1062,7 @@ class MainWindow(QMainWindow):
                 target=str(target),
             )
             close_progress()
-            QMessageBox.critical(self, "导出失败", str(error))
+            QMessageBox.critical(self, QCoreApplication.translate("MainWindow", "Export failed"), str(error))
 
     def _show_create_project(self, *, return_to_selection: bool = False) -> None:
         log_event("ui.create_project_requested", "Create project surface requested", level="INFO")
@@ -1097,8 +1097,8 @@ class MainWindow(QMainWindow):
             return False
         answer = QMessageBox.question(
             self,
-            "Unsaved settings",
-            "You have unsaved setting changes. Apply them before leaving?",
+            QCoreApplication.translate("MainWindow", "Unsaved settings"),
+            QCoreApplication.translate("MainWindow", "You have unsaved setting changes. Apply them before leaving?"),
             QMessageBox.StandardButton.Apply
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
@@ -1132,18 +1132,12 @@ class MainWindow(QMainWindow):
 
     def _apply_language(self, _language) -> None:
         """Translate shell-level controls that are outside the Bootstrap stack."""
-        self.bootstrap.language_manager.apply_to(self.top_nav)
-        self.bootstrap.language_manager.apply_to(self.footer_status)
-        route_name = translate(
-            self.router.current_route.capitalize(), self.bootstrap.language_manager.language
-        )
+        route_name = _route_label(self.router.current_route)
         self.workspace_activity_bar.set_workspace(
             route_name,
-            prefix=translate("Workspace", self.bootstrap.language_manager.language),
+            prefix=_workspace_prefix(),
         )
         self.status_bar.clearMessage()
-        self._refresh_current_secondary_tabs()
-        self._translate_secondary_rail_labels()
 
     def _connect_reserved_actions(self) -> None:
         """Expose unfinished feature buttons without pretending the backend exists."""
@@ -1169,16 +1163,6 @@ class MainWindow(QMainWindow):
         analysis.aoi_page.new_aoi_requested.connect(
             lambda: self._emit_reserved_action("analysis.aoi.new_draft", None)
         )
-        analysis.external_camera_page.save_requested.connect(
-            lambda payload: self._emit_reserved_action(
-                "analysis.external_camera.save_config", payload
-            )
-        )
-        analysis.external_camera_page.external_video_requested.connect(
-            lambda: self._emit_reserved_action(
-                "analysis.external_camera.select_video", None
-            )
-        )
         analysis.run_monitor_page.refresh_requested.connect(
             lambda: self._emit_reserved_action("analysis.run_monitor.refresh", None)
         )
@@ -1192,7 +1176,7 @@ class MainWindow(QMainWindow):
     def _emit_reserved_action(self, action_id: str, payload: object) -> None:
         self.reserved_action_requested.emit(action_id, payload)
         self.status_bar.showMessage(
-            f"功能接口已预留：{action_id}（尚未接入后端）", 5000
+            QCoreApplication.translate("MainWindow", "Placeholder: {action_id} (not connected to the backend yet)").format(action_id=action_id), 5000
         )
 
     def _open_photo_aoi_dialog(self) -> None:
@@ -1205,8 +1189,8 @@ class MainWindow(QMainWindow):
         if project_context is None:
             QMessageBox.warning(
                 self,
-                "照片 AOI",
-                "请先打开一个现有项目，再编辑照片 AOI。",
+                QCoreApplication.translate("MainWindow", "Photo AOI"),
+                QCoreApplication.translate("MainWindow", "Open an existing project before editing a photo AOI."),
             )
             return
         recording_id = str(
@@ -1215,8 +1199,8 @@ class MainWindow(QMainWindow):
         if not recording_id:
             QMessageBox.warning(
                 self,
-                "照片 AOI",
-                "请先选择当前 recording，再编辑照片 AOI。",
+                QCoreApplication.translate("MainWindow", "Photo AOI"),
+                QCoreApplication.translate("MainWindow", "Select the current recording before editing a photo AOI."),
             )
             return
         selection_page = self.bootstrap.project_workspace.project_selection_page
@@ -1224,8 +1208,8 @@ class MainWindow(QMainWindow):
         if project_path is None or not project_path.is_dir():
             QMessageBox.warning(
                 self,
-                "照片 AOI",
-                "无法解析当前项目的实际目录，照片草稿未启动。",
+                QCoreApplication.translate("MainWindow", "Photo AOI"),
+                QCoreApplication.translate("MainWindow", "Cannot resolve the project's actual folder; the photo draft was not started."),
             )
             return
         available_recording_ids = tuple(
@@ -1275,44 +1259,8 @@ class MainWindow(QMainWindow):
 
     def _on_photo_checkpoint_cleanup_failed(self, _draft_id: str, message: str) -> None:
         self.status_bar.showMessage(
-            f"\u7167\u7247 AOI \u5df2\u4fdd\u5b58\uff0c\u4f46\u4e34\u65f6\u8349\u7a3f\u6e05\u7406\u5931\u8d25\uff1a{message}", 15000
+            QCoreApplication.translate("MainWindow", "The photo AOI was saved, but cleaning up its temporary draft failed: {message}").format(message=message), 15000
         )
-    def _install_workspace_click_filters(self) -> None:
-        """Allow a click in the work area to dismiss either narrow-screen drawer."""
-        targets = [self.workspace_container, self.bootstrap.stack]
-        targets.extend(self.bootstrap.stack.findChildren(QWidget))
-        self._workspace_click_targets = targets
-        for target in targets:
-            target.installEventFilter(self)
-
-    def eventFilter(self, watched, event) -> bool:
-        # PySide can deliver non-QEvent payloads during teardown/layout
-        # bookkeeping. They are not actionable input events.
-        if not isinstance(event, QEvent):
-            return False
-        is_navigation_reference = isinstance(watched, QWidget) and watched.objectName() in {
-            "eventPage5RecordingsCard",
-            "aoiPage6RecordingsCard",
-            "page7RecordingsCard",
-            "page10RecordingsCard",
-        }
-        if (
-            event.type() == QEvent.Type.Resize
-            and not self.analysis_left_navigation.isHidden()
-            and (watched is self.workspace_container or is_navigation_reference)
-        ):
-            # The page can adjust its reference card after the window and
-            # workspace have already resized (for example, Page5 clamps its
-            # cards to the final scroll viewport height). Reposition after
-            # that card's own layout has settled as well.
-            self._schedule_analysis_navigation_position()
-        if (
-            event.type() == QEvent.Type.MouseButtonPress
-            and (self.left_drawer.isVisible() or self.right_drawer.isVisible())
-        ):
-            self.drawer_coordinator.close_all()
-        return super().eventFilter(watched, event)
-
     def _open_existing_project(self, project_path: Path) -> None:
         if self._project_open_pending:
             return
@@ -1323,8 +1271,8 @@ class MainWindow(QMainWindow):
             project_path=str(project_path),
         )
         self._project_open_pending = True
-        self.bootstrap.welcome_page.set_project_opening(True, stage_text="正在解析项目路径…")
-        self.status_bar.showMessage("正在打开项目…")
+        self.bootstrap.welcome_page.set_project_opening(True, stage_text=QCoreApplication.translate("MainWindow", "Resolving project path…"))
+        self.status_bar.showMessage(QCoreApplication.translate("MainWindow", "Opening project…"))
         accepted = self.bootstrap.open_existing_project(
             project_path,
             on_opened=lambda: self._on_welcome_project_opened(project_path),
@@ -1349,10 +1297,10 @@ class MainWindow(QMainWindow):
                 self.bootstrap.welcome_page.set_stage_progress(
                     event.completed, event.total, event.stage_text
                 )
-            self.status_bar.showMessage(event.stage_text or "正在打开项目…")
+            self.status_bar.showMessage(event.stage_text or QCoreApplication.translate("MainWindow", "Opening project…"))
         elif event.kind == "finished" and not event.success:
-            message = event.error_message or "打开项目失败。"
-            self.status_bar.showMessage(f"无法打开项目：{message}")
+            message = event.error_message or QCoreApplication.translate("MainWindow", "Opening the project failed.")
+            self.status_bar.showMessage(QCoreApplication.translate("MainWindow", "Cannot open the project: {message}").format(message=message))
             self._finish_welcome_project_open(clear_status=False)
 
     def _on_welcome_project_opened(self, project_path: Path) -> None:
@@ -1435,12 +1383,10 @@ class MainWindow(QMainWindow):
         event_projection_id = str(getattr(prepared, "event_projection_id", "") or "")
         if source_kind == "synced_external":
             event_label = (
-                f"同步事件链路：transfer {transfer_run_id or '—'} · "
-                f"alignment {alignment_id or '—'} · "
-                f"projection {event_projection_id or event_run_id or '—'}"
+                QCoreApplication.translate("MainWindow", "Synced event chain: transfer {value} · alignment {value2} · projection {value3}").format(value=transfer_run_id or '—', value2=alignment_id or '—', value3=event_projection_id or event_run_id or '—')
             )
         else:
-            event_label = f"原生 Event run：{event_run_id or '—'}"
+            event_label = QCoreApplication.translate("MainWindow", "Native event run: {value}").format(value=event_run_id or '—')
         return "\n".join(
             (
                 f"Project：{getattr(prepared, 'project_id', '—') or '—'}",
@@ -1453,7 +1399,7 @@ class MainWindow(QMainWindow):
                     f"Device {getattr(prepared, 'device_resolved', 'CUDA')}"
                 ),
                 f"Source video SHA-256：{source_hash or 'unavailable'}",
-                "顶部 Event 选择仅用于视频预览，不改变本次 V3 Mapping 输入。",
+                QCoreApplication.translate("MainWindow", "The Event selection at the top only affects the video preview, not this V3 mapping input."),
             )
         )
 
@@ -1465,13 +1411,13 @@ class MainWindow(QMainWindow):
             missing_lines = []
             for item in missing:
                 if hasattr(item, "get"):
-                    role = str(item.get("role", "") or "").strip() or "资源"
+                    role = str(item.get("role", "") or "").strip() or QCoreApplication.translate("MainWindow", "Resources")
                     detail = str(item.get("detail", "") or "").strip()
                     missing_lines.append(f"Missing：{role}: {detail}")
                 else:
                     missing_lines.append(f"Missing：{item}")
         else:
-            missing_lines = ["Missing：无"]
+            missing_lines = [QCoreApplication.translate("MainWindow", "Missing: none")]
         return "\n".join(
             (
                 f"Project：{getattr(view, 'project_id', '—') or '—'}",
@@ -1484,7 +1430,7 @@ class MainWindow(QMainWindow):
                 ),
                 *missing_lines,
                 f"Revision：{int(getattr(view, 'revision', 0) or 0)}",
-                "顶部 Event 选择仅用于视频预览，不改变本次 V3 Mapping 输入。",
+                QCoreApplication.translate("MainWindow", "The Event selection at the top only affects the video preview, not this V3 mapping input."),
             )
         )
 
@@ -1518,12 +1464,16 @@ class MainWindow(QMainWindow):
         )
         if not selected:
             return self._current_recording_label()
+        label_of = getattr(page, "recording_label", None)
         label_map = getattr(page, "_recording_label_by_id", None) or {}
-        labels = [str(label_map.get(rid, rid)).strip() for rid in selected]
+        labels = [
+            str(label_of(rid) if callable(label_of) else label_map.get(rid, rid)).strip()
+            for rid in selected
+        ]
         if len(labels) == 1:
             return labels[0] or None
         shown = "、".join(labels[:3]) + ("…" if len(labels) > 3 else "")
-        return f"批量 {len(labels)} 条录制：{shown}"
+        return QCoreApplication.translate("MainWindow", "Batch of {labels} recordings: {shown}").format(labels=len(labels), shown=shown)
 
     def _humanize_mapping_stage(self, stage: str) -> str:
         """Render recording keys inside stage text as batch labels."""
@@ -1534,6 +1484,20 @@ class MainWindow(QMainWindow):
             if rid and rid in text and label:
                 text = text.replace(rid, label)
         return text
+
+    def _aoi_mapping_details(self, summary: str, stage_label: str) -> str:
+        lines = [summary]
+        if stage_label:
+            lines.append(QCoreApplication.translate("MainWindow", "Current stage: {stage_label}").format(stage_label=stage_label))
+        if self._aoi_mapping_input_details:
+            lines.extend(("", self._aoi_mapping_input_details))
+        return "\n".join(lines)
+
+    def _push_run_monitor_tasks(self, *_args: object) -> None:
+        page = getattr(self.bootstrap.analysis_workspace, "run_monitor_page", None)
+        setter = getattr(page, "set_active_tasks", None)
+        if callable(setter):
+            setter(activity_task_rows(self.workspace_activity_bar))
 
     def _on_aoi_mapping_started(self, task_id: str) -> None:
         """Publish AOI fixation mapping in the shared bottom workspace."""
@@ -1553,19 +1517,19 @@ class MainWindow(QMainWindow):
         )
         self._aoi_mapping_recording_label = self._aoi_mapping_run_recording_label()
         self._aoi_mapping_last_progress = 0
+        self._aoi_mapping_started_at = time.monotonic()
         self.status_bar.clearMessage()
+        # Title "AOI Mapping · <recording>"; the first detail line is the live
+        # progress summary (the task centre and Run Monitor show only that line).
         self.workspace_activity_bar.start_task(
             self._aoi_mapping_task_id,
             workspace=self._current_workspace_name(),
-            message="正在运行",
+            message="AOI Mapping",
             progress=0,
             status="running",
             project_name=self._current_project_name(),
             recording_label=self._aoi_mapping_recording_label,
-            details=(
-                self._aoi_mapping_input_details
-                or "YOLO V3 · CUDA · 使用 AOI Library 解析后的 source、Event lineage 与 AOI reference"
-            ),
+            details=self._aoi_mapping_details(QCoreApplication.translate("MainWindow", "Preparing · elapsed 00:00 · time left: estimating…"), ""),
         )
         self._set_footer_state("running")
 
@@ -1574,24 +1538,22 @@ class MainWindow(QMainWindow):
         task_id = self._aoi_mapping_task_id
         if not task_id:
             return
-        value = max(0, min(100, int(percent)))
+        progress = parse_progress(percent, stage)
+        value = max(0, min(100, int(round(progress.fraction * 100))))
         value = max(self._aoi_mapping_last_progress, value)
         self._aoi_mapping_last_progress = value
         stage_label = self._format_aoi_mapping_stage(self._humanize_mapping_stage(stage))
+        started_at = getattr(self, "_aoi_mapping_started_at", None) or time.monotonic()
+        summary = progress_summary(progress, time.monotonic() - started_at)
         self.workspace_activity_bar.update_task(
             task_id,
             workspace=self._current_workspace_name(),
-            message=stage_label,
+            message="AOI Mapping",
             progress=value,
             status="cancelling" if str(stage).upper() == "CANCELLING" else "running",
             project_name=self._current_project_name(),
             recording_label=self._aoi_mapping_recording_label,
-            details=(
-                f"{self._aoi_mapping_input_details}\n\n"
-                f"当前阶段：{stage_label} · {value}%"
-                if self._aoi_mapping_input_details
-                else f"{self._aoi_mapping_recording_label or '当前 recording'} · {stage_label} · {value}%"
-            ),
+            details=self._aoi_mapping_details(summary, stage_label),
         )
         self._set_footer_state("running")
 
@@ -1603,7 +1565,7 @@ class MainWindow(QMainWindow):
         fixation_count = int(getattr(result, "fixation_count", 0) or 0)
         candidate_count = int(getattr(result, "candidate_count", 0) or 0)
         aoi_runs = tuple(getattr(result, "aoi_runs", ()) or ())
-        summary = f"运行完成 · fixation {fixation_count} · 候选 {candidate_count}"
+        summary = QCoreApplication.translate("MainWindow", "Run finished · fixations {fixation_count} · candidates {candidate_count}").format(fixation_count=fixation_count, candidate_count=candidate_count)
         if aoi_runs:
             completed = sum(
                 1
@@ -1617,8 +1579,7 @@ class MainWindow(QMainWindow):
             progress=100,
             status="idle",
             details=(
-                f"{self._aoi_mapping_input_details}\n\n"
-                f"运行结果：{getattr(result, 'message', '') or summary}"
+                QCoreApplication.translate("MainWindow", '{aoi_mapping_input_details}\n\nRun result: {value}').format(aoi_mapping_input_details=self._aoi_mapping_input_details, value=getattr(result, 'message', '') or summary)
                 if self._aoi_mapping_input_details
                 else str(getattr(result, "message", "") or summary)
             ),
@@ -1646,12 +1607,12 @@ class MainWindow(QMainWindow):
         """Show AOI mapping failures in the shared row without hijacking SAM."""
         if not self._aoi_mapping_task_id or str(task_id) != self._aoi_mapping_task_id:
             return
-        message = str(getattr(error, "message", error) or "运行失败")
+        message = str(getattr(error, "message", error) or QCoreApplication.translate("MainWindow", "Run failed"))
         self.workspace_activity_bar.fail_task(
             self._aoi_mapping_task_id,
-            message="运行失败",
+            message=QCoreApplication.translate("MainWindow", "Run failed"),
             details=(
-                f"{self._aoi_mapping_input_details}\n\n运行错误：{message}"
+                QCoreApplication.translate("MainWindow", '{aoi_mapping_input_details}\n\nRun error: {message}').format(aoi_mapping_input_details=self._aoi_mapping_input_details, message=message)
                 if self._aoi_mapping_input_details
                 else message
             ),
@@ -1669,12 +1630,12 @@ class MainWindow(QMainWindow):
             return
         self.workspace_activity_bar.cancel_task(
             self._aoi_mapping_task_id,
-            message="已取消",
+            message=QCoreApplication.translate("MainWindow", "Cancelled"),
         )
         if self._aoi_mapping_input_details:
             self.workspace_activity_bar.update_task(
                 self._aoi_mapping_task_id,
-                details=f"{self._aoi_mapping_input_details}\n\n运行已取消。",
+                details=QCoreApplication.translate("MainWindow", '{aoi_mapping_input_details}\n\nThe run was cancelled.').format(aoi_mapping_input_details=self._aoi_mapping_input_details),
             )
         self._aoi_mapping_task_id = None
         self._aoi_mapping_recording_id = None
@@ -1706,14 +1667,14 @@ class MainWindow(QMainWindow):
         message = str(
             getattr(item_result, "error_message", "")
             or getattr(item_result, "error_code", "")
-            or "运行失败"
+            or QCoreApplication.translate("MainWindow", "Run failed")
         )
-        prefix = f"录制 {rec_label} · " if rec_label else ""
+        prefix = QCoreApplication.translate("MainWindow", "Recording {rec_label} ·").format(rec_label=rec_label) if rec_label else ""
         self.workspace_activity_bar.fail_task(
             task_id,
-            message=f"{prefix}运行失败",
+            message=QCoreApplication.translate("MainWindow", "{prefix}Run failed").format(prefix=prefix),
             details=(
-                f"{self._aoi_mapping_input_details}\n\n{prefix}运行错误：{message}"
+                QCoreApplication.translate("MainWindow", '{aoi_mapping_input_details}\n\n{prefix}Run error: {message}').format(aoi_mapping_input_details=self._aoi_mapping_input_details, prefix=prefix, message=message)
                 if self._aoi_mapping_input_details
                 else f"{prefix}{message}"
             ),
@@ -1732,7 +1693,7 @@ class MainWindow(QMainWindow):
             return
         self.workspace_activity_bar.cancel_task(
             task_id,
-            message="批量运行结束",
+            message=QCoreApplication.translate("MainWindow", "Batch run finished"),
         )
         self._aoi_mapping_task_id = None
         self._aoi_mapping_recording_id = None
@@ -1743,24 +1704,24 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _format_aoi_mapping_stage(stage: str) -> str:
         labels = {
-            "INITIALIZING_MODELS": "初始化 YOLO V3 模型",
-            "PREPARING_INPUTS": "检查 V3 输入",
-            "MATERIALIZING_NATIVE_EVENTS": "读取已固定的 Event 输入",
-            "SEGMENTING_FIXATIONS": "处理 fixation 候选帧",
-            "ASSOCIATING_CANDIDATES": "整理 fixation 候选",
-            "P0_PREPARING_INPUTS": "准备输入数据与 AOI 库",
-            "P1_SELECTING_FRAMES": "P1：挑选代表性候选帧",
-            "P2_EXTRACTING_ROIS": "P2：提取注视区域 ROI",
-            "P3_SEGMENTING_MASKS": "P3：生成候选掩码",
-            "P4_REGION_HYPOTHESES": "P4：构建候选区域并筛选 P4S",
-            "P5C_DINO_RETRIEVAL": "P5C：DINOv2 特征检索",
-            "P5V_LIGHTGLUE_VERIFICATION": "P5V：LightGlue 几何配准校验",
-            "P6_EVIDENCE_FUSION": "P6：帧级多源证据融合",
-            "P7_DECISION": "P7：Fixation 最终裁决",
-            "EXPORTING_PHASE8_RESULTS": "P8：导出汇总表",
-            "P8_FINALIZING": "P8：保存结果与导出汇总",
-            "CANCELLING": "正在取消",
-            "COMPLETED": "运行完成",
+            "INITIALIZING_MODELS": QCoreApplication.translate("MainWindow", "Initializing the YOLO V3 model"),
+            "PREPARING_INPUTS": QCoreApplication.translate("MainWindow", "Checking V3 inputs"),
+            "MATERIALIZING_NATIVE_EVENTS": QCoreApplication.translate("MainWindow", "Reading the pinned event input"),
+            "SEGMENTING_FIXATIONS": QCoreApplication.translate("MainWindow", "Processing fixation candidate frames"),
+            "ASSOCIATING_CANDIDATES": QCoreApplication.translate("MainWindow", "Organizing fixation candidates"),
+            "P0_PREPARING_INPUTS": QCoreApplication.translate("MainWindow", "Preparing input data and the AOI library"),
+            "P1_SELECTING_FRAMES": QCoreApplication.translate("MainWindow", "P1: picking representative candidate frames"),
+            "P2_EXTRACTING_ROIS": QCoreApplication.translate("MainWindow", "P2: extracting fixation ROIs"),
+            "P3_SEGMENTING_MASKS": QCoreApplication.translate("MainWindow", "P3: generating candidate masks"),
+            "P4_REGION_HYPOTHESES": QCoreApplication.translate("MainWindow", "P4: building candidate regions and filtering P4S"),
+            "P5C_DINO_RETRIEVAL": QCoreApplication.translate("MainWindow", "P5C: DINOv2 feature retrieval"),
+            "P5V_LIGHTGLUE_VERIFICATION": QCoreApplication.translate("MainWindow", "P5V: LightGlue geometric verification"),
+            "P6_EVIDENCE_FUSION": QCoreApplication.translate("MainWindow", "P6: frame-level multi-source evidence fusion"),
+            "P7_DECISION": QCoreApplication.translate("MainWindow", "P7: final fixation decision"),
+            "EXPORTING_PHASE8_RESULTS": QCoreApplication.translate("MainWindow", "P8: exporting the summary table"),
+            "P8_FINALIZING": QCoreApplication.translate("MainWindow", "P8: saving results and exporting the summary"),
+            "CANCELLING": QCoreApplication.translate("MainWindow", "Cancelling"),
+            "COMPLETED": QCoreApplication.translate("MainWindow", "Run finished"),
         }
         raw = str(stage).strip()
         if ":" in raw:
@@ -1769,10 +1730,7 @@ class MainWindow(QMainWindow):
         return labels.get(raw, raw.replace("_", " ").title())
 
     def _current_workspace_name(self) -> str:
-        return translate(
-            self.router.current_route.capitalize(),
-            self.bootstrap.language_manager.language,
-        )
+        return _route_label(self.router.current_route)
 
     def _current_project_name(self) -> str | None:
         context = self.bootstrap.project_context.current_context
@@ -1795,8 +1753,7 @@ class MainWindow(QMainWindow):
         return recording_id or None
 
     def _set_footer_state(self, state: str) -> None:
-        """Mirror legacy footer state while updating the visible shared bar."""
-        self.footer_status.set_state(state)
+        """Update the shared task bar state (feeds the QML task centre)."""
         self.workspace_activity_bar.set_state(state)
 
     def _finish_backend_task(self, state: str) -> None:
@@ -1855,12 +1812,12 @@ class MainWindow(QMainWindow):
         self.workspace_activity_bar.start_task(
             task_id,
             workspace=self._current_workspace_name(),
-            message="Review 修订准备中",
+            message=QCoreApplication.translate("MainWindow", "Preparing review revisions"),
             progress=0,
             status="running",
             project_name=context.name if context is not None else None,
             recording_label=recording_id or None,
-            details="正在冻结待处理修订并启动重 mapping",
+            details=QCoreApplication.translate("MainWindow", "Freezing pending revisions and starting re-mapping"),
         )
         self._set_footer_state("running")
 
@@ -1874,7 +1831,7 @@ class MainWindow(QMainWindow):
         percent = round(max(0.0, min(1.0, fraction)) * 100)
         recording_id = str(getattr(progress, "recording_id", "") or "").strip()
         message = str(
-            getattr(progress, "message", "") or "Review 修订正在执行"
+            getattr(progress, "message", "") or QCoreApplication.translate("MainWindow", "Review revisions running")
         ).strip()
         current = getattr(progress, "current_frame", None)
         end = getattr(progress, "range_end", None)
@@ -1925,26 +1882,26 @@ class MainWindow(QMainWindow):
             # batch. Keep the footer running until its next progress event.
             self.workspace_activity_bar.update_task(
                 task_id,
-                message="当前 recording 完成，继续处理下一项",
+                message=QCoreApplication.translate("MainWindow", "Current recording finished; continuing with the next one"),
                 status="running",
-                details="Review 批次仍在执行 · 等待下一个 recording",
+                details=QCoreApplication.translate("MainWindow", "Review batch still running · waiting for the next recording"),
             )
             self._set_footer_state("running")
             return
         if status == "completed":
             self.workspace_activity_bar.finish_task(
                 task_id,
-                message="Review 重 mapping 完成",
+                message=QCoreApplication.translate("MainWindow", "Review re-mapping finished"),
                 progress=100,
                 status="idle",
-                details="新的 mapping version 已提交",
+                details=QCoreApplication.translate("MainWindow", "The new mapping version was submitted"),
             )
             self._set_footer_state("idle")
         else:
             self.workspace_activity_bar.fail_task(
                 task_id,
-                message="Review 重 mapping 未完成",
-                details=f"批次状态：{status or 'unknown'}",
+                message=QCoreApplication.translate("MainWindow", "Review re-mapping not finished"),
+                details=QCoreApplication.translate("MainWindow", "Batch status: {value}").format(value=status or 'unknown'),
             )
             self._set_footer_state("error")
         self._review_batch_footer_task_id = None
@@ -1954,7 +1911,7 @@ class MainWindow(QMainWindow):
         task_id = self._review_batch_footer_task_id
         if not task_id:
             return
-        self.workspace_activity_bar.cancel_task(task_id, message="Review 重 mapping 已取消")
+        self.workspace_activity_bar.cancel_task(task_id, message=QCoreApplication.translate("MainWindow", "Review re-mapping cancelled"))
         self._review_batch_footer_task_id = None
         self._set_footer_state("idle")
 
@@ -1969,11 +1926,11 @@ class MainWindow(QMainWindow):
         message = str(
             getattr(error, "message", "")
             or getattr(error, "title", "")
-            or "Review 重 mapping 失败"
+            or QCoreApplication.translate("MainWindow", "Review re-mapping failed")
         )
         self.workspace_activity_bar.fail_task(
             task_id,
-            message="Review 重 mapping 失败",
+            message=QCoreApplication.translate("MainWindow", "Review re-mapping failed"),
             details=message,
         )
         self._review_batch_footer_task_id = None
@@ -1987,8 +1944,8 @@ class MainWindow(QMainWindow):
             # Page10's hidden sync surface owns these tasks: registering them
             # under the sync workspace keeps the shared Analysis footer in its
             # idle base state instead of a stale per-recording label.
-            workspace="同步",
-            message="正在执行视频时序特征对齐…",
+            workspace=QCoreApplication.translate("MainWindow", "Sync"),
+            message=QCoreApplication.translate("MainWindow", "Running video timing-feature alignment…"),
             progress=0,
             status="running",
         )
@@ -2019,7 +1976,14 @@ class MainWindow(QMainWindow):
             return
         stage = str(getattr(view, "stage", "") or "").strip()
         completed = getattr(view, "completed", None)
-        if stage == "构建分析源" and completed == 0:
+        # The stage name arrives translated (Bridge tr()) or as older Chinese text.
+        build_stage_names = {
+            "构建分析源",
+            "Build analysis source",
+            QCoreApplication.translate("SyncPreviewController", "Build analysis source"),
+            QCoreApplication.translate("V01SyncPreviewAdapter", "Build analysis source"),
+        }
+        if stage in build_stage_names and completed == 0:
             # A later save for the same recording reuses this task id.
             self._sync_terminal_task_ids.pop(task_id, None)
         self._sync_dataset_save_task_id = task_id
@@ -2091,31 +2055,31 @@ class MainWindow(QMainWindow):
             return
         status = str(getattr(result, "status", "") or "").strip().casefold()
         conf = getattr(result, "confidence", None)
-        conf_str = f"（置信度 {conf * 100:.1f}%）" if conf is not None else ""
+        conf_str = QCoreApplication.translate("MainWindow", " (confidence {value:.1f}%)").format(value=conf * 100) if conf is not None else ""
         if status in {"ok", "accepted", "completed"}:
             self._finish_sync_task(
                 task_id,
-                message=f"时序对齐计算完成{conf_str}，请点击确认以应用",
+                message=QCoreApplication.translate("MainWindow", "Time alignment computed{conf_str}; click Confirm to apply").format(conf_str=conf_str),
             )
         elif status == "ambiguous":
             # An ambiguous alignment is a manual-confirmation state: it must
             # survive later batch receipts (they are bookkeeping only).
             self._fail_sync_task(
                 task_id,
-                message=f"时序对齐需人工确认{conf_str}，请在 Review 中核对该配对",
+                message=QCoreApplication.translate("MainWindow", "Time alignment needs manual confirmation{conf_str}; check this pair in Review").format(conf_str=conf_str),
                 warning=True,
             )
         elif status in {"unavailable", "warning", "insufficient_data"}:
             reason = str(getattr(result, "ambiguity_reason", "") or getattr(result, "unavailable_reason", "") or status)
             self._fail_sync_task(
                 task_id,
-                message=f"时序对齐不可用：{reason}",
+                message=QCoreApplication.translate("MainWindow", "Time alignment unavailable: {reason}").format(reason=reason),
                 warning=True,
             )
         else:
             self._fail_sync_task(
                 task_id,
-                message=f"时序对齐失败：{status or '未返回有效状态'}",
+                message=QCoreApplication.translate("MainWindow", "Time alignment failed: {value}").format(value=status or QCoreApplication.translate("MainWindow", "no valid status returned")),
             )
 
     def _on_sync_alignment_batch_finished(self, result: object) -> None:
@@ -2135,13 +2099,13 @@ class MainWindow(QMainWindow):
         success = int(getattr(result, "success_count", 0))
         total = len(tuple(getattr(result, "items", ()) or ()))
         if status == "cancelled":
-            self._cancel_sync_task(task_id, message=f"对齐已取消 · {success}/{total} 计算完成")
+            self._cancel_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Alignment cancelled · {success}/{total} computed").format(success=success, total=total))
         elif status == "failed":
-            self._fail_sync_task(task_id, message=f"对齐计算失败 · 0/{total} 完成")
+            self._fail_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Alignment failed · 0/{total} done").format(total=total))
         elif status == "partial":
-            self._fail_sync_task(task_id, message=f"对齐部分完成 · {success}/{total} 完成，请查看录制详情", warning=True)
+            self._fail_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Alignment partly done · {success}/{total} done; see the recording details").format(success=success, total=total), warning=True)
         else:
-            self._finish_sync_task(task_id, message=f"对齐计算完成 · {success}/{total} 完成，请选择对应录制并点击确认")
+            self._finish_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Alignment computed · {success}/{total} done; select a recording and click Confirm").format(success=success, total=total))
 
     def _on_sync_alignment_cancelled(self, task_id: str) -> None:
         signal_id = str(task_id or "").strip()
@@ -2151,15 +2115,15 @@ class MainWindow(QMainWindow):
         resolved_id = active_id or signal_id
         if active_id == resolved_id:
             self._sync_alignment_task_id = None
-        self._cancel_sync_task(resolved_id, message="时序对齐已取消")
+        self._cancel_sync_task(resolved_id, message=QCoreApplication.translate("MainWindow", "Time alignment cancelled"))
 
     def _on_sync_alignment_error(self, error: object) -> None:
         task_id = self._sync_alignment_task_id
         self._sync_alignment_task_id = None
         if not task_id:
             return
-        msg = str(getattr(error, "message", error) or "时序对齐失败")
-        self._fail_sync_task(task_id, message=f"时序对齐失败：{msg}")
+        msg = str(getattr(error, "message", error) or QCoreApplication.translate("MainWindow", "Time alignment failed"))
+        self._fail_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Time alignment failed: {msg}").format(msg=msg))
 
     def _on_sync_gaze_transfer_started(self, task_id: str) -> None:
         resolved_id = str(task_id or "").strip()
@@ -2172,8 +2136,8 @@ class MainWindow(QMainWindow):
             # Page10's hidden sync surface owns these tasks (see the
             # alignment start above): never pin them to the shell's current
             # workspace, or a finished transfer sticks to the footer.
-            workspace="同步",
-            message="正在执行外部注视转移…",
+            workspace=QCoreApplication.translate("MainWindow", "Sync"),
+            message=QCoreApplication.translate("MainWindow", "Running external gaze transfer…"),
             progress=0,
             status="running",
         )
@@ -2187,28 +2151,28 @@ class MainWindow(QMainWindow):
         status = str(self._sync_result_field(result, "status", "") or "").strip().casefold()
         if status == "completed":
             count = self._sync_result_field(result, "valid_sample_count", 0)
-            message = "外部注视转移完成"
+            message = QCoreApplication.translate("MainWindow", "External gaze transfer finished")
             try:
-                message += f" · {int(count or 0):,} 个有效样本"
+                message += QCoreApplication.translate("MainWindow", " · {value:,} valid samples").format(value=int(count or 0))
             except (TypeError, ValueError, OverflowError):
                 pass
             self._finish_sync_task(task_id, message=message)
         elif status == "unavailable":
             reason = str(
-                self._sync_result_field(result, "unavailable_reason", "映射运行环境不可用")
-                or "映射运行环境不可用"
+                self._sync_result_field(result, "unavailable_reason", QCoreApplication.translate("MainWindow", "Mapping environment unavailable"))
+                or QCoreApplication.translate("MainWindow", "Mapping environment unavailable")
             )
             self._fail_sync_task(
                 task_id,
-                message=f"外部注视转移不可用：{reason}",
+                message=QCoreApplication.translate("MainWindow", "External gaze transfer unavailable: {reason}").format(reason=reason),
                 warning=True,
             )
         elif status == "cancelled":
-            self._cancel_sync_task(task_id, message="外部注视转移已取消")
+            self._cancel_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "External gaze transfer cancelled"))
         else:
             self._fail_sync_task(
                 task_id,
-                message=f"外部注视转移失败：{status or '未返回有效状态'}",
+                message=QCoreApplication.translate("MainWindow", "External gaze transfer failed: {value}").format(value=status or QCoreApplication.translate("MainWindow", "no valid status returned")),
             )
 
     def _on_sync_gaze_transfer_cancelled(self, task_id: str) -> None:
@@ -2219,15 +2183,15 @@ class MainWindow(QMainWindow):
         resolved_id = active_id or signal_id
         if active_id == resolved_id:
             self._sync_gaze_transfer_task_id = None
-        self._cancel_sync_task(resolved_id, message="外部注视转移已取消")
+        self._cancel_sync_task(resolved_id, message=QCoreApplication.translate("MainWindow", "External gaze transfer cancelled"))
 
     def _on_sync_gaze_transfer_error(self, error: object) -> None:
         task_id = self._sync_gaze_transfer_task_id
         self._sync_gaze_transfer_task_id = None
         if not task_id:
             return
-        message = str(getattr(error, "message", error) or "注视转移失败")
-        self._fail_sync_task(task_id, message=f"外部注视转移失败：{message}")
+        message = str(getattr(error, "message", error) or QCoreApplication.translate("MainWindow", "Gaze transfer failed"))
+        self._fail_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "External gaze transfer failed: {message}").format(message=message))
 
     def _on_sync_dataset_saved(self, result: object) -> None:
         task_id = self._sync_dataset_save_task_id
@@ -2238,24 +2202,24 @@ class MainWindow(QMainWindow):
         ready = self._sync_result_field(result, "ready", None)
         if status in {"success", "ready", "completed", "complete", "ok"} and ready is not False:
             source_id = str(self._sync_result_field(result, "source_id", "") or "").strip()
-            message = "外部完整分析源已就绪"
+            message = QCoreApplication.translate("MainWindow", "Full external analysis source ready")
             if source_id:
                 message += f" · {source_id}"
             self._finish_sync_task(task_id, message=message)
         elif status in {"unavailable", "blocked", "sync_qa_blocked"} or ready is False:
             reason = str(
-                self._sync_result_field(result, "unavailable_reason", "外部完整分析源未就绪")
-                or "外部完整分析源未就绪"
+                self._sync_result_field(result, "unavailable_reason", QCoreApplication.translate("MainWindow", "Full external analysis source not ready"))
+                or QCoreApplication.translate("MainWindow", "Full external analysis source not ready")
             )
             self._fail_sync_task(
                 task_id,
-                message=f"外部完整分析源未就绪：{reason}",
+                message=QCoreApplication.translate("MainWindow", "Full external analysis source not ready: {reason}").format(reason=reason),
                 warning=True,
             )
         else:
             self._fail_sync_task(
                 task_id,
-                message=f"外部完整分析源发布失败：{status or '未返回有效状态'}",
+                message=QCoreApplication.translate("MainWindow", "Publishing the full external analysis source failed: {value}").format(value=status or QCoreApplication.translate("MainWindow", "no valid status returned")),
             )
 
     def _on_sync_dataset_save_error(self, error: object) -> None:
@@ -2265,27 +2229,33 @@ class MainWindow(QMainWindow):
             # Preflight errors happen before a shared task exists. The Sync
             # page already renders their structured message locally.
             return
-        message = str(getattr(error, "message", error) or "保存外部完整分析源失败")
-        self._fail_sync_task(task_id, message=f"外部完整分析源发布失败：{message}")
+        message = str(getattr(error, "message", error) or QCoreApplication.translate("MainWindow", "Saving the full external analysis source failed"))
+        self._fail_sync_task(task_id, message=QCoreApplication.translate("MainWindow", "Publishing the full external analysis source failed: {message}").format(message=message))
 
     def _on_active_project_changed(self, project_id: str | None) -> None:
         context = self.bootstrap.project_context.current_context
         name = context.name if project_id and context is not None else None
-        self.footer_status.set_project_name(name)
         self.workspace_activity_bar.set_project_name(name)
-        self.top_nav.set_creation_mode(
-            self.router.current_route == PrimaryRoute.PROJECT and not project_id
-        )
 
     def _on_project_deleted(self, project_id: str) -> None:
         selection_page = self.bootstrap.project_workspace.project_selection_page
         project_path = selection_page.project_path_for_id(project_id)
         if project_path is not None:
             self.bootstrap.welcome_page.forget_project_path(project_path)
-        self.status_bar.showMessage("项目已删除，项目列表已更新。", 5000)
+        self.status_bar.showMessage(QCoreApplication.translate("MainWindow", "The project was deleted and the project list updated."), 5000)
+
+    def _on_shell_alert_action(self) -> None:
+        """Handle the primary action button inside the QML shell modal alert."""
+        if not getattr(self.state, "active_project_id", None):
+            welcome_page = getattr(self.bootstrap, "welcome_page", None)
+            open_fn = getattr(welcome_page, "_on_open_clicked", None)
+            if callable(open_fn):
+                open_fn()
+            return
+        self.router.navigate(PrimaryRoute.PROJECT)
 
     def _on_route_blocked(self, _route: str, reason: str) -> None:
-        """Restore shell navigation state and show the guard reason."""
+        """Restore shell navigation state and display the styled modal guard."""
         log_event(
             "ui.route_blocked_message",
             "Route guard message displayed",
@@ -2293,9 +2263,8 @@ class MainWindow(QMainWindow):
             route=_route,
             reason=reason,
         )
-        self.top_nav.set_active_route(self.router.current_route)
-        self.left_navigation.set_active_route(self.router.current_route)
         self.status_bar.showMessage(reason)
+        self.qml_shell_controller.show_project_required_alert(reason)
 
     def _on_route_changed(self, old_route: str, new_route: str) -> None:
         route_enum = PrimaryRoute(new_route)
@@ -2303,114 +2272,15 @@ class MainWindow(QMainWindow):
         self._set_welcome_chrome_visible(
             route_enum != PrimaryRoute.WELCOME and not creating_project
         )
-        self.top_nav.set_active_route(route_enum)
-        self.left_navigation.set_active_route(route_enum)
         self.workspace_activity_bar.set_workspace(
-            translate(new_route.capitalize(), self.bootstrap.language_manager.language),
-            prefix=translate("Workspace", self.bootstrap.language_manager.language),
+            _route_label(new_route),
+            prefix=_workspace_prefix(),
         )
         self.status_bar.clearMessage()
-        self.top_nav.set_creation_mode(creating_project)
-
-        workspaces = {
-            PrimaryRoute.PROJECT: self.bootstrap.project_workspace,
-            PrimaryRoute.ANALYSIS: self.bootstrap.analysis_workspace,
-            PrimaryRoute.REVIEW: self.bootstrap.review_workspace,
-            PrimaryRoute.RESULTS: self.bootstrap.results_workspace,
-            PrimaryRoute.SETTINGS: self.bootstrap.settings_workspace,
-        }
-        workspace = (
-            workspaces.get(route_enum)
-            if route_enum in {PrimaryRoute.ANALYSIS}
-            or (route_enum is PrimaryRoute.PROJECT and self.state.active_project_id)
-            else None
-        )
-        if workspace is not None:
-            is_project = route_enum == PrimaryRoute.PROJECT
-            self._update_workspace_right_inset()
-            is_analysis = route_enum == PrimaryRoute.ANALYSIS
-            for rail in (self.tab_rail, self.drawer_tab_rail):
-                if (
-                    rail.property("analysisRail") != is_analysis
-                    or rail.property("projectRail") != is_project
-                ):
-                    rail.setProperty("analysisRail", is_analysis)
-                    rail.setProperty("projectRail", is_project)
-                    rail.style().unpolish(rail)
-                    rail.style().polish(rail)
-            # Analysis uses a floating process bookmark: compact by default,
-            # readable while the pointer is over it.  Settings renders its own
-            # left category navigation and no longer participates in the
-            # right-side tab rail at all.
-            self.tab_rail.set_persistent_expanded(False)
-            self.drawer_tab_rail.set_persistent_expanded(False)
-            self.tab_rail.set_compact_labels(False)
-            self.drawer_tab_rail.set_compact_labels(False)
-            tabs = workspace.get_secondary_tabs_config()
-            self._drawer_switcher = workspace.switch_sub_page
-            rebuilt_main = self.tab_rail.set_tabs(tabs)
-            rebuilt_drawer = self.drawer_tab_rail.set_tabs(tabs)
-            if rebuilt_main or rebuilt_drawer:
-                self._translate_secondary_rail_labels()
-            self.tab_rail.set_hover_expand_enabled(is_analysis)
-            self.drawer_tab_rail.set_hover_expand_enabled(False)
-        elif route_enum in {PrimaryRoute.RESULTS, PrimaryRoute.SETTINGS}:
-            # RESULTS shares the Analysis left dock and hides the secondary rail;
-            # SETTINGS renders its own left navigation.  Both keep any existing
-            # Analysis rail buttons cached to avoid a costly teardown/rebuild
-            # when returning to Analysis.
-            self._update_workspace_right_inset()
-            self._drawer_switcher = None
-        else:
-            self._update_workspace_right_inset()
-            for rail in (self.tab_rail, self.drawer_tab_rail):
-                if (
-                    rail.property("analysisRail")
-                    or rail.property("settingsRail")
-                    or rail.property("projectRail")
-                ):
-                    rail.setProperty("analysisRail", False)
-                    rail.setProperty("settingsRail", False)
-                    rail.setProperty("projectRail", False)
-                    rail.style().unpolish(rail)
-                    rail.style().polish(rail)
-            self.tab_rail.set_compact_labels(True)
-            self.drawer_tab_rail.set_compact_labels(True)
-            self.tab_rail.set_persistent_expanded(False)
-            self.drawer_tab_rail.set_persistent_expanded(False)
-            self.tab_rail.set_hover_expand_enabled(False)
-            self.drawer_tab_rail.set_hover_expand_enabled(False)
-            self._drawer_switcher = None
-            self.tab_rail.set_tabs([])
-            self.drawer_tab_rail.set_tabs([])
-
-        self._configure_analysis_shell(route_enum)
-
-        # Analysis provides contextual secondary navigation; Settings and
-        # Results render their own navigation surfaces.
-        if workspace is None or creating_project:
-            self._drawer_switcher = None
-            self.top_nav.set_secondary_available(False)
-            self.tab_rail.hide()
-        else:
-            self.top_nav.set_secondary_available(route_enum is PrimaryRoute.PROJECT)
-            if route_enum in {PrimaryRoute.ANALYSIS, PrimaryRoute.SETTINGS, PrimaryRoute.RESULTS}:
-                self.tab_rail.hide()
-            elif self.current_layout_mode != LayoutMode.DRAWER:
-                self.tab_rail.show()
-                self._position_tab_rail()
-                self._update_workspace_right_inset()
-
-
-        # Auto-close drawers on navigation
-        self.drawer_coordinator.close_all()
-
-        # Page3 uses the same fixed Summary top-navigation component rather
-        # than creating a second, page-local menu.
         self._on_project_workspace_subpage_changed(
             self.bootstrap.project_workspace.stack.currentIndex()
         )
-        self._refresh_current_results_export_button()
+        self._schedule_current_results_export_refresh()
 
     def _is_project_selection_surface(self) -> bool:
         workspace = self.bootstrap.project_workspace
@@ -2420,351 +2290,35 @@ class MainWindow(QMainWindow):
         )
 
     def _on_project_workspace_subpage_changed(self, _index: int) -> None:
-        """Switch shell chrome when the Page3 selector is active."""
+        """Keep the QML shell chrome in step with the Project sub-pages."""
         if self._is_project_selection_surface():
             self._set_welcome_chrome_visible(True)
-            self.top_nav.set_creation_mode(False)
-            self.top_nav.set_analysis_reference_mode(True, card_surface=False)
-            self.tab_rail.hide()
-            self.top_nav.set_secondary_available(False)
-            self._update_workspace_right_inset()
             return
-
         if self.router.current_route != PrimaryRoute.PROJECT:
             return
-
-        creating_project = not self.state.active_project_id
-        self._set_welcome_chrome_visible(not creating_project)
-        self.top_nav.set_creation_mode(creating_project)
-        if creating_project:
-            self.tab_rail.hide()
-            self.top_nav.set_secondary_available(False)
-        else:
-            self.top_nav.set_secondary_available(True)
-            self.tab_rail.show()
-            self._position_tab_rail()
-        self._update_workspace_right_inset()
+        self._set_welcome_chrome_visible(bool(self.state.active_project_id))
 
     def _set_welcome_chrome_visible(self, visible: bool) -> None:
-        """Keep the launch page visually separate from the project workspace."""
-        self.top_nav.setVisible(visible)
-        self.status_bar.setVisible(visible)
-
-    def _configure_analysis_shell(self, route: PrimaryRoute) -> None:
-        """Keep the shared Analysis shell on Analysis and Statistics routes."""
-        is_analysis_shell = route in {PrimaryRoute.ANALYSIS, PrimaryRoute.RESULTS}
-        self.top_nav.set_analysis_reference_mode(
-            route == PrimaryRoute.ANALYSIS or self._is_project_selection_surface(),
-            card_surface=route == PrimaryRoute.ANALYSIS,
-        )
-        if is_analysis_shell:
-            was_visible = not self.analysis_left_navigation.isHidden()
-            self.analysis_left_navigation.show()
-            # The AI rail is currently disabled across all routes.  Retain the
-            # shared widget and backend connections without showing its chrome.
-            self.gemma4_panel.hide()
-            self.tab_rail.hide()
-            # The Page5 reference grid uses a 12 px outer inset, a 56 px dock
-            # and a 10 px gutter, placing the first workspace card at x=78.
-            self._set_analysis_workspace_geometry()
-            self._position_analysis_navigation()
-            self._schedule_analysis_navigation_position()
-            self.analysis_left_navigation.set_active_index(
-                self.bootstrap.analysis_workspace.stack.currentIndex()
-                if route == PrimaryRoute.ANALYSIS
-                else None,
-                animated=was_visible,
-            )
-            self._position_gemma_panel()
-            self._sync_page5_navigation_backdrop()
-            return
-
-        self._sync_page5_navigation_backdrop()
-        self.analysis_left_navigation.hide()
-        self.gemma4_panel.hide()
-        self.workspace_layout.setContentsMargins(0, 0, 0, 0)
-        self.workspace_layout.setSpacing(0)
-
-    def _position_gemma_panel(self) -> None:
-        """Keep Gemma4 anchored with a clean compact floating surface."""
-        if self.gemma4_panel.isHidden():
-            return
-        panel_height = max(0, self.workspace_container.height() - 12)
-        target_x = self.workspace_container.width() - self.gemma4_panel.width() - 12
-        target_y = 12
-        if (
-            self.gemma4_panel.height() != panel_height
-            or self.gemma4_panel.x() != target_x
-            or self.gemma4_panel.y() != target_y
-        ):
-            self.gemma4_panel.resize(self.gemma4_panel.width(), panel_height)
-            self.gemma4_panel.move(target_x, target_y)
-        self.gemma4_panel.raise_()
-        self.gemma4_panel.set_surface_height(None)
-
-    def _position_analysis_navigation(self) -> None:
-        """Anchor the opaque analysis rail across the workspace height.
-
-        The rail runs continuously from below the top navigation down to the
-        status bar: the dock fills the workspace container and its surface is
-        never shortened by page content any more.
-        """
-        self._sync_page5_navigation_backdrop()
-        if self.analysis_left_navigation.isHidden():
-            return
-        outer_height = max(0, self.workspace_container.height())
-        if self.analysis_left_navigation.height() != outer_height:
-            self.analysis_left_navigation.setFixedHeight(outer_height)
-            self.workspace_layout.activate()
-            # Activating the layout can move the bottom-aligned dock after its
-            # old global origin was read by this pass. Recompute the surface
-            # inset only after the new dock geometry has been delivered.
-            self._schedule_analysis_navigation_position()
-            return
-        self.analysis_left_navigation.set_surface_top_offset(0)
-        self.analysis_left_navigation.set_surface_height(None)
-
-    def _sync_page5_navigation_backdrop(self) -> None:
-        """Extend the active light Analysis or Results grid behind the dock."""
-        route = self.router.current_route
-        page = self._current_analysis_light_page()
-        light_grid_active = (
-            route in {PrimaryRoute.ANALYSIS, PrimaryRoute.RESULTS}
-            and page is not None
-            and (
-                (
-                    route is PrimaryRoute.ANALYSIS
-                    and page.objectName() == "eventDetectionPage"
-                )
-                or bool(page.property("analysisLightTheme"))
-            )
-        )
-        stack = self.bootstrap.stack
-        if stack.property("analysisLightTheme") != light_grid_active:
-            stack.setProperty("analysisLightTheme", light_grid_active)
-            stack.style().unpolish(stack)
-            stack.style().polish(stack)
-            stack.update()
-        self.analysis_left_navigation.set_page5_grid_backdrop(light_grid_active)
-        backdrop = self._page5_grid_backdrop
-        backdrop.setGeometry(self.workspace_container.rect())
-        if not light_grid_active:
-            backdrop.hide()
-            return
-
-        content = getattr(page, "_analysis_light_grid_content", None)
-        if content is None:
-            content = getattr(page, "_page5_content", None)
-        if content is not None:
-            backdrop.set_grid_origin(
-                content.mapTo(self.workspace_container, QPoint(0, 0))
-            )
-            scroll = getattr(page, "_analysis_light_grid_scroll", None)
-            if scroll is None:
-                scroll = getattr(page, "scroll", None)
-            if scroll is not None and not bool(
-                scroll.property("analysisGridPhaseConnected")
-            ):
-                scroll.setProperty("analysisGridPhaseConnected", True)
-                scroll.horizontalScrollBar().valueChanged.connect(
-                    self._update_page5_grid_phase
-                )
-                scroll.verticalScrollBar().valueChanged.connect(
-                    self._update_page5_grid_phase
-                )
-        backdrop.show()
-        backdrop.lower()
-
-    def _update_page5_grid_phase(self, *_args) -> None:
-        page = self._current_analysis_light_page()
-        content = (
-            getattr(page, "_analysis_light_grid_content", None)
-            if page is not None
-            else None
-        )
-        if content is None and page is not None:
-            content = getattr(page, "_page5_content", None)
-        if content is not None and self._page5_grid_backdrop.isVisible():
-            self._page5_grid_backdrop.set_grid_origin(
-                content.mapTo(self.workspace_container, QPoint(0, 0))
-            )
-
-    def _current_analysis_light_page(self) -> QWidget | None:
-        """Return the visible page that supplies the shared grid phase."""
-        route = self.router.current_route
-        if route is PrimaryRoute.ANALYSIS:
-            return self.bootstrap.analysis_workspace.stack.currentWidget()
-        if route is PrimaryRoute.RESULTS:
-            return self.bootstrap.results_workspace
-        return None
-
-    def _schedule_analysis_navigation_position(self) -> None:
-        """Coalesce shell repositioning until page layouts have settled."""
-        if self._analysis_navigation_reposition_pending:
-            return
-        self._analysis_navigation_reposition_pending = True
-
-        def reposition() -> None:
-            self._analysis_navigation_reposition_pending = False
-            self._position_analysis_navigation()
-            self._position_gemma_panel()
-
-        QTimer.singleShot(0, reposition)
-
-    def _on_gemma4_width_changed(self, _width: int) -> None:
-        self._position_gemma_panel()
-
-    def _refresh_current_secondary_tabs(self) -> None:
-        """Refresh status text without changing the selected Analysis sub-page."""
-        if self.router.current_route not in {
-            PrimaryRoute.PROJECT,
-            PrimaryRoute.ANALYSIS,
-        }:
-            return
-        if self.router.current_route == PrimaryRoute.PROJECT and not self.state.active_project_id:
-            self._drawer_switcher = None
-            self.tab_rail.set_tabs([])
-            self.drawer_tab_rail.set_tabs([])
-            self.tab_rail.hide()
-            self.top_nav.set_secondary_available(False)
-            self._update_workspace_right_inset()
-            return
-        if self._is_project_selection_surface():
-            self._drawer_switcher = None
-            self.tab_rail.set_tabs([])
-            self.drawer_tab_rail.set_tabs([])
-            self.tab_rail.hide()
-            self.top_nav.set_secondary_available(False)
-            self._update_workspace_right_inset()
-            return
-        workspace = {
-            PrimaryRoute.PROJECT: self.bootstrap.project_workspace,
-            PrimaryRoute.ANALYSIS: self.bootstrap.analysis_workspace,
-            PrimaryRoute.SETTINGS: self.bootstrap.settings_workspace,
-        }[self.router.current_route]
-        tabs = workspace.get_secondary_tabs_config()
-        active_index = workspace.stack.currentIndex()
-        rebuilt_main = self.tab_rail.set_tabs(tabs)
-        rebuilt_drawer = self.drawer_tab_rail.set_tabs(tabs)
-        if rebuilt_main or rebuilt_drawer:
-            self._translate_secondary_rail_labels()
-        self.tab_rail.set_active_index(active_index)
-        self.drawer_tab_rail.set_active_index(active_index)
-        if self.router.current_route == PrimaryRoute.ANALYSIS:
-            self.analysis_left_navigation.set_active_index(active_index)
-            self._position_gemma_panel()
-
-    def _translate_secondary_rail_labels(self) -> None:
-        """Translate rail labels without letting QPushButton draw duplicate text."""
-        manager = self.bootstrap.language_manager
-        for rail in (self.tab_rail, self.drawer_tab_rail):
-            for label in rail.findChildren(QLabel):
-                manager.apply_to(label)
-
-    def _on_drawer_tab_selected(self, index: int) -> None:
-        if self._drawer_switcher is not None:
-            self._drawer_switcher(index)
-        self.right_drawer.close_drawer()
-
-    def _on_secondary_tab_selected(self, index: int) -> None:
-        if self._drawer_switcher is not None:
-            self._drawer_switcher(index)
+        """Keep the QML shell visible; auto-collapse its sidebar on Welcome."""
+        self.qml_shell_view.set_chrome_visible(True)
+        on_welcome = not visible
+        if on_welcome and self._on_welcome_chrome is not True:
+            self.qml_shell_controller.setCollapsed(True)
+            self._on_welcome_chrome = True
+        elif not on_welcome and self._on_welcome_chrome is not False:
+            if self.width() >= AUTO_COLLAPSE_BELOW_WIDTH:
+                self.qml_shell_controller.setCollapsed(False)
+            self._on_welcome_chrome = False
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         new_width = event.size().width()
-        new_mode = ResponsivePolicy.for_width(new_width)
-
-        if new_mode != self.current_layout_mode:
-            self.current_layout_mode = new_mode
-            self._apply_layout_mode(new_mode)
-        self._resize_activity_scheduler.request()
-        # The floating shell has only a handful of geometry setters, and it
-        # must track the window immediately.  Expensive per-page responsive
-        # metrics are coalesced by the shared app scheduler instead.
-        self._update_resize_dependent_geometry()
-        # The dock's first alignment above uses the pre-layout workspace
-        # bounds. Reapply once Qt has settled the resized stack and viewport.
-        self._schedule_analysis_navigation_position()
-
-    def _update_resize_dependent_geometry(self) -> None:
-        """Update floating shell geometry once per resize batch."""
-        if self.left_drawer.isVisible():
-            self.left_drawer._reposition()
-        if self.right_drawer.isVisible():
-            self.right_drawer._reposition()
-        self._position_analysis_navigation()
-        self._position_tab_rail()
-        self._position_gemma_panel()
-
-    def _position_tab_rail(self) -> None:
-        """Anchor contextual navigation without covering the page content."""
-        if self.tab_rail.isHidden():
-            return
-        is_analysis = self.router.current_route == PrimaryRoute.ANALYSIS
-        has_reference_margin = is_analysis and not self.tab_rail.property("hoverExpand")
-        vertical_margin = 24 if has_reference_margin else 0
-        horizontal_margin = 32 if has_reference_margin else 0
-        rail_height = max(0, self.workspace_container.height() - (vertical_margin * 2))
-        target_x = self.workspace_container.width() - self.tab_rail.width() - horizontal_margin
-        geometry_changed = (
-            self.tab_rail.height() != rail_height
-            or self.tab_rail.x() != target_x
-            or self.tab_rail.y() != vertical_margin
-        )
-        if self.tab_rail.minimumHeight() != rail_height:
-            self.tab_rail.setMinimumHeight(rail_height)
-        if self.tab_rail.maximumHeight() != rail_height:
-            self.tab_rail.setMaximumHeight(rail_height)
-        if geometry_changed:
-            self.tab_rail.setGeometry(target_x, vertical_margin, self.tab_rail.width(), rail_height)
-            self.tab_rail.raise_()
-
-    def _on_tab_rail_width_changed(self, _width: int) -> None:
-        """Reposition the floating rail without reserving overlay width."""
-        self._update_workspace_right_inset()
-
-    def _update_workspace_right_inset(self) -> None:
-        """Reserve only the non-floating project/settings rail width."""
-        route = self.router.current_route
-        if route in {PrimaryRoute.ANALYSIS, PrimaryRoute.RESULTS, PrimaryRoute.SETTINGS}:
-            # Analysis/Statistics share the left dock geometry and Settings
-            # renders its own left navigation; the right side keeps no inset
-            # because no rail floats there.
-            self._set_analysis_workspace_geometry()
-            return
-        if self._is_project_selection_surface():
-            inset = 0
-        elif self.current_layout_mode == LayoutMode.DRAWER:
-            inset = 0
-        elif route == PrimaryRoute.PROJECT and not self.state.active_project_id:
-            # Page2 is designed on the full 1440 px board.  The contextual
-            # rail is hidden while creating a project, so it must not reserve
-            # an otherwise blank strip on the right side of the page.
-            inset = 0
-        elif route in {PrimaryRoute.PROJECT, PrimaryRoute.SETTINGS}:
-            inset = self.tab_rail.width()
-        elif route == PrimaryRoute.ANALYSIS and not self.tab_rail.isHidden():
-            inset = 0 if self.tab_rail.property("hoverExpand") else self.tab_rail.width() + 32
+        on_welcome = self.router.current_route == PrimaryRoute.WELCOME
+        if on_welcome and new_width >= AUTO_COLLAPSE_BELOW_WIDTH:
+            self.qml_shell_controller._auto_low_width = False
         else:
-            inset = 0
-        self.workspace_layout.setContentsMargins(0, 0, inset, 0)
-
-    def _set_analysis_workspace_geometry(self) -> None:
-        """Keep the shared Analysis/Statistics dock and workspace gap fixed."""
-        self.workspace_layout.setContentsMargins(
-            self.ANALYSIS_WORKSPACE_LEFT_INSET,
-            0,
-            0,
-            0,
-        )
-        self.workspace_layout.setSpacing(self.ANALYSIS_WORKSPACE_SPACING)
-
-    def set_responsive_layout(self, width: int, height: int) -> None:
-        self.resize(width, height)
-        mode = ResponsivePolicy.for_width(width)
-        self.current_layout_mode = mode
-        self._apply_layout_mode(mode)
+            self.qml_shell_controller.on_window_width(new_width)
+        self._resize_activity_scheduler.request()
 
     def closeEvent(self, event) -> None:
         # Re-entering the coordinated shutdown (session end, second close
@@ -2802,33 +2356,3 @@ class MainWindow(QMainWindow):
             self._ui_action_audit.deleteLater()
         super().closeEvent(event)
 
-    def _apply_layout_mode(self, mode: LayoutMode) -> None:
-        """Apply layout adjustments corresponding to the LayoutMode."""
-        self.top_nav.update_responsive_mode(mode)
-        self.tab_rail.update_responsive_mode(mode)
-
-        if mode == LayoutMode.DRAWER:
-            if (
-                self.router.current_route == PrimaryRoute.ANALYSIS
-                and not self._is_project_selection_surface()
-            ):
-                self.tab_rail.show()
-                self._position_tab_rail()
-            else:
-                self.tab_rail.hide()
-        else:
-            self.drawer_coordinator.close_all()
-            creating_project = (
-                self.router.current_route == PrimaryRoute.PROJECT
-                and not self.state.active_project_id
-            )
-            if self.router.current_route not in {
-                PrimaryRoute.PROJECT,
-                PrimaryRoute.ANALYSIS,
-            } or creating_project or self._is_project_selection_surface():
-                self.tab_rail.hide()
-            else:
-                self.tab_rail.show()
-                self._position_tab_rail()
-        self._configure_analysis_shell(self.router.current_route)
-        self._update_workspace_right_inset()

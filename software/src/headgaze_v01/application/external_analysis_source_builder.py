@@ -50,6 +50,7 @@ from headgaze_v01.infrastructure.media_probe import (
     probe_video_frame_pts_us,
 )
 from headgaze_v01.infrastructure.path_policy import ensure_path_budget
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 SCHEMA_VERSION = "analysis-source/v2"
@@ -565,13 +566,13 @@ class ExternalAnalysisSourceBuilder:
             operation="build synced analysis source",
         )
         try:
-            _report("validate", 10.0, "正在校验源描述符与输入文件…", 10, 100)
+            _report("validate", 10.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Validating the source descriptor and input files…")), 10, 100)
             self._validate_descriptor(descriptor)
             staging.mkdir(parents=True, exist_ok=False)
             result = self._build_staging(
                 descriptor, staging, source_id, revision_id, operator, report=_report
             )
-            _report("verify", 90.0, "正在进行发布前完整性校验…", 90, 100)
+            _report("verify", 90.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Running the pre-publish integrity check…")), 90, 100)
             cache_dir = self._media_cache_dir(descriptor)
             video_source = self._safe_workspace_path(
                 Path(descriptor.action_video_path), "action video"
@@ -606,7 +607,7 @@ class ExternalAnalysisSourceBuilder:
             ready_tmp = target / "READY.tmp"
             ready_tmp.write_text(f"{source_id}\n", encoding="utf-8")
             ready_tmp.replace(target / "READY")
-            _report("completed", 100.0, "外部完整分析源已就绪", 100, 100)
+            _report("completed", 100.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Full external analysis source ready")), 100, 100)
             result.update(
                 {
                     "status": "success",
@@ -736,9 +737,9 @@ class ExternalAnalysisSourceBuilder:
         snapshot_path = self._alignment_snapshot_path(descriptor, transfer)
         snapshot = _read_json(snapshot_path) if snapshot_path else {}
         cache_dir = self._media_cache_dir(descriptor)
-        _rep("probe_pts", 12.0, "正在读取外部视频帧时间戳…")
+        _rep("probe_pts", 12.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Reading external video frame timestamps…")))
         transform = self._build_transform(descriptor, transfer, snapshot, action_video)
-        _rep("fingerprint", 15.0, "正在计算外部视频指纹…")
+        _rep("fingerprint", 15.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Computing the external video fingerprint…")))
         # One fingerprint serves the Save check, the manifest, and the link
         # verification; it is cached per (path, size, mtime) across builds.
         video_sha256 = self._video_fingerprint(action_video, cache_dir)
@@ -747,11 +748,11 @@ class ExternalAnalysisSourceBuilder:
         action_info = self._action_video_info(
             descriptor, action_video, transform.pts_map, video_sha256=video_sha256
         )
-        _rep("verify_transfer", 18.0, "正在校验转换结果与视频指纹…")
+        _rep("verify_transfer", 18.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Checking the transfer result against the video fingerprint…")))
         self._verify_transfer_manifest(transfer, transfer_manifest, descriptor)
         self._verify_action_fingerprint(action_video, descriptor, video_sha256=video_sha256)
 
-        _rep("load_inputs", 22.0, "正在读取注视点与事件输入…")
+        _rep("load_inputs", 22.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Reading fixation and event inputs…")))
         source_table = pq.read_table(scene_gaze_path)
         source_rows = source_table.to_pylist()
         event_input = self._resolve_event_input(
@@ -765,7 +766,7 @@ class ExternalAnalysisSourceBuilder:
             raise ExternalSourceBlocked("pinned transfer run has no auditable gaze sample results")
         transfer_by_sample = self._index_transfer_rows(transfer_rows)
         self._validate_sample_parity(source_rows, transfer_by_sample)
-        _rep("project_gaze", 30.0, "正在投影注视点坐标到外部视角…")
+        _rep("project_gaze", 30.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Projecting fixation coordinates into the external view…")))
         transformed_table, gaze_rows, mapped_count, unmapped_count = self._project_gaze(
             source_table, source_rows, transfer_by_sample, transform, action_info
         )
@@ -782,7 +783,7 @@ class ExternalAnalysisSourceBuilder:
             event_input.event_run_id or "",
         )
         event_index = self._event_index(event_rows)
-        _rep("project_events", 60.0, "正在投影眼动事件与时间戳…")
+        _rep("project_events", 60.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Projecting eye events and timestamps…")))
         projected_events = self._project_events(
             event_rows,
             membership_rows,
@@ -793,7 +794,7 @@ class ExternalAnalysisSourceBuilder:
         )
         self._validate_event_parity(event_rows, membership_rows, projected_events)
 
-        _rep("write_bundle", 80.0, "正在写入外部完整分析源数据…")
+        _rep("write_bundle", 80.0, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Writing the full external analysis source data…")))
         try:
             self._write_bundle(
                 staging=staging,
@@ -1981,7 +1982,7 @@ class ExternalAnalysisSourceBuilder:
             "recording_id": descriptor.recording_id,
             "parent_source_id": descriptor.parent_source_id,
             "created_at_utc": _utc_now(),
-            "display_name": "外部摄像机 · 完整同步分析源",
+            "display_name": CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External camera · full synced analysis source")),
             "video": action_info,
             "lineage": lineage,
             "alignment": {

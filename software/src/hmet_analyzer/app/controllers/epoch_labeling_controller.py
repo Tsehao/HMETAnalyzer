@@ -42,10 +42,11 @@ from hmet_analyzer.application.ports.video_decoder_port import VideoDecoderPort
 from hmet_analyzer.infrastructure.observability.review_playback_perf import (
     ReviewPlaybackMetrics,
 )
-from hmet_analyzer.core.video.frame_timeline import (
+from headgaze_v01.api.media import (
     VideoFrameTimeline,
     fallback_video_frame_timeline,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 logger = logging.getLogger(__name__)
@@ -1163,8 +1164,8 @@ class EpochLabelingController(QObject):
             ):
                 raise UserError(
                     "EPOCH_SOURCE_SCOPE_MISMATCH",
-                    "Epoch source mismatch",
-                    "The resolved video source belongs to a different project or recording.",
+                    self.tr("Epoch source mismatch"),
+                    self.tr("The resolved video source belongs to a different project or recording."),
                     False,
                 )
             return source
@@ -1180,7 +1181,7 @@ class EpochLabelingController(QObject):
                     self._source_load_failed_requested,
                     UserError(
                         "EPOCH_SOURCE_LOAD_FAILED",
-                        "Epoch source load failed",
+                        self.tr("Epoch source load failed"),
                         str(error),
                         True,
                     ),
@@ -1273,7 +1274,7 @@ class EpochLabelingController(QObject):
                     source,
                     UserError(
                         "EPOCH_ANNOTATION_CONTEXT_LOAD_FAILED",
-                        "Epoch annotation context load failed",
+                        self.tr("Epoch annotation context load failed"),
                         str(error),
                         True,
                     ),
@@ -1588,27 +1589,68 @@ class EpochLabelingController(QObject):
         if self._annotation_context_complete and not self._section_revision_matches_source:
             error = UserError(
                 "EPOCH_SOURCE_REVISION_MISMATCH",
-                "Epoch save unavailable",
-                "The saved Epoch V2 sections belong to another analysis source or video. Reload a matching revision before editing.",
+                self.tr("Epoch save unavailable"),
+                self.tr("The saved Epoch V2 sections belong to another analysis source or video. Reload a matching revision before editing."),
                 False,
             )
         else:
             error = UserError(
                 "EPOCH_ANNOTATION_CONTEXT_NOT_READY",
-                "Epoch save unavailable",
-                "Wait for the Epoch V2 design and source revision to finish loading before editing or saving.",
+                self.tr("Epoch save unavailable"),
+                self.tr("Wait for the Epoch V2 design and source revision to finish loading before editing or saving."),
                 True,
             )
         self._error_requested.emit(error)
         return False
 
+    def sync_external_design(self, design: Any) -> None:
+        """Inherit a project-wide Factor/Level design update from a peer Epoch controller."""
+        current_id = getattr(self._design, "design_revision_id", None)
+        incoming_id = getattr(design, "design_revision_id", None)
+        if (design is None) == (self._design is None) and current_id == incoming_id:
+            return
+        self._design = design
+        self.design_loaded.emit(design)
+
+    def load_project_design(self, project_id: str) -> None:
+        """Load the project's structured Factor/Level design even before selecting a recording."""
+        pid = str(project_id or "").strip()
+        if not pid:
+            return
+        self._project_id = pid
+        get_design = getattr(self._epoch_port, "get_design", None)
+        if not callable(get_design):
+            return
+        generation = self._generation
+
+        def on_ok(design) -> None:
+            if generation != self._generation:
+                return
+            self._design = design
+            self.design_loaded.emit(design)
+
+        def on_err(_error) -> None:
+            # No design saved yet for project is valid before user defines Factors/Levels.
+            pass
+
+        self._run_with_generation(lambda: get_design(pid), on_ok, on_err, generation=generation)
+
     def save_experiment_design(self, command: SaveEpochDesignCommand) -> None:
         """Persist the project-wide factor/level design asynchronously."""
-        if not self._project_id or command.project_id != self._project_id:
+        pid = str(getattr(command, "project_id", "") or self._project_id or "").strip()
+        if not pid:
             return
+        if not self._project_id:
+            self._project_id = pid
+        elif pid != self._project_id:
+            return
+        if str(command.project_id or "") != pid:
+            from dataclasses import replace
+
+            command = replace(command, project_id=pid)
         save_design = getattr(self._epoch_port, "save_design", None)
         if not callable(save_design):
-            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", "Structured Epoch design unavailable", "The active Epoch adapter does not support structured designs.", False))
+            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", self.tr("Structured Epoch design unavailable"), self.tr("The active Epoch adapter does not support structured designs."), False))
             return
         generation = self._generation
         self._set_save_state(EpochSaveState.SAVING)
@@ -1623,7 +1665,7 @@ class EpochLabelingController(QObject):
             else:
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_DESIGN_SAVE_FAILED", "Experiment design save failed", str(error), True),
+                    UserError("EPOCH_DESIGN_SAVE_FAILED", self.tr("Experiment design save failed"), str(error), True),
                 )
 
         self._run_with_generation(lambda: save_design(command), on_design_ok, on_save_err, generation=generation)
@@ -1643,15 +1685,15 @@ class EpochLabelingController(QObject):
             self._error_requested.emit(
                 UserError(
                     "EPOCH_SOURCE_SCOPE_MISMATCH",
-                    "Epoch section source mismatch",
-                    "The section belongs to another project, recording, or analysis source.",
+                    self.tr("Epoch section source mismatch"),
+                    self.tr("The section belongs to another project, recording, or analysis source."),
                     False,
                 )
             )
             return
         save_section = getattr(self._epoch_port, "save_section", None)
         if not callable(save_section):
-            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", "Structured Epoch section unavailable", "Save the experiment design before adding a condition section.", False))
+            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", self.tr("Structured Epoch section unavailable"), self.tr("Save the experiment design before adding a condition section."), False))
             return
         generation = self._generation
         self._set_save_state(EpochSaveState.SAVING)
@@ -1668,7 +1710,7 @@ class EpochLabelingController(QObject):
                 self._safe_emit(self._save_state_requested, EpochSaveState.IDLE)
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_SECTION_SAVE_FAILED", "Epoch section save failed", str(error), True),
+                    UserError("EPOCH_SECTION_SAVE_FAILED", self.tr("Epoch section save failed"), str(error), True),
                 )
 
         self._run_with_generation(lambda: save_section(command), on_revision_ok, on_section_err, generation=generation)
@@ -1694,7 +1736,7 @@ class EpochLabelingController(QObject):
             else:
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_FINALIZE_FAILED", "Epoch confirmation failed", str(error), True),
+                    UserError("EPOCH_FINALIZE_FAILED", self.tr("Epoch confirmation failed"), str(error), True),
                 )
 
         self._run_with_generation(
@@ -1725,7 +1767,7 @@ class EpochLabelingController(QObject):
             else:
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_REOPEN_FAILED", "Epoch reopen failed", str(error), True),
+                    UserError("EPOCH_REOPEN_FAILED", self.tr("Epoch reopen failed"), str(error), True),
                 )
 
         self._run_with_generation(
@@ -1759,7 +1801,7 @@ class EpochLabelingController(QObject):
             else:
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_SECTION_DELETE_FAILED", "Epoch section delete failed", str(error), True),
+                    UserError("EPOCH_SECTION_DELETE_FAILED", self.tr("Epoch section delete failed"), str(error), True),
                 )
 
         self._run_with_generation(
@@ -1781,16 +1823,16 @@ class EpochLabelingController(QObject):
         if not self._project_id or not self._recording_id or self._source is None:
             raise UserError(
                 "EPOCH_MARKER_NO_RECORDING",
-                "标记功能不可用",
-                "先选择 recording 并等待视频加载完成。",
+                self.tr("Markers unavailable"),
+                self.tr("Select a recording and wait for the video to load first."),
                 False,
             )
         marker_port = getattr(self, "_marker_port", None)
         if marker_port is None:
             raise UserError(
                 "EPOCH_MARKER_PORT_UNAVAILABLE",
-                "标记功能不可用",
-                "当前后端未接通实验标记端口。",
+                self.tr("Markers unavailable"),
+                self.tr("The current backend has no experiment marker port."),
                 False,
             )
         return (
@@ -1816,7 +1858,7 @@ class EpochLabelingController(QObject):
                 if generation == self._generation:
                     self._safe_emit(
                         self._marker_error_requested,
-                        UserError("EPOCH_MARKER_FAILED", "标记操作失败", str(error), True),
+                        UserError("EPOCH_MARKER_FAILED", self.tr("Marker operation failed"), str(error), True),
                         generation,
                     )
                 return
@@ -1874,11 +1916,15 @@ class EpochLabelingController(QObject):
             return
 
         def operation():
+            # A recording without a marker file starts its chain on first add.
+            parent = based_on or marker_port.initialize_markers(
+                project_id, recording_id, source_id, video_sha,
+            ).marker_revision_id
             revision = marker_port.add_manual_marker(
                 project_id, recording_id, source_id, video_sha,
                 marker_code=str(marker_code), frame_idx=int(frame_idx),
                 marker_label=label, note=note, pair_key=pair_key,
-                based_on_revision_id=based_on,
+                based_on_revision_id=parent,
             )
             return revision
 
@@ -2077,8 +2123,8 @@ class EpochLabelingController(QObject):
             self.error_occurred.emit(
                 UserError(
                     "EPOCH_BATCH_SCOPE_EMPTY",
-                    "未选择录制",
-                    "请选择至少一条 recording 运行按标记生成 Epoch。",
+                    self.tr("No recording selected"),
+                    self.tr("Select at least one recording to generate Epochs from markers."),
                     False,
                 )
             )
@@ -2136,11 +2182,11 @@ class EpochLabelingController(QObject):
                 progress_sink(
                     ProgressView(
                         task_id=plan.batch_run_id,
-                        stage=f"录制 {item.display_name} · 预览标记",
+                        stage=self.tr("Recording {display_name} · previewing markers").format(display_name=item.display_name),
                         completed=30,
                         total=100,
                         percent=30.0,
-                        message=f"录制 {item.display_name} · 预览标记",
+                        message=self.tr("Recording {display_name} · previewing markers").format(display_name=item.display_name),
                     )
                 )
 
@@ -2166,17 +2212,17 @@ class EpochLabelingController(QObject):
                         display_name=item.display_name,
                         status=RecordingBatchItemStatus.FAILED,
                         error_code="EPOCH_MARKER_PREVIEW_NOT_SUBMITTABLE",
-                        error_message=f"标记预览不可提交: {diag or '未匹配到有效标记区间'}",
+                        error_message=self.tr("The marker preview cannot be submitted: {value}").format(value=diag or self.tr("No valid marker interval matched")),
                     )
 
                 progress_sink(
                     ProgressView(
                         task_id=plan.batch_run_id,
-                        stage=f"录制 {item.display_name} · 提交生成区间",
+                        stage=self.tr("Recording {display_name} · submitting generated intervals").format(display_name=item.display_name),
                         completed=70,
                         total=100,
                         percent=70.0,
-                        message=f"录制 {item.display_name} · 提交生成区间",
+                        message=self.tr("Recording {display_name} · submitting generated intervals").format(display_name=item.display_name),
                     )
                 )
 
@@ -2292,7 +2338,7 @@ class EpochLabelingController(QObject):
             return
         export_sections = getattr(self._epoch_port, "export_sections", None)
         if not callable(export_sections):
-            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", "Epoch 导出不可用", "当前 Epoch adapter 不支持结构化区间导出。", False))
+            self._error_requested.emit(UserError("EPOCH_V2_UNAVAILABLE", self.tr("Epoch export unavailable"), self.tr("The current Epoch adapter does not support structured interval export."), False))
             return
         generation = self._generation
         project_id, recording_id, revision_id = self._project_id, self._recording_id, self._section_revision.epoch_revision_id
@@ -2309,7 +2355,7 @@ class EpochLabelingController(QObject):
             else:
                 self._safe_emit(
                     self._error_requested,
-                    UserError("EPOCH_EXPORT_FAILED", "Epoch 区间导出失败", str(error), True),
+                    UserError("EPOCH_EXPORT_FAILED", self.tr("Exporting Epoch intervals failed"), str(error), True),
                 )
 
         self._run_with_generation(
@@ -2627,7 +2673,7 @@ class EpochLabelingController(QObject):
                     ):
                         failure = UserError(
                             "EPOCH_SEEK_FAILED",
-                            "Epoch frame seek failed",
+                            self.tr("Epoch frame seek failed"),
                             str(error),
                             True,
                         )
@@ -3019,8 +3065,8 @@ class EpochLabelingController(QObject):
                         f"{factor.display_name} {level.display_name}"
                     )
                     continue
-            old_name = str(condition.display_name or "旧条件")
-            projected_names[condition.condition_id] = f"需重选 · {old_name}"
+            old_name = str(condition.display_name or QCoreApplication.translate("EpochLabelingController", "Old condition"))
+            projected_names[condition.condition_id] = QCoreApplication.translate("EpochLabelingController", "Reselect · {old_name}").format(old_name=old_name)
         labels = tuple(
             EpochLabelView(
                 condition.condition_id,
@@ -3136,8 +3182,8 @@ class EpochLabelingController(QObject):
             if not self._decoder.is_available():
                 raise UserError(
                     "FFMPEG_UNAVAILABLE",
-                    "FFmpeg unavailable",
-                    "FFmpeg or ffprobe executable is not available.",
+                    self.tr("FFmpeg unavailable"),
+                    self.tr("FFmpeg or ffprobe executable is not available."),
                     False,
                 )
             frame = self._decode_exact_frame(
@@ -3155,8 +3201,8 @@ class EpochLabelingController(QObject):
                 if int(frame.frame_index) != 0:
                     raise UserError(
                         "EPOCH_FRAME_INDEX_MISMATCH",
-                        "Epoch first frame unavailable",
-                        "The decoder did not return exact frame index 0.",
+                        self.tr("Epoch first frame unavailable"),
+                        self.tr("The decoder did not return exact frame index 0."),
                         False,
                     )
                 self._safe_emit(self._frame_decoded_requested, frame, serial)
@@ -3184,7 +3230,7 @@ class EpochLabelingController(QObject):
                     self._first_frame_failed_requested,
                     UserError(
                         "EPOCH_DECODE_FAILED",
-                        "Epoch frame load failed",
+                        self.tr("Epoch frame load failed"),
                         str(error),
                         True,
                     ),
@@ -3256,8 +3302,8 @@ class EpochLabelingController(QObject):
             self.error_occurred.emit(
                 UserError(
                     "EPOCH_SOURCE_REVISION_MISMATCH",
-                    "Epoch structured revision belongs to another source",
-                    "The saved structured Epoch sections do not match this recording's analysis source and video.",
+                    self.tr("Epoch structured revision belongs to another source"),
+                    self.tr("The saved structured Epoch sections do not match this recording's analysis source and video."),
                     False,
                 )
             )
@@ -3323,8 +3369,8 @@ class EpochLabelingController(QObject):
         if not isinstance(window, FrameOverlayWindowView):
             self._finish_initial_load_part(
                 "overlay", generation,
-                UserError("EPOCH_OVERLAY_INVALID", "Epoch overlay unavailable",
-                          "The initial overlay response is invalid.", True),
+                UserError("EPOCH_OVERLAY_INVALID", self.tr("Epoch overlay unavailable"),
+                          self.tr("The initial overlay response is invalid."), True),
             )
             return
         if window.project_id != self._project_id or window.recording_id != self._recording_id:
@@ -3876,7 +3922,7 @@ class EpochLabelingController(QObject):
             return
         if self._source is None or str(revision.recording_id) != str(self._recording_id or "") or str(revision.analysis_source_id) != self._analysis_source_id(self._source):
             self._set_save_state(EpochSaveState.CONFLICT)
-            self.error_occurred.emit(UserError("EPOCH_SOURCE_REVISION_MISMATCH", "Epoch section belongs to another source", "Reload this recording before editing its sections.", False))
+            self.error_occurred.emit(UserError("EPOCH_SOURCE_REVISION_MISMATCH", self.tr("Epoch section belongs to another source"), self.tr("Reload this recording before editing its sections."), False))
             return
         self._section_revision = revision
         self._design = revision.design

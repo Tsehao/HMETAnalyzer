@@ -17,6 +17,7 @@ from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.application.ports.statistics_port import StatisticsPort
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
+from PySide6.QtCore import QCoreApplication
 
 
 class StatisticsController(QObject):
@@ -571,7 +572,7 @@ class StatisticsController(QObject):
             return error
         return UserError(
             code=getattr(getattr(error, "code", None), "value", "STATISTICS_FAILED"),
-            title="统计分析失败",
+            title=QCoreApplication.translate("StatisticsController", "Statistical analysis failed"),
             message=str(error),
             retryable=False,
             technical_detail=type(error).__name__,

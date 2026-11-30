@@ -17,6 +17,7 @@ from hmet_analyzer.application.dto.analysis_source import (
 from hmet_analyzer.application.dto.sync_preview import SceneVideoDescriptorView
 from hmet_analyzer.application.ports.analysis_source_port import AnalysisSourcePort
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from hmet_analyzer.application.core_text import translate_core
 
 
 class V01AnalysisSourceAdapter(AnalysisSourcePort):
@@ -38,10 +39,10 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
             recording_id=item.recording_id,
             source_id=item.source_id,
             kind=item.kind,
-            display_name=item.display_name,
+            display_name=translate_core(item.display_name),
             status=item.status,
             available=item.available,
-            unavailable_reason=item.unavailable_reason,
+            unavailable_reason=translate_core(item.unavailable_reason),
             video_path=item.video_path,
             video_file_name=item.video_file_name,
             video_sha256=item.video_sha256,
@@ -238,7 +239,7 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
                 frame_index_base=source.frame_index_base,
                 video_sha256=source.video_sha256,
                 video_available=source.available,
-                unavailable_reason=source.unavailable_reason,
+                unavailable_reason=translate_core(source.unavailable_reason),
                 frame_count_source="analysis_source_manifest" if source.total_frames > 0 else None,
                 frame_count_exact=source.total_frames > 0,
                 video_fingerprint_source=(
@@ -299,8 +300,7 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
         start_frame_index: int | None = None,
         frame_count: int | None = None,
     ):
-        service = self._engine.analysis_source_service
-        return service.fixation_transfer_rows(
+        return self._engine.fixation_transfer_rows(
             project_id,
             recording_id,
             source_id,
@@ -316,9 +316,8 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
         start_frame_index: int | None = None,
         frame_count: int | None = None,
     ):
-        service = self._engine.analysis_source_service
-        if hasattr(service, "gaze_transfer_rows"):
-            return service.gaze_transfer_rows(
+        if hasattr(self._engine, "gaze_transfer_rows"):
+            return self._engine.gaze_transfer_rows(
                 project_id,
                 recording_id,
                 source_id,
@@ -335,9 +334,8 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
         start_frame_index: int | None = None,
         frame_count: int | None = None,
     ):
-        service = self._engine.analysis_source_service
-        if hasattr(service, "gaze_transfer_display_rows"):
-            return service.gaze_transfer_display_rows(
+        if hasattr(self._engine, "gaze_transfer_display_rows"):
+            return self._engine.gaze_transfer_display_rows(
                 project_id,
                 recording_id,
                 source_id,
@@ -353,6 +351,6 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
         )
 
     def event_time_projection_rows(self, project_id: str, recording_id: str, source_id: str):
-        return self._engine.analysis_source_service.event_time_projection_rows(
+        return self._engine.event_time_projection_rows(
             project_id, recording_id, source_id
         )

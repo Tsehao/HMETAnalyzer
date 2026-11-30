@@ -1,0 +1,27 @@
+[package]
+name = "hmet_native"
+version = "0.1.0"
+edition = "2021"
+description = "Native CPU kernels for HMET Analyzer (Python fallback is always available)"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[lib]
+name = "hmet_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# abi3-py311: one wheel for CPython >= 3.11.
+pyo3 = { version = "0.25", features = ["abi3-py311"] }
+numpy = "0.25"
+
+[features]
+# maturin enables this for the Python extension build (see pyproject.toml);
+# plain `cargo test` runs without it.
+extension-module = ["pyo3/extension-module"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "unwind" # PyO3 turns panics into PanicException -> Python fallback

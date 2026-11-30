@@ -13,6 +13,7 @@ from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.analysis_port import PreprocessingPort
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.application.ports.event_port import EventPort
+from PySide6.QtCore import QCoreApplication
 
 
 class AnalysisPipelineService:
@@ -34,8 +35,8 @@ class AnalysisPipelineService:
             issues.append(
                 UserError(
                     code="INVALID_COMMAND_TARGET",
-                    title="目标未指定",
-                    message="Project ID 与 Recording ID 必须提供",
+                    title=QCoreApplication.translate("AnalysisPipelineService", "No target specified"),
+                    message=QCoreApplication.translate("AnalysisPipelineService", "Project ID and Recording ID are required"),
                     retryable=False,
                 )
             )
@@ -44,8 +45,8 @@ class AnalysisPipelineService:
             issues.append(
                 UserError(
                     code="DETECTOR_NOT_SPECIFIED",
-                    title="未选择算法",
-                    message="必须指定事件检测算法或转换器 ID",
+                    title=QCoreApplication.translate("AnalysisPipelineService", "No algorithm selected"),
+                    message=QCoreApplication.translate("AnalysisPipelineService", "An event detection algorithm or converter ID is required"),
                     retryable=False,
                 )
             )
@@ -88,11 +89,11 @@ class AnalysisPipelineService:
             progress(
                 ProgressView(
                     task_id=task_id,
-                    stage="[1/2] 预处理",
+                    stage=QCoreApplication.translate("AnalysisPipelineService", "[1/2] Preprocessing"),
                     completed=0,
                     total=100,
                     percent=5.0,
-                    message="正在启动数据预处理...",
+                    message=QCoreApplication.translate("AnalysisPipelineService", "Starting data preprocessing..."),
                 )
             )
 
@@ -102,7 +103,7 @@ class AnalysisPipelineService:
                 progress(
                     ProgressView(
                         task_id=task_id,
-                        stage="[1/2] 预处理",
+                        stage=QCoreApplication.translate("AnalysisPipelineService", "[1/2] Preprocessing"),
                         completed=pv.completed,
                         total=pv.total,
                         percent=scaled_pct,
@@ -119,17 +120,17 @@ class AnalysisPipelineService:
             )
 
         if cancellation is not None and cancellation.is_cancel_requested():
-            raise UserError("PIPELINE_CANCELLED", "操作已取消", "流水线已由用户取消", True)
+            raise UserError("PIPELINE_CANCELLED", QCoreApplication.translate("AnalysisPipelineService", "Operation cancelled"), QCoreApplication.translate("AnalysisPipelineService", "The pipeline was cancelled by the user"), True)
 
         # 4. Stage 2: Event detection
         progress(
             ProgressView(
                 task_id=task_id,
-                stage="[2/2] 事件提取",
+                stage=QCoreApplication.translate("AnalysisPipelineService", "[2/2] Event extraction"),
                 completed=0,
                 total=100,
                 percent=55.0,
-                message="正在执行事件提取...",
+                message=QCoreApplication.translate("AnalysisPipelineService", "Running event extraction..."),
             )
         )
 
@@ -139,7 +140,7 @@ class AnalysisPipelineService:
             progress(
                 ProgressView(
                     task_id=task_id,
-                    stage="[2/2] 事件提取",
+                    stage=QCoreApplication.translate("AnalysisPipelineService", "[2/2] Event extraction"),
                     completed=pv.completed,
                     total=pv.total,
                     percent=scaled_pct,
@@ -166,11 +167,11 @@ class AnalysisPipelineService:
         progress(
             ProgressView(
                 task_id=task_id,
-                stage="完成",
+                stage=QCoreApplication.translate("AnalysisPipelineService", "Done"),
                 completed=100,
                 total=100,
                 percent=100.0,
-                message="分析流水线执行完成",
+                message=QCoreApplication.translate("AnalysisPipelineService", "Analysis pipeline finished"),
             )
         )
 

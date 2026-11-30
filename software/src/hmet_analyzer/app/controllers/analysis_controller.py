@@ -138,8 +138,8 @@ class AnalysisController(QObject):
         if not project_id:
             error = UserError(
                 "ANALYSIS_CONTEXT_NOT_READY",
-                "分析尚未就绪",
-                "请先选择项目与录制。",
+                self.tr("Analysis not ready"),
+                self.tr("Select a project and a recording first."),
                 False,
             )
             self.error_occurred.emit(error)
@@ -151,8 +151,8 @@ class AnalysisController(QObject):
         except Exception as exc:
             err = exc if isinstance(exc, UserError) else UserError(
                 "DETECTOR_QUERY_FAILED",
-                "检测器查询失败",
-                f"无法获取算法列表: {exc}",
+                self.tr("Detector query failed"),
+                self.tr("Cannot get the algorithm list: {exc}").format(exc=exc),
                 False,
             )
             self.error_occurred.emit(err)
@@ -160,11 +160,11 @@ class AnalysisController(QObject):
 
         det = next((d for d in detectors if d.algorithm_id == command.detector_id), None)
         if not det or getattr(det, "availability", "available") != "available":
-            reason = getattr(det, "unavailable_reason", None) if det else "算法未在当前环境中注册或支持。"
+            reason = getattr(det, "unavailable_reason", None) if det else self.tr("The algorithm is not registered or supported in the current environment.")
             self.error_occurred.emit(UserError(
                 "DETECTOR_UNAVAILABLE",
-                "检测器不可用",
-                reason or f"算法 {command.detector_id} 在当前模式或环境下不可用。",
+                self.tr("Detector unavailable"),
+                reason or self.tr("Algorithm {detector_id} is not available in the current mode or environment.").format(detector_id=command.detector_id),
                 False,
             ))
             return None
@@ -175,8 +175,8 @@ class AnalysisController(QObject):
         except Exception as exc:
             err = exc if isinstance(exc, UserError) else UserError(
                 "ELIGIBILITY_QUERY_FAILED",
-                "录制资格检查失败",
-                f"无法获取录制就绪状态: {exc}",
+                self.tr("Recording eligibility check failed"),
+                self.tr("Cannot get the recording readiness: {exc}").format(exc=exc),
                 False,
             )
             self.error_occurred.emit(err)
@@ -185,8 +185,8 @@ class AnalysisController(QObject):
         if not eligibility:
             self.error_occurred.emit(UserError(
                 "NO_ELIGIBLE_RECORDINGS",
-                "无就绪录制",
-                "当前项目下没有可用的录制数据。",
+                self.tr("No ready recordings"),
+                self.tr("The current project has no usable recording data."),
                 False,
             ))
             return None
@@ -202,8 +202,8 @@ class AnalysisController(QObject):
             if not recording_ids:
                 self.error_occurred.emit(UserError(
                     "NO_RECORDINGS_SELECTED",
-                    "没有可运行的录制",
-                    "请先选择至少一个包含 gaze 数据的录制。",
+                    self.tr("No runnable recordings"),
+                    self.tr("Select at least one recording that contains gaze data."),
                     False,
                 ))
                 return None
@@ -211,8 +211,8 @@ class AnalysisController(QObject):
             if non_ready:
                 self.error_occurred.emit(UserError(
                     "RECORDING_NOT_ELIGIBLE",
-                    "录制未就绪",
-                    f"录制 {', '.join(non_ready)} 缺少可用 gaze 数据。",
+                    self.tr("Recording not ready"),
+                    self.tr("Recording {value} has no usable gaze data.").format(value=', '.join(non_ready)),
                     False,
                 ))
                 return None
@@ -222,19 +222,19 @@ class AnalysisController(QObject):
                     det_list = self.event_port.list_detectors(project_id=project_id, recording_id=rid)
                     r_det = next((d for d in det_list if d.algorithm_id == command.detector_id), None)
                     if not r_det or getattr(r_det, "availability", "available") != "available":
-                        reason = getattr(r_det, "unavailable_reason", None) or "缺少必需的数据字段"
+                        reason = getattr(r_det, "unavailable_reason", None) or self.tr("Required data fields missing")
                         self.error_occurred.emit(UserError(
                             "DETECTOR_UNAVAILABLE",
-                            "检测器不可用",
-                            f"算法 {command.detector_id} 在录制 {rid} 上不可用: {reason}",
+                            self.tr("Detector unavailable"),
+                            self.tr("Algorithm {detector_id} is not available for recording {rid}: {reason}").format(detector_id=command.detector_id, rid=rid, reason=reason),
                             False,
                         ))
                         return None
                 except Exception as exc:
                     self.error_occurred.emit(UserError(
                         "DETECTOR_QUERY_FAILED",
-                        "检测器查询失败",
-                        f"无法检查录制 {rid} 的算法可用性: {exc}",
+                        self.tr("Detector query failed"),
+                        self.tr("Cannot check algorithm availability for recording {rid}: {exc}").format(rid=rid, exc=exc),
                         False,
                     ))
                     return None
@@ -254,8 +254,8 @@ class AnalysisController(QObject):
 
         self.error_occurred.emit(UserError(
             "INVALID_PROCESSING_SCOPE",
-            "处理范围无效",
-            "请选择至少一个录制数据。",
+            self.tr("Invalid processing scope"),
+            self.tr("Select at least one recording."),
             False,
         ))
         return None
@@ -267,8 +267,8 @@ class AnalysisController(QObject):
         if not command.project_id or not command.recording_id:
             error = UserError(
                 "ANALYSIS_CONTEXT_NOT_READY",
-                "分析尚未就绪",
-                "请先选择录制。",
+                self.tr("Analysis not ready"),
+                self.tr("Select a recording first."),
                 False,
             )
             self.error_occurred.emit(error)
@@ -287,8 +287,8 @@ class AnalysisController(QObject):
         ):
             error = UserError(
                 "ANALYSIS_CONTEXT_NOT_READY",
-                "分析尚未就绪",
-                "当前项目未选择该录制。",
+                self.tr("Analysis not ready"),
+                self.tr("The recording is not selected in the current project."),
                 False,
             )
             self.error_occurred.emit(error)
@@ -385,8 +385,8 @@ class AnalysisController(QObject):
         """
         if not self._request_matches_ready_context(request):
             self.error_occurred.emit(UserError(
-                "ANALYSIS_CONTEXT_NOT_READY", "分析尚未就绪",
-                "请先选择录制。", False,
+                "ANALYSIS_CONTEXT_NOT_READY", self.tr("Analysis not ready"),
+                self.tr("Select a recording first."), False,
             ))
             return None
         try:
@@ -397,8 +397,8 @@ class AnalysisController(QObject):
             return None
         if not validation.valid:
             error = validation.issues[0] if validation.issues else UserError(
-                "EVENT_INPUT_INVALID", "事件检测输入无效",
-                "当前参数或数据不满足所选检测器要求。", True,
+                "EVENT_INPUT_INVALID", self.tr("Invalid event detection input"),
+                self.tr("The current parameters or data do not meet the selected detector's requirements."), True,
             )
             self.set_step_state("event_detection", StepState.NEEDS_ATTENTION)
             self.error_occurred.emit(error)
@@ -517,7 +517,7 @@ class AnalysisController(QObject):
             self._aoi_event_runs_pending.discard(request_key)
             failure = error if isinstance(error, UserError) else UserError(
                 "EVENT_RUN_CATALOG_LOAD_FAILED",
-                "事件目录读取失败",
+                self.tr("Reading the event catalogue failed"),
                 str(error),
                 True,
             )
@@ -540,8 +540,8 @@ class AnalysisController(QObject):
     ) -> None:
         if not self._context_is_ready() or self._context_key != (project_id, recording_id):
             self.error_occurred.emit(UserError(
-                "ANALYSIS_CONTEXT_NOT_READY", "分析尚未就绪",
-                "当前录制尚未选择。", False,
+                "ANALYSIS_CONTEXT_NOT_READY", self.tr("Analysis not ready"),
+                self.tr("No recording selected yet."), False,
             ))
             return
         try:
@@ -557,8 +557,8 @@ class AnalysisController(QObject):
         """Load the persisted preprocessing draft for the current recording."""
         if not self._context_is_ready() or self._context_key != (project_id, recording_id):
             self.error_occurred.emit(UserError(
-                "ANALYSIS_CONTEXT_NOT_READY", "分析尚未就绪",
-                "当前录制尚未选择。", False,
+                "ANALYSIS_CONTEXT_NOT_READY", self.tr("Analysis not ready"),
+                self.tr("No recording selected yet."), False,
             ))
             return
         try:
@@ -585,7 +585,7 @@ class AnalysisController(QObject):
                 None,
             )
             if run is None:
-                raise UserError("EVENT_RUN_NOT_FOUND", "事件记录未找到", "所选事件 run 不存在。", False)
+                raise UserError("EVENT_RUN_NOT_FOUND", self.tr("Event record not found"), self.tr("The selected event run does not exist."), False)
             self.event_run_selected.emit(run)
         except UserError as e:
             self.event_query_failed.emit(f"run:{context_key}", e)
@@ -707,8 +707,8 @@ class AnalysisController(QObject):
     ) -> TaskHandle | None:
         if self.event_export_port is None:
             self.error_occurred.emit(UserError(
-                "EXPORT_NOT_AVAILABLE", "导出不可用",
-                "当前后端未启用事件导出能力。", False,
+                "EXPORT_NOT_AVAILABLE", self.tr("Export unavailable"),
+                self.tr("Event export is not enabled in the current backend."), False,
             ))
             return None
         task_id = f"event_export_{uuid4().hex}"
@@ -754,8 +754,8 @@ class AnalysisController(QObject):
     ) -> TaskHandle | None:
         if self.notes_port is None:
             self.error_occurred.emit(UserError(
-                "NOTES_NOT_AVAILABLE", "备注不可用",
-                "当前后端未启用备注保存能力。", False,
+                "NOTES_NOT_AVAILABLE", self.tr("Notes unavailable"),
+                self.tr("Saving notes is not enabled in the current backend."), False,
             ))
             return None
         task_id = f"event_note_{uuid4().hex}"
@@ -865,7 +865,7 @@ class AnalysisController(QObject):
             self._task_handles.pop(tid, None)
             error = exc if isinstance(exc, UserError) else UserError(
                 "GROUP_QA_LOAD_FAILED",
-                "组级 QA 加载失败",
+                self.tr("Loading group QA failed"),
                 str(exc),
                 True,
             )
@@ -894,8 +894,8 @@ class AnalysisController(QObject):
         if self.event_batch_service is None:
             self.error_occurred.emit(UserError(
                 "NO_BATCH_SERVICE",
-                "无批处理服务",
-                "批量处理服务未就绪，无法启动批量事件检测。",
+                self.tr("No batch service"),
+                self.tr("The batch processing service is not ready; batch event detection cannot start."),
                 False,
             ))
             return ""
@@ -970,11 +970,11 @@ class AnalysisController(QObject):
             )
             self.progress_changed.emit(ProgressView(
                 task_id=task_id,
-                stage="批量处理",
+                stage=self.tr("Batch processing"),
                 completed=1,
                 total=1,
                 percent=100.0,
-                message="批量处理完成",
+                message=self.tr("Batch processing finished"),
             ))
             return result
 
@@ -985,11 +985,11 @@ class AnalysisController(QObject):
             self.task_state_changed.emit(tid, TaskState.SUCCEEDED)
             self.progress_changed.emit(ProgressView(
                 task_id=tid,
-                stage="批量处理",
+                stage=self.tr("Batch processing"),
                 completed=1,
                 total=1,
                 percent=100.0,
-                message="批量处理完成",
+                message=self.tr("Batch processing finished"),
             ))
             batch_port = getattr(self.event_batch_service, "batch_port", None)
             batch = (
@@ -1002,12 +1002,12 @@ class AnalysisController(QObject):
                     "BATCH_COMPLETED_WITH_ISSUES"
                     if batch.status == "COMPLETED_WITH_ISSUES"
                     else "BATCH_FAILED",
-                    "Completed with issues"
+                    self.tr("Completed with issues")
                     if batch.status == "COMPLETED_WITH_ISSUES"
-                    else "Batch processing failed",
-                    "Some recordings failed and can be retried from the persisted batch result."
+                    else self.tr("Batch processing failed"),
+                    self.tr("Some recordings failed and can be retried from the persisted batch result.")
                     if batch.status == "COMPLETED_WITH_ISSUES"
-                    else "All recordings failed; review the persisted batch result and retry.",
+                    else self.tr("All recordings failed; review the persisted batch result and retry."),
                     True,
                 ))
             _refresh_completed_batch_runs(batch_run_id)
@@ -1032,11 +1032,11 @@ class AnalysisController(QObject):
             self.task_cancelled.emit(tid)
             self.progress_changed.emit(ProgressView(
                 task_id=tid,
-                stage="批量处理",
+                stage=self.tr("Batch processing"),
                 completed=1,
                 total=1,
                 percent=100.0,
-                message="批量处理已取消",
+                message=self.tr("Batch processing cancelled"),
             ))
             _refresh_completed_batch_runs(tid)
 

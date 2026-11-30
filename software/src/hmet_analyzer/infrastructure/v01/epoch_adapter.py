@@ -5,18 +5,27 @@ from __future__ import annotations
 from typing import Optional
 
 from headgaze_v01.api.contracts import (
+    CommitGeofenceEpochsRequest,
     DeleteEpochSectionRequest,
     ExportEpochSectionsRequest,
     FinalizeEpochSectionsRequest,
+    GeofenceZoneDTO,
     GetEpochDesignRequest,
     GetEpochSectionRevisionRequest,
+    GetGeofenceSetRequest,
+    LatLonPointDTO,
+    PreviewGeofenceEpochsRequest,
     EpochFactorAssignmentDTO,
     EpochFactorDTO,
     EpochLevelDTO,
+    PublishEpochReviewRequest,
     ReopenEpochSectionsRequest,
     ResolveEpochConditionRequest,
+    RestoreGpsEpochSectionRequest,
     SaveEpochDesignRequest,
     SaveEpochSectionRequest,
+    SaveGeofenceSetRequest,
+    SetEpochSectionReviewStatusRequest,
 )
 from headgaze_v01.api.errors import HeadGazeError
 from headgaze_v01.api.engine import HeadGazeEngine
@@ -33,6 +42,15 @@ from hmet_analyzer.application.dto.epoch import (
     EpochSectionView,
     SaveEpochDesignCommand,
     SaveEpochSectionCommand,
+)
+from hmet_analyzer.application.dto.geofence import (
+    CommitGeofenceEpochsResultView,
+    GeofenceEpochPreviewView,
+    GeofencePreviewSpanView,
+    GeofenceZoneView,
+    LatLonPointView,
+    ProjectGeofenceSetView,
+    RecordingGeofenceCommitView,
 )
 from hmet_analyzer.application.ports.epoch_port import EpochPort
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
@@ -131,6 +149,256 @@ class V01EpochAdapter(EpochPort):
         except HeadGazeError as error:
             raise map_v01_error(error) from error
 
+    def set_section_review_status(
+        self,
+        project_id: str,
+        recording_id: str,
+        revision_id: str,
+        section_id: str,
+        review_status: str,
+        analysis_source_id: str = "original_scene",
+    ) -> EpochSectionRevisionView:
+        try:
+            dto = self._engine.set_epoch_section_review_status(
+                SetEpochSectionReviewStatusRequest(
+                    project_id=project_id,
+                    recording_id=recording_id,
+                    epoch_revision_id=revision_id,
+                    section_id=section_id,
+                    review_status=review_status,
+                    analysis_source_id=analysis_source_id,
+                )
+            )
+            return self._section_revision_view(dto)
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def restore_gps_section(
+        self,
+        project_id: str,
+        recording_id: str,
+        based_on_revision_id: str,
+        section_id: str,
+        video_sha256: str,
+        total_frames: int,
+        frame_rate: float = 30.0,
+        analysis_source_id: str = "original_scene",
+    ) -> EpochSectionRevisionView:
+        try:
+            dto = self._engine.restore_gps_epoch_section(
+                RestoreGpsEpochSectionRequest(
+                    project_id=project_id,
+                    recording_id=recording_id,
+                    based_on_revision_id=based_on_revision_id,
+                    section_id=section_id,
+                    video_sha256=video_sha256,
+                    total_frames=total_frames,
+                    frame_rate=float(frame_rate or 30.0),
+                    analysis_source_id=analysis_source_id,
+                )
+            )
+            return self._section_revision_view(dto)
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def publish_epoch_review(
+        self,
+        project_id: str,
+        recording_id: str,
+        revision_id: str,
+        analysis_source_id: str = "original_scene",
+    ) -> EpochSectionRevisionView:
+        try:
+            dto = self._engine.publish_epoch_review(
+                PublishEpochReviewRequest(
+                    project_id=project_id,
+                    recording_id=recording_id,
+                    epoch_revision_id=revision_id,
+                    analysis_source_id=analysis_source_id,
+                )
+            )
+            return self._section_revision_view(dto)
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def get_geofence_set(self, project_id: str) -> ProjectGeofenceSetView:
+        try:
+            dto = self._engine.get_geofence_set(GetGeofenceSetRequest(project_id=project_id))
+            return self._geofence_set_view(dto)
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def save_geofence_set(
+        self,
+        project_id: str,
+        zones: tuple[GeofenceZoneView, ...],
+        design_revision_id: Optional[str] = None,
+    ) -> ProjectGeofenceSetView:
+        try:
+            req = SaveGeofenceSetRequest(
+                project_id=project_id,
+                design_revision_id=design_revision_id,
+                zones=[self._zone_dto(z) for z in zones],
+            )
+            return self._geofence_set_view(self._engine.save_geofence_set(req))
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def preview_epochs_from_geofences(
+        self,
+        project_id: str,
+        recording_id: str,
+        *,
+        analysis_source_id: str = "original_scene",
+        total_frames: int = 0,
+        frame_rate: Optional[float] = None,
+        zones: Optional[tuple[GeofenceZoneView, ...]] = None,
+    ) -> GeofenceEpochPreviewView:
+        try:
+            req = PreviewGeofenceEpochsRequest(
+                project_id=project_id,
+                recording_id=recording_id,
+                analysis_source_id=analysis_source_id,
+                total_frames=int(total_frames or 0),
+                frame_rate=frame_rate,
+                zones=[self._zone_dto(z) for z in zones] if zones is not None else None,
+            )
+            dto = self._engine.preview_epochs_from_geofences(req)
+            return GeofenceEpochPreviewView(
+                project_id=dto.project_id,
+                recording_id=dto.recording_id,
+                analysis_source_id=dto.analysis_source_id,
+                aligned=dto.aligned,
+                candidates=tuple(
+                    GeofencePreviewSpanView(
+                        candidate_id=c.candidate_id,
+                        zone_id=c.zone_id,
+                        zone_name=c.zone_name,
+                        factor_id=c.factor_id,
+                        level_id=c.level_id,
+                        display_name=c.display_name,
+                        color_hex=c.color_hex,
+                        start_frame_idx=c.start_frame_idx,
+                        end_frame_idx=c.end_frame_idx,
+                        start_time_us=c.start_time_us,
+                        end_time_exclusive_us=c.end_time_exclusive_us,
+                        duration_ms=c.duration_ms,
+                        point_count=c.point_count,
+                        overlap_trimmed=c.overlap_trimmed,
+                    )
+                    for c in dto.candidates
+                ),
+                zone_hit_counts=dict(dto.zone_hit_counts),
+                zone_duration_ms=dict(dto.zone_duration_ms),
+                warnings=tuple(dto.warnings),
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    def commit_epochs_from_geofences(
+        self,
+        project_id: str,
+        recording_ids: tuple[str, ...],
+        *,
+        primary_recording_id: str = "",
+        analysis_source_id: str = "original_scene",
+        design_revision_id: Optional[str] = None,
+        replace_previous_gps: bool = True,
+        zones: Optional[tuple[GeofenceZoneView, ...]] = None,
+    ) -> CommitGeofenceEpochsResultView:
+        try:
+            req = CommitGeofenceEpochsRequest(
+                project_id=project_id,
+                recording_id=primary_recording_id or (recording_ids[0] if recording_ids else ""),
+                recording_ids=list(recording_ids),
+                analysis_source_id=analysis_source_id,
+                design_revision_id=design_revision_id,
+                replace_previous_gps=replace_previous_gps,
+                zones=[self._zone_dto(z) for z in zones] if zones is not None else None,
+            )
+            dto = self._engine.commit_epochs_from_geofences(req)
+            return CommitGeofenceEpochsResultView(
+                project_id=dto.project_id,
+                primary_recording_id=dto.primary_recording_id,
+                results=tuple(
+                    RecordingGeofenceCommitView(
+                        recording_id=r.recording_id,
+                        status=r.status,
+                        epoch_revision_id=r.epoch_revision_id,
+                        added_count=r.added_count,
+                        kept_manual_count=r.kept_manual_count,
+                        replaced_gps_count=r.replaced_gps_count,
+                        reason=r.reason,
+                    )
+                    for r in dto.results
+                ),
+                primary_revision=(
+                    self._section_revision_view(dto.primary_revision)
+                    if dto.primary_revision is not None
+                    else None
+                ),
+                total_added_count=dto.total_added_count,
+                warnings=tuple(dto.warnings),
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+
+    @staticmethod
+    def _zone_dto(zone: GeofenceZoneView) -> GeofenceZoneDTO:
+        return GeofenceZoneDTO(
+            zone_id=zone.zone_id,
+            name=zone.name,
+            shape="circle" if zone.shape == "circle" else "polygon",
+            center=(
+                LatLonPointDTO(lat=zone.center.lat, lon=zone.center.lon)
+                if zone.center is not None
+                else None
+            ),
+            radius_m=zone.radius_m,
+            vertices=[LatLonPointDTO(lat=v.lat, lon=v.lon) for v in zone.vertices],
+            factor_id=zone.factor_id,
+            level_id=zone.level_id,
+            priority=zone.priority,
+            min_dwell_ms=zone.min_dwell_ms,
+            gap_merge_ms=zone.gap_merge_ms,
+            buffer_m=zone.buffer_m,
+            color_hex=zone.color_hex,
+            enabled=zone.enabled,
+        )
+
+    @classmethod
+    def _geofence_set_view(cls, dto) -> ProjectGeofenceSetView:
+        return ProjectGeofenceSetView(
+            schema_version=dto.schema_version,
+            project_id=dto.project_id,
+            geofence_revision_id=dto.geofence_revision_id,
+            design_revision_id=dto.design_revision_id,
+            updated_at_utc=dto.updated_at_utc,
+            zones=tuple(
+                GeofenceZoneView(
+                    zone_id=z.zone_id,
+                    name=z.name,
+                    shape=z.shape,
+                    center=(
+                        LatLonPointView(lat=z.center.lat, lon=z.center.lon)
+                        if z.center is not None
+                        else None
+                    ),
+                    radius_m=z.radius_m,
+                    vertices=tuple(LatLonPointView(lat=v.lat, lon=v.lon) for v in z.vertices),
+                    factor_id=z.factor_id,
+                    level_id=z.level_id,
+                    priority=z.priority,
+                    min_dwell_ms=z.min_dwell_ms,
+                    gap_merge_ms=z.gap_merge_ms,
+                    buffer_m=z.buffer_m,
+                    color_hex=z.color_hex,
+                    enabled=z.enabled,
+                )
+                for z in dto.zones
+            ),
+        )
+
     @staticmethod
     def _level_view(item) -> EpochLevelView:
         return EpochLevelView(item.level_id, item.display_name, item.order, item.active)
@@ -149,7 +417,31 @@ class V01EpochAdapter(EpochPort):
 
     @staticmethod
     def _section_view(item) -> EpochSectionView:
-        return EpochSectionView(item.project_id, item.recording_id, item.section_id, item.condition_id, item.design_revision_id, item.analysis_source_id, item.analysis_source_kind, item.video_sha256, item.start_frame_idx, item.end_frame_idx, item.start_time_us, item.end_time_exclusive_us, item.time_quality, item.created_at_utc, item.supersedes_section_id, item.note, item.event_projection_id)
+        return EpochSectionView(
+            item.project_id,
+            item.recording_id,
+            item.section_id,
+            item.condition_id,
+            item.design_revision_id,
+            item.analysis_source_id,
+            item.analysis_source_kind,
+            item.video_sha256,
+            item.start_frame_idx,
+            item.end_frame_idx,
+            item.start_time_us,
+            item.end_time_exclusive_us,
+            item.time_quality,
+            item.created_at_utc,
+            item.supersedes_section_id,
+            item.note,
+            item.event_projection_id,
+            getattr(item, "origin", "manual"),
+            getattr(item, "review_status", "unreviewed"),
+            getattr(item, "source_zone_id", None),
+            getattr(item, "source_zone_name", None),
+            bool(getattr(item, "overlap_trimmed", False)),
+            bool(getattr(item, "can_restore_gps", False)),
+        )
 
     @classmethod
     def _section_revision_view(cls, item) -> EpochSectionRevisionView:

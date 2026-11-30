@@ -99,6 +99,12 @@ class AOIPort(Protocol):
     def list_recording_choices(self, project_id: str) -> list[RecordingVideoChoiceView]:
         ...
 
+    def resolve_analysis_source_identity_key(
+        self, project_id: str, recording_id: str, source_id: str
+    ) -> str | None:
+        """Return the video identity key of an analysis source, or None when it has none."""
+        ...
+
     def get_scene_video(self, project_id: str, recording_id: str) -> SceneVideoDescriptorView:
         ...
 

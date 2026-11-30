@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
+from PySide6.QtCore import QCoreApplication
 
 
 _LOCAL_TIMEZONE = ZoneInfo("Asia/Shanghai")
@@ -47,7 +48,7 @@ def analysis_source_display_name(
     source_kind: str | None = None,
     created_at_utc: str | None = None,
     fallback: str | None = None,
-    original_label: str = "原始 Scene 数据集",
+    original_label: str | None = None,
 ) -> str:
     """Build one stable visible name without changing source identity.
 
@@ -66,14 +67,14 @@ def analysis_source_display_name(
     normalized_kind = str(source_kind or "").strip().casefold()
     is_original = normalized_id == "original_scene" or normalized_kind == "original_scene"
     if is_original:
-        return str(original_label or "原始 Scene 数据集")
+        return str(original_label or QCoreApplication.translate("AnalysisSourceDisplay", "Original scene dataset"))
 
     is_synced = normalized_kind in {"synced_external", "external_sync"} or normalized_id.startswith("sync:")
     if is_synced:
         timestamp = source_created_timestamp(created_at_utc)
-        return f"同步视频+同步事件+{timestamp}" if timestamp else "同步视频+同步事件"
+        return QCoreApplication.translate("AnalysisSourceDisplay", "Synced video + synced events + {timestamp}").format(timestamp=timestamp) if timestamp else QCoreApplication.translate("AnalysisSourceDisplay", "Synced video + synced events")
 
-    return str(fallback or normalized_id or "未命名数据集")
+    return str(fallback or normalized_id or QCoreApplication.translate("AnalysisSourceDisplay", "Unnamed dataset"))
 
 
 def analysis_source_tooltip(source: Any) -> str:
@@ -82,10 +83,10 @@ def analysis_source_tooltip(source: Any) -> str:
     source_id = str(getattr(source, "source_id", "") or "")
     raw_name = str(getattr(source, "display_name", "") or "")
     timestamp = str(getattr(source, "created_at_utc", "") or "")
-    details = [f"数据源 ID：{source_id}" if source_id else "数据源 ID：—"]
+    details = [QCoreApplication.translate("AnalysisSourceDisplay", "Data source ID: {source_id}").format(source_id=source_id) if source_id else QCoreApplication.translate("AnalysisSourceDisplay", "Data source ID: —")]
     if raw_name:
-        details.append(f"原始名称：{raw_name}")
+        details.append(QCoreApplication.translate("AnalysisSourceDisplay", "Original name: {raw_name}").format(raw_name=raw_name))
     if timestamp:
-        details.append(f"创建时间（UTC）：{timestamp}")
+        details.append(QCoreApplication.translate("AnalysisSourceDisplay", "Created (UTC): {timestamp}").format(timestamp=timestamp))
     return "\n".join(details)
 

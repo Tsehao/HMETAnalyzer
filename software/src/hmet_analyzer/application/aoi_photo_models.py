@@ -22,6 +22,7 @@ from typing import (
 )
 
 import numpy as np
+from PySide6.QtCore import QCoreApplication
 
 # Decode caps shared by the service and the UI (explicit, explainable limits —
 # oversized images fail with a clear reason instead of silent downsampling).
@@ -244,7 +245,7 @@ class PhotoEditSession:
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> "PhotoEditSession":
         if int(data.get("checkpoint_version", 0)) != PHOTO_CHECKPOINT_VERSION:
-            raise ValueError("Unsupported photo AOI checkpoint version.")
+            raise ValueError(QCoreApplication.translate("PhotoMatchMode", "Unsupported photo AOI checkpoint version."))
         return cls(
             draft_id=str(data["draft_id"]),
             project_id=str(data["project_id"]),
@@ -286,13 +287,13 @@ def save_checkpoint_payload(payload: dict[str, Any], directory: str | Path) -> P
     """
     draft_id = payload.get("draft_id")
     if not isinstance(draft_id, str) or re.fullmatch(r"photo_draft_[A-Fa-f0-9]{8}", draft_id) is None:
-        raise ValueError("Invalid photo AOI draft ID.")
+        raise ValueError(QCoreApplication.translate("PhotoMatchMode", "Invalid photo AOI draft ID."))
     target_dir = Path(directory)
     target_dir.mkdir(parents=True, exist_ok=True)
     root = target_dir.resolve()
     path = root / f"{draft_id}.json"
     if path.resolve().parent != root:
-        raise ValueError("Photo AOI checkpoint path escapes its draft directory.")
+        raise ValueError(QCoreApplication.translate("PhotoMatchMode", "Photo AOI checkpoint path escapes its draft directory."))
     tmp_path = root / f".{draft_id}.{uuid.uuid4().hex}.json.tmp"
     serialized = json.dumps(payload, indent=2, ensure_ascii=False)
     try:
@@ -326,9 +327,9 @@ def load_checkpoint(path: str | Path) -> PhotoEditSession:
     with open(path, "r", encoding="utf-8") as handle:
         session = PhotoEditSession.from_json(json.load(handle))
     if re.fullmatch(r"photo_draft_[A-Fa-f0-9]{8}", session.draft_id) is None:
-        raise ValueError("Invalid photo AOI draft ID in checkpoint.")
+        raise ValueError(QCoreApplication.translate("PhotoMatchMode", "Invalid photo AOI draft ID in checkpoint."))
     if Path(path).stem != session.draft_id:
-        raise ValueError("Photo AOI checkpoint filename does not match its draft ID.")
+        raise ValueError(QCoreApplication.translate("PhotoMatchMode", "Photo AOI checkpoint filename does not match its draft ID."))
     return session
 
 
@@ -357,7 +358,7 @@ def match_mode_rules(confirmed_count: int) -> dict[str, Any]:
         # iteration does not extend training to one image.
         "allow_yolo_single_photo": False,
         "small_sample_hint": (
-            "参考图片较少，训练后可能过拟合、漏检或误检，效果可能不好。"
+            QCoreApplication.translate("PhotoMatchMode", "There are few reference images; after training the model may overfit, miss or misdetect objects.")
             if 2 <= confirmed_count <= 9
             else ""
         ),

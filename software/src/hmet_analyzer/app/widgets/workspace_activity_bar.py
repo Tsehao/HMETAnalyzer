@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hmet_analyzer.app.widgets.style_state import set_style_property, set_style_properties
 from hmet_analyzer.application.dto.common import ProgressView
+from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
 
 _KEEP = object()
@@ -70,16 +72,16 @@ class WorkspaceActivityBar(QFrame):
 
     _ACTIVE_STATUSES = frozenset({"running", "cancelling"})
     _STATUS_LABELS = {
-        "idle": "空闲",
-        "running": "正在运行",
-        "cancelling": "正在取消",
-        "succeeded": "完成",
-        "success": "完成",
-        "completed": "完成",
-        "failed": "失败",
-        "error": "错误",
-        "warning": "警告",
-        "ready": "就绪",
+        "idle": QT_TRANSLATE_NOOP("_WorkspaceTask", "Idle"),
+        "running": QT_TRANSLATE_NOOP("_WorkspaceTask", "Running"),
+        "cancelling": QT_TRANSLATE_NOOP("_WorkspaceTask", "Cancelling"),
+        "succeeded": QT_TRANSLATE_NOOP("_WorkspaceTask", "Done"),
+        "success": QT_TRANSLATE_NOOP("_WorkspaceTask", "Done"),
+        "completed": QT_TRANSLATE_NOOP("_WorkspaceTask", "Done"),
+        "failed": QT_TRANSLATE_NOOP("_WorkspaceTask", "Failed"),
+        "error": QT_TRANSLATE_NOOP("_WorkspaceTask", "Error"),
+        "warning": QT_TRANSLATE_NOOP("_WorkspaceTask", "Warning"),
+        "ready": QT_TRANSLATE_NOOP("_WorkspaceTask", "Ready"),
     }
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -92,8 +94,8 @@ class WorkspaceActivityBar(QFrame):
         self._tasks: dict[str, _WorkspaceTask] = {}
         self._active_task_id: str | None = None
         self._sequence = 0
-        self._workspace = "分析"
-        self._workspace_prefix = "工作区"
+        self._workspace = QCoreApplication.translate("_WorkspaceTask", "Analysis")
+        self._workspace_prefix = QCoreApplication.translate("_WorkspaceTask", "Workspace")
         self._project_name: str | None = None
         self._base_message = ""
         self._base_status = "idle"
@@ -131,13 +133,13 @@ class WorkspaceActivityBar(QFrame):
         self.recording_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
-        self.recording_label.setAccessibleName("当前处理的 recording")
+        self.recording_label.setAccessibleName(QCoreApplication.translate("_WorkspaceTask", "Recording being processed"))
         layout.addWidget(self.recording_label)
 
         self.message_label = QLabel()
         self.message_label.setObjectName("workspaceActivityMessage")
         self.message_label.setMinimumWidth(120)
-        self.message_label.setToolTip("当前工作区任务信息")
+        self.message_label.setToolTip(QCoreApplication.translate("_WorkspaceTask", "Current workspace task information"))
         self.message_label.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Preferred,
@@ -153,7 +155,7 @@ class WorkspaceActivityBar(QFrame):
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedWidth(168)
         self.progress_bar.setFixedHeight(8)
-        self.progress_bar.setAccessibleName("工作区任务进度")
+        self.progress_bar.setAccessibleName(QCoreApplication.translate("_WorkspaceTask", "Workspace task progress"))
         layout.addWidget(self.progress_bar)
 
         self.percent_label = QLabel()
@@ -162,7 +164,7 @@ class WorkspaceActivityBar(QFrame):
         self.percent_label.setAlignment(
             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
         )
-        self.percent_label.setAccessibleName("当前任务进度百分比")
+        self.percent_label.setAccessibleName(QCoreApplication.translate("_WorkspaceTask", "Current task progress percentage"))
         layout.addWidget(self.percent_label)
 
         self.state_label = QLabel()
@@ -192,8 +194,8 @@ class WorkspaceActivityBar(QFrame):
         self.arrow_button.setCheckable(True)
         self.arrow_button.setAutoRaise(True)
         self.arrow_button.setFixedSize(24, 28)
-        self.arrow_button.setAccessibleName("展开工作区任务详情")
-        self.arrow_button.setToolTip("展开工作区任务详情")
+        self.arrow_button.setAccessibleName(QCoreApplication.translate("_WorkspaceTask", "Expand workspace task details"))
+        self.arrow_button.setToolTip(QCoreApplication.translate("_WorkspaceTask", "Expand workspace task details"))
         self.arrow_button.toggled.connect(self._on_details_toggled)
         layout.addWidget(self.arrow_button)
 
@@ -236,7 +238,7 @@ class WorkspaceActivityBar(QFrame):
         task_id: str | None = None,
         *,
         workspace: str | None = None,
-        message: str = "正在运行",
+        message: str | None = None,
         progress: int | None = 0,
         status: str = "running",
         project_name: str | None = None,
@@ -249,7 +251,7 @@ class WorkspaceActivityBar(QFrame):
         self._tasks[resolved_id] = _WorkspaceTask(
             task_id=resolved_id,
             workspace=str(workspace or self._workspace),
-            message=str(message).strip() or "正在运行",
+            message=str(message or "").strip() or QCoreApplication.translate("_WorkspaceTask", "Running"),
             progress=self._normalise_progress(progress),
             status=self._normalise_status(status),
             project_name=(
@@ -276,7 +278,7 @@ class WorkspaceActivityBar(QFrame):
         task_id: str,
         *,
         workspace: str | None = None,
-        message: str = "正在运行",
+        message: str | None = None,
         progress: int | None = 0,
         status: str = "running",
         project_name: str | None = None,
@@ -315,7 +317,7 @@ class WorkspaceActivityBar(QFrame):
             self.start_task(
                 resolved_id,
                 workspace=workspace,
-                message=message or "正在运行",
+                message=message or QCoreApplication.translate("_WorkspaceTask", "Running"),
                 progress=initial_progress,
                 status=status or "running",
                 project_name=project_name,
@@ -329,7 +331,7 @@ class WorkspaceActivityBar(QFrame):
         if workspace is not None and str(workspace).strip():
             task.workspace = str(workspace).strip()
         if message is not None:
-            task.message = str(message).strip() or "待显示文本"
+            task.message = str(message).strip() or QCoreApplication.translate("_WorkspaceTask", "Text to display")
         if progress is not _KEEP:
             task.progress = self._normalise_progress(progress)
         if status is not None:
@@ -358,7 +360,7 @@ class WorkspaceActivityBar(QFrame):
         self,
         task_id: str,
         *,
-        message: str = "运行完成",
+        message: str | None = None,
         progress: int | None = 100,
         status: str = "idle",
         details: str | None = None,
@@ -366,7 +368,7 @@ class WorkspaceActivityBar(QFrame):
         """Keep a completed task visible while returning its status to idle."""
         self.update_task(
             task_id,
-            message=message,
+            message=message if message is not None else QCoreApplication.translate("_WorkspaceTask", "Run finished"),
             progress=progress,
             status=status,
             details=details,
@@ -377,19 +379,21 @@ class WorkspaceActivityBar(QFrame):
         self,
         task_id: str,
         *,
-        message: str = "运行失败",
+        message: str | None = None,
         details: str | None = None,
     ) -> None:
         """Mark a task as failed and leave the failure visible for retry."""
         self.update_task(
             task_id,
-            message=message,
+            message=message if message is not None else QCoreApplication.translate("_WorkspaceTask", "Run failed"),
             status="error",
             details=details,
         )
 
-    def cancel_task(self, task_id: str, *, message: str = "已取消") -> None:
+    def cancel_task(self, task_id: str, *, message: str | None = None) -> None:
         """Mark a task as cancelled without hiding the shared control."""
+        if message is None:
+            message = QCoreApplication.translate("_WorkspaceTask", "Cancelled")
         self.update_task(task_id, message=message, status="idle", progress=0)
 
     def remove_task(self, task_id: str) -> None:
@@ -445,14 +449,14 @@ class WorkspaceActivityBar(QFrame):
             self.start_task(
                 task_id,
                 workspace=self._workspace,
-                message=formatted_message or "正在运行",
+                message=formatted_message or QCoreApplication.translate("_WorkspaceTask", "Running"),
                 progress=None if view.total is None else int(view.percent),
                 status="running",
             )
             return
         self.update_task(
             task_id,
-            message=formatted_message or "正在运行",
+            message=formatted_message or QCoreApplication.translate("_WorkspaceTask", "Running"),
             progress=None if view.total is None else int(view.percent),
             status="running",
         )
@@ -489,7 +493,7 @@ class WorkspaceActivityBar(QFrame):
         self.arrow_button.setText("↑" if checked else "↓")
         task = self._selected_task()
         if task is not None and task.details:
-            self.arrow_button.setToolTip(task.details if checked else "展开工作区任务详情")
+            self.arrow_button.setToolTip(task.details if checked else QCoreApplication.translate("_WorkspaceTask", "Expand workspace task details"))
         self.details_toggled.emit(bool(checked))
 
     def _reset_arrow(self) -> None:
@@ -545,10 +549,10 @@ class WorkspaceActivityBar(QFrame):
             details = task.details
 
         self.message_label.setText(message)
-        self.message_label.setToolTip(details or "当前工作区任务信息")
+        self.message_label.setToolTip(details or QCoreApplication.translate("_WorkspaceTask", "Current workspace task information"))
         recording_label = task.recording_label if task is not None else None
         self.recording_label.setText(recording_label or "")
-        self.recording_label.setToolTip(recording_label or "当前处理的 recording")
+        self.recording_label.setToolTip(recording_label or QCoreApplication.translate("_WorkspaceTask", "Recording being processed"))
         self.recording_label.setVisible(bool(recording_label))
         self._set_progress(progress, has_task=has_task)
         display_progress = self._normalise_progress(progress)
@@ -562,29 +566,29 @@ class WorkspaceActivityBar(QFrame):
         self.arrow_button.setVisible(has_task)
         if has_task and not self._details_expanded:
             self.arrow_button.setText("↓")
-            self.arrow_button.setToolTip("展开工作区任务详情")
+            self.arrow_button.setToolTip(QCoreApplication.translate("_WorkspaceTask", "Expand workspace task details"))
         elif not has_task:
             self._reset_arrow()
 
     def _set_progress(self, progress: int | None, *, has_task: bool) -> None:
-        self.progress_bar.setProperty("active", bool(has_task))
-        self.progress_bar.setProperty("indeterminate", progress is None)
+        set_style_properties(
+            self.progress_bar,
+            {"active": bool(has_task), "indeterminate": progress is None},
+        )
         if progress is None:
             self.progress_bar.setRange(0, 0)
         else:
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(self._normalise_progress(progress) or 0)
-        self.progress_bar.style().unpolish(self.progress_bar)
-        self.progress_bar.style().polish(self.progress_bar)
 
     def _set_status(self, status: str) -> None:
         normalised = self._normalise_status(status)
-        label = self._STATUS_LABELS.get(normalised, normalised or "空闲")
+        label = QCoreApplication.translate(
+            "_WorkspaceTask", self._STATUS_LABELS.get(normalised, normalised or "Idle")
+        )
         self.state_label.setText(f"● {label}")
-        self.state_label.setProperty("status", normalised)
-        self.state_label.setAccessibleName(f"工作区状态：{label}")
-        self.state_label.style().unpolish(self.state_label)
-        self.state_label.style().polish(self.state_label)
+        set_style_property(self.state_label, "status", normalised)
+        self.state_label.setAccessibleName(QCoreApplication.translate("_WorkspaceTask", "Workspace status: {label}").format(label=label))
 
     @staticmethod
     def _normalise_status(status: str | None) -> str:

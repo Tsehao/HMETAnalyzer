@@ -76,10 +76,14 @@ from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
     RecordingMultiSelectDropdown,
 )
 from hmet_analyzer.app.widgets.rounded_shadow_effect import RoundedShadowEffect
+from hmet_analyzer.app.widgets.style_state import set_style_property
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
 
 # First release accepts locally decodable PNG/JPEG only.  Other formats are
 # opened only after real decode capability is verified (plan section 4.1).
-_PHOTO_NAME_FILTER = "参考图片 (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG);;所有文件 (*)"
+_PHOTO_NAME_FILTER = QT_TRANSLATE_NOOP(
+    "PhotoReferenceStatus", "Reference images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG);;All files (*)"
+)
 _SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg"}
 
 # Interpretable Phase-1 decode guards.  The full background decode/EXIF
@@ -110,13 +114,13 @@ class PhotoReferenceStatus(StrEnum):
     @property
     def display_text(self) -> str:
         return {
-            PhotoReferenceStatus.UNEDITED: "未编辑",
-            PhotoReferenceStatus.DIRTY: "有修改",
-            PhotoReferenceStatus.SEGMENTING: "处理中",
-            PhotoReferenceStatus.CANDIDATE: "待确认",
-            PhotoReferenceStatus.VALIDATING: "校验中",
-            PhotoReferenceStatus.CONFIRMED: "已确认",
-            PhotoReferenceStatus.FAILED: "失败",
+            PhotoReferenceStatus.UNEDITED: QCoreApplication.translate("PhotoReferenceStatus", "Not edited"),
+            PhotoReferenceStatus.DIRTY: QCoreApplication.translate("PhotoReferenceStatus", "Modified"),
+            PhotoReferenceStatus.SEGMENTING: QCoreApplication.translate("PhotoReferenceStatus", "Processing"),
+            PhotoReferenceStatus.CANDIDATE: QCoreApplication.translate("PhotoReferenceStatus", "To confirm"),
+            PhotoReferenceStatus.VALIDATING: QCoreApplication.translate("PhotoReferenceStatus", "Validating"),
+            PhotoReferenceStatus.CONFIRMED: QCoreApplication.translate("PhotoReferenceStatus", "Confirmed"),
+            PhotoReferenceStatus.FAILED: QCoreApplication.translate("PhotoReferenceStatus", "Failed"),
         }[self]
 
 
@@ -169,7 +173,7 @@ def _decode_photo(path: str) -> QImage:
     reader.setAutoTransform(True)
     image = reader.read()
     if image.isNull():
-        raise ValueError(reader.errorString() or "无法解码图片")
+        raise ValueError(reader.errorString() or QCoreApplication.translate("PhotoReferenceStatus", "Cannot decode the image"))
     return image
 
 
@@ -199,7 +203,7 @@ class AoiPhotoCanvas(QWidget):
         self._point_labels: tuple[int, ...] = ()
         self._prompt_enabled = False
         self._mask_overlay: QImage | None = None
-        self._placeholder_text = "未选择参考图片"
+        self._placeholder_text = QCoreApplication.translate("PhotoReferenceStatus", "No reference image selected")
 
     @property
     def image_rect(self) -> QRect | None:
@@ -377,9 +381,7 @@ class _PhotoRailRow(QFrame):
         self.setProperty("photoRowStatus", status.value)
 
     def set_selected(self, selected: bool) -> None:
-        self.setProperty("photoRowSelected", bool(selected))
-        self.style().unpolish(self)
-        self.style().polish(self)
+        set_style_property(self, "photoRowSelected", bool(selected))
         self.update()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -427,7 +429,7 @@ class AoiPhotoDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("aoiPhotoDialog")
         self.setProperty("analysisLightTheme", is_analysis_light_widget(parent))
-        self.setWindowTitle("添加照片 AOI")
+        self.setWindowTitle(QCoreApplication.translate("PhotoReferenceStatus", "Add photo AOI"))
         self.setWindowModality(Qt.WindowModality.WindowModal)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
@@ -501,11 +503,11 @@ class AoiPhotoDialog(QDialog):
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(20, 14, 14, 8)
         header_layout.setSpacing(8)
-        self.header_title = QLabel("添加照片 AOI")
+        self.header_title = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Add photo AOI"))
         self.header_title.setObjectName("aoiPhotoHeaderTitle")
         header_layout.addWidget(self.header_title)
         header_layout.addStretch(1)
-        self.close_button = QPushButton("✕ 关闭")
+        self.close_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "✕ Close"))
         self.close_button.setObjectName("aoiPhotoCloseButton")
         self.close_button.setAutoDefault(False)
         self.close_button.clicked.connect(self._request_close)
@@ -529,14 +531,14 @@ class AoiPhotoDialog(QDialog):
         form.setSpacing(8)
 
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("请输入 AOI 名称")
+        self.name_edit.setPlaceholderText(QCoreApplication.translate("PhotoReferenceStatus", "Enter an AOI name"))
         self.name_edit.setMinimumHeight(32)
-        form.addRow("名称", self.name_edit)
+        form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Name"), self.name_edit)
 
         self.description_edit = QLineEdit()
-        self.description_edit.setPlaceholderText("请输入描述（可选）")
+        self.description_edit.setPlaceholderText(QCoreApplication.translate("PhotoReferenceStatus", "Enter a description (optional)"))
         self.description_edit.setMinimumHeight(32)
-        form.addRow("描述", self.description_edit)
+        form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Description"), self.description_edit)
 
         initial_color = _get_next_random_color()
         self.color_edit = QLineEdit(initial_color)
@@ -544,7 +546,7 @@ class AoiPhotoDialog(QDialog):
         self.color_preview.setObjectName("aoiPhotoColorPreview")
         self.color_preview.setFixedSize(28, 28)
         self.color_preview.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.color_preview.setToolTip("点击选择颜色")
+        self.color_preview.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Click to pick a colour"))
         self.color_preview.setAutoDefault(False)
         self.color_preview.clicked.connect(self._pick_color)
         self.color_edit.textChanged.connect(self._update_color_preview)
@@ -555,19 +557,19 @@ class AoiPhotoDialog(QDialog):
         color_layout.addWidget(self.color_preview)
         color_layout.addWidget(self.color_edit, 1)
         self._update_color_preview(initial_color)
-        form.addRow("颜色", color_container)
+        form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Colour"), color_container)
 
         self.scope_combo = QComboBox()
-        self.scope_combo.addItem("全部被试（所有录制均包含此 AOI）", "ALL")
-        self.scope_combo.addItem("仅用于所选录制", "EXPLICIT")
+        self.scope_combo.addItem(QCoreApplication.translate("PhotoReferenceStatus", "All participants (every recording contains this AOI)"), "ALL")
+        self.scope_combo.addItem(QCoreApplication.translate("PhotoReferenceStatus", "Only the selected recordings"), "EXPLICIT")
         self.scope_combo.currentIndexChanged.connect(self._scope_changed)
-        form.addRow("应用范围", self.scope_combo)
+        form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Applies to"), self.scope_combo)
 
         initial_selected = {self._initial_recording_id} if self._initial_recording_id else set()
         self.recording_dropdown = RecordingMultiSelectDropdown(
             self._recordings, initial_selected, self
         )
-        self.all_recordings_label = QLabel("全部被试")
+        self.all_recordings_label = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "All participants"))
         self.all_recordings_label.setObjectName("aoiPhotoAllRecordingsLabel")
         self.all_recordings_label.setFixedHeight(34)
         self.recording_box = QWidget()
@@ -576,18 +578,18 @@ class AoiPhotoDialog(QDialog):
         recording_stack.setContentsMargins(0, 0, 0, 0)
         recording_stack.addWidget(self.all_recordings_label)
         recording_stack.addWidget(self.recording_dropdown)
-        form.addRow("选择录制", self.recording_box)
+        form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Select recordings"), self.recording_box)
         layout.addLayout(form)
 
         photo_row = QHBoxLayout()
         photo_row.setSpacing(10)
-        self.select_photos_button = QPushButton("选择参考图片")
+        self.select_photos_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Select reference images"))
         self.select_photos_button.setObjectName("aoiPhotoSelectButton")
         self.select_photos_button.setAutoDefault(False)
-        self.select_photos_button.setToolTip("可多选 PNG/JPEG；按内容去重")
+        self.select_photos_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Several PNG/JPEG files allowed; duplicates are removed by content"))
         self.select_photos_button.clicked.connect(self._choose_photos)
         photo_row.addWidget(self.select_photos_button)
-        self.photo_count_label = QLabel("未选择参考图片")
+        self.photo_count_label = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "No reference image selected"))
         self.photo_count_label.setObjectName("aoiPhotoCountLabel")
         photo_row.addWidget(self.photo_count_label, 1)
         layout.addLayout(photo_row)
@@ -602,16 +604,16 @@ class AoiPhotoDialog(QDialog):
         actions = QHBoxLayout()
         actions.setSpacing(10)
         actions.addStretch(1)
-        self.cancel_button = QPushButton("取消")
+        self.cancel_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Cancel"))
         self.cancel_button.setObjectName("aoiPhotoCancelButton")
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self._request_close)
         actions.addWidget(self.cancel_button)
-        self.enter_edit_button = QPushButton("进行 AOI 物体编辑")
+        self.enter_edit_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Edit AOI object"))
         self.enter_edit_button.setObjectName("aoiPhotoEnterEditButton")
         self.enter_edit_button.setAutoDefault(True)
         self.enter_edit_button.setEnabled(False)
-        self.enter_edit_button.setToolTip("至少选择一张可解码的参考图片后可用")
+        self.enter_edit_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Available after selecting at least one decodable reference image"))
         self.enter_edit_button.clicked.connect(self._enter_edit_page)
         actions.addWidget(self.enter_edit_button)
         layout.addLayout(actions)
@@ -627,8 +629,7 @@ class AoiPhotoDialog(QDialog):
         layout.setSpacing(10)
 
         self.phase_notice_label = QLabel(
-            "阶段一：SAM2 分割与保存后端尚未接入。可切换参考图并预览点选，"
-            "但不能确认物体 mask 或保存 AOI。"
+            QCoreApplication.translate("PhotoReferenceStatus", "Stage 1: the SAM2 segmentation and save backend is not connected yet. You can switch reference images and preview clicks, but cannot confirm an object mask or save the AOI.")
         )
         self.phase_notice_label.setObjectName("aoiPhotoPhaseNotice")
         self.phase_notice_label.setWordWrap(True)
@@ -640,7 +641,7 @@ class AoiPhotoDialog(QDialog):
         body.addWidget(self._build_reference_rail(), 1)
         layout.addLayout(body, 1)
 
-        self.confirm_progress_label = QLabel("已确认 0/0")
+        self.confirm_progress_label = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Confirmed 0/0"))
         self.confirm_progress_label.setObjectName("aoiPhotoConfirmProgress")
         layout.addWidget(self.confirm_progress_label)
 
@@ -652,17 +653,17 @@ class AoiPhotoDialog(QDialog):
         match_layout.setContentsMargins(0, 0, 0, 0)
         match_layout.setSpacing(4)
         match_row = QHBoxLayout()
-        match_row.addWidget(QLabel("匹配方式："))
+        match_row.addWidget(QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Matching:")))
         from PySide6.QtWidgets import QRadioButton
 
-        self.existing_match_radio = QRadioButton("现有匹配（单参考）")
+        self.existing_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Existing matching (single reference)"))
         self.existing_match_radio.setChecked(True)
-        self.yolo_match_radio = QRadioButton("YOLO 专用模型")
+        self.yolo_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Dedicated YOLO model"))
         match_row.addWidget(self.existing_match_radio)
         match_row.addWidget(self.yolo_match_radio)
         match_row.addStretch(1)
         self.primary_photo_combo = QComboBox()
-        self.primary_photo_combo.setToolTip("多张参考图使用现有匹配时的唯一生效图片")
+        self.primary_photo_combo.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "The single effective image when several reference images use existing matching"))
         match_row.addWidget(self.primary_photo_combo)
         match_layout.addLayout(match_row)
         self.match_hint_label = QLabel("")
@@ -676,18 +677,18 @@ class AoiPhotoDialog(QDialog):
 
         footer = QHBoxLayout()
         footer.setSpacing(10)
-        self.back_to_define_button = QPushButton("返回定义")
+        self.back_to_define_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Back to Define"))
         self.back_to_define_button.setObjectName("aoiPhotoBackButton")
         self.back_to_define_button.setAutoDefault(False)
         self.back_to_define_button.clicked.connect(self._return_to_define_page)
         footer.addWidget(self.back_to_define_button)
         footer.addStretch(1)
-        self.save_button = QPushButton("保存 AOI")
+        self.save_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Save AOI"))
         self.save_button.setObjectName("aoiPhotoSaveButton")
         self.save_button.setAutoDefault(False)
         self.save_button.setEnabled(False)
         self.save_button.setToolTip(
-            "全部参考图确认并接入保存后端后可用（当前阶段一未接入）"
+            QCoreApplication.translate("PhotoReferenceStatus", "Available once all reference images are confirmed and the save backend is connected (not connected in stage 1)")
         )
         self.save_button.clicked.connect(self._request_save)
         footer.addWidget(self.save_button)
@@ -702,41 +703,41 @@ class AoiPhotoDialog(QDialog):
         layout.setSpacing(8)
 
         self.photo_canvas = AoiPhotoCanvas()
-        self.photo_canvas.set_placeholder_text("未加载参考图片")
+        self.photo_canvas.set_placeholder_text(QCoreApplication.translate("PhotoReferenceStatus", "No reference image loaded"))
         self.photo_canvas.point_prompted.connect(self._on_canvas_point)
         layout.addWidget(self.photo_canvas, 1)
 
-        self.canvas_status_label = QLabel("选择右侧参考图开始编辑")
+        self.canvas_status_label = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Select a reference image on the right to start editing"))
         self.canvas_status_label.setObjectName("aoiPhotoCanvasStatus")
         self.canvas_status_label.setWordWrap(True)
         layout.addWidget(self.canvas_status_label)
 
         actions = QHBoxLayout()
         actions.setSpacing(8)
-        self.activate_sam_button = QPushButton("激活 SAM")
+        self.activate_sam_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Activate SAM"))
         self.activate_sam_button.setObjectName("aoiPhotoActivateSamButton")
         self.activate_sam_button.setCheckable(True)
         self.activate_sam_button.setAutoDefault(False)
-        self.activate_sam_button.setToolTip("开启当前图点提示；再次点击退出点选，不删除结果")
+        self.activate_sam_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Turn on point prompts for the current image; click again to leave point mode without deleting results"))
         self.activate_sam_button.clicked.connect(self._toggle_sam_prompt)
         actions.addWidget(self.activate_sam_button)
-        self.reset_points_button = QPushButton("重置已有点")
+        self.reset_points_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Reset points"))
         self.reset_points_button.setObjectName("aoiPhotoResetPointsButton")
         self.reset_points_button.setAutoDefault(False)
-        self.reset_points_button.setToolTip("清空当前图提示点与未确认候选 mask")
+        self.reset_points_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Clear the current image's prompt points and unconfirmed candidate mask"))
         self.reset_points_button.clicked.connect(self._reset_current_points)
         actions.addWidget(self.reset_points_button)
-        self.confirm_button = QPushButton("确认")
+        self.confirm_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Confirm"))
         self.confirm_button.setObjectName("aoiPhotoConfirmButton")
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.setEnabled(False)
-        self.confirm_button.setToolTip("需要已完成的非空分割结果（阶段一未接入后端）")
+        self.confirm_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Requires a finished, non-empty segmentation (backend not connected in stage 1)"))
         self.confirm_button.clicked.connect(self._confirm_current_photo)
         actions.addWidget(self.confirm_button)
-        self.cancel_photo_button = QPushButton("取消")
+        self.cancel_photo_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Cancel"))
         self.cancel_photo_button.setObjectName("aoiPhotoCancelPhotoButton")
         self.cancel_photo_button.setAutoDefault(False)
-        self.cancel_photo_button.setToolTip("丢弃当前图未确认修改，恢复上一次确认版本")
+        self.cancel_photo_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Discard unconfirmed changes to the current image and restore the last confirmed version"))
         self.cancel_photo_button.clicked.connect(self._cancel_current_photo)
         actions.addWidget(self.cancel_photo_button)
         actions.addStretch(1)
@@ -752,7 +753,7 @@ class AoiPhotoDialog(QDialog):
         rail_layout.setContentsMargins(0, 0, 0, 0)
         rail_layout.setSpacing(6)
 
-        rail_title = QLabel("参考图")
+        rail_title = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Reference images"))
         rail_title.setObjectName("aoiPhotoRailTitle")
         rail_layout.addWidget(rail_title)
 
@@ -857,7 +858,7 @@ class AoiPhotoDialog(QDialog):
         color = QColor(curr_text)
         if not color.isValid():
             color = QColor("#3B82F6")
-        chosen = QColorDialog.getColor(color, self, "选择 AOI 颜色")
+        chosen = QColorDialog.getColor(color, self, QCoreApplication.translate("PhotoReferenceStatus", "Select AOI colour"))
         if chosen.isValid():
             self.color_edit.setText(chosen.name().upper())
 
@@ -884,9 +885,9 @@ class AoiPhotoDialog(QDialog):
     def _choose_photos(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "选择参考图片（可多选）",
+            QCoreApplication.translate("PhotoReferenceStatus", "Select reference images (several allowed)"),
             "",
-            _PHOTO_NAME_FILTER,
+            QCoreApplication.translate("PhotoReferenceStatus", _PHOTO_NAME_FILTER),
         )
         if not paths:
             return
@@ -910,7 +911,7 @@ class AoiPhotoDialog(QDialog):
             name = os.path.basename(path)
             suffix = os.path.splitext(path)[1].lower()
             if suffix not in _SUPPORTED_SUFFIXES:
-                failed.append((name, "首版仅支持 PNG/JPEG"))
+                failed.append((name, QCoreApplication.translate("PhotoReferenceStatus", "Only PNG/JPEG are supported in this version")))
                 continue
             if defer_decode:
                 normalized_path = os.path.normcase(path)
@@ -933,7 +934,7 @@ class AoiPhotoDialog(QDialog):
             try:
                 sha = _file_sha256(path)
             except OSError as error:
-                failed.append((name, f"无法读取文件：{error}"))
+                failed.append((name, QCoreApplication.translate("PhotoReferenceStatus", "Cannot read the file: {error}").format(error=error)))
                 continue
             if sha in seen_hashes:
                 skipped_duplicates += 1
@@ -950,10 +951,10 @@ class AoiPhotoDialog(QDialog):
                     image.width() > _MAX_IMAGE_SIDE_PX
                     or image.height() > _MAX_IMAGE_SIDE_PX
                 ):
-                    failed.append((name, f"图片边长超过 {_MAX_IMAGE_SIDE_PX}px 上限"))
+                    failed.append((name, QCoreApplication.translate("PhotoReferenceStatus", "An image side exceeds the {MAX_IMAGE_SIDE_PX} px limit").format(MAX_IMAGE_SIDE_PX=_MAX_IMAGE_SIDE_PX)))
                     continue
                 if image.width() * image.height() > _MAX_IMAGE_PIXELS:
-                    failed.append((name, "图片像素总数超过解码上限"))
+                    failed.append((name, QCoreApplication.translate("PhotoReferenceStatus", "The image has more pixels than the decoding limit")))
                     continue
             items.append(
                 PhotoDraftItem(
@@ -975,19 +976,19 @@ class AoiPhotoDialog(QDialog):
     def _refresh_photo_selection_status(self) -> None:
         count = len(self._items)
         if count == 0 and not self._failed_files and not self._skipped_duplicates:
-            self.photo_count_label.setText("未选择参考图片")
+            self.photo_count_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "No reference image selected"))
             self.photo_status_label.setText("")
         else:
-            self.photo_count_label.setText(f"已选择 {count} 张参考图")
+            self.photo_count_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "{count} reference image(s) selected").format(count=count))
             notes: list[str] = []
             if self._controller is not None and count and not self._failed_files:
-                notes.append("图片尺寸、EXIF 方向和内容去重将在后台检查")
+                notes.append(QCoreApplication.translate("PhotoReferenceStatus", "Image size, EXIF orientation and duplicate content are checked in the background"))
             if self._skipped_duplicates:
-                notes.append(f"按内容去重跳过 {self._skipped_duplicates} 张重复图片")
+                notes.append(QCoreApplication.translate("PhotoReferenceStatus", "Skipped {skipped_duplicates} duplicate image(s) by content").format(skipped_duplicates=self._skipped_duplicates))
             if self._failed_files:
                 details = "；".join(f"{name}（{reason}）" for name, reason in self._failed_files[:3])
-                more = "" if len(self._failed_files) <= 3 else f" 等 {len(self._failed_files)} 张"
-                notes.append(f"无法使用：{details}{more}")
+                more = "" if len(self._failed_files) <= 3 else QCoreApplication.translate("PhotoReferenceStatus", " and {failed_files} more").format(failed_files=len(self._failed_files))
+                notes.append(QCoreApplication.translate("PhotoReferenceStatus", "Unusable: {details}{more}").format(details=details, more=more))
             self.photo_status_label.setText("；".join(notes))
         self.enter_edit_button.setEnabled(count > 0)
 
@@ -1002,10 +1003,10 @@ class AoiPhotoDialog(QDialog):
             self._pending_editor_enter = True
             return
         self._pending_editor_enter = False
-        self.header_title.setText("照片 AOI 物体编辑")
+        self.header_title.setText(QCoreApplication.translate("PhotoReferenceStatus", "Photo AOI object editing"))
         if self._controller is not None:
             self._start_controller_session()
-            self.photo_canvas.set_placeholder_text("参考图片后台读取中（EXIF 方向归一化）…")
+            self.photo_canvas.set_placeholder_text(QCoreApplication.translate("PhotoReferenceStatus", "Reading reference images in the background (normalizing EXIF orientation)…"))
         self._rebuild_rail()
         first = self._items[0]
         self._select_reference(first.reference_draft_id)
@@ -1019,7 +1020,7 @@ class AoiPhotoDialog(QDialog):
         self.activate_sam_button.setChecked(False)
         self._sam_prompt_active = False
         self.photo_canvas.set_prompt_enabled(False)
-        self.header_title.setText("添加照片 AOI")
+        self.header_title.setText(QCoreApplication.translate("PhotoReferenceStatus", "Add photo AOI"))
         self.stack.setCurrentIndex(0)
         self._animate_geometry(self._define_form_rect())
 
@@ -1049,7 +1050,7 @@ class AoiPhotoDialog(QDialog):
         self.photo_canvas.set_image(target.image)
         self.photo_canvas.set_points(target.points, target.point_labels)
         self.photo_canvas.set_placeholder_text(
-            "参考图片后台读取中…" if target.image is None else "未加载参考图片"
+            QCoreApplication.translate("PhotoReferenceStatus", "Reading reference images in the background…") if target.image is None else QCoreApplication.translate("PhotoReferenceStatus", "No reference image loaded")
         )
         overlay = self._render_item_mask_overlay(target)
         self.photo_canvas.set_mask_overlay(overlay)
@@ -1072,11 +1073,11 @@ class AoiPhotoDialog(QDialog):
         self.photo_canvas.set_prompt_enabled(bool(checked))
         if checked and self._controller is None:
             self.canvas_status_label.setText(
-                "SAM2 未接入（阶段一）：点选仅作为提示预览，不产生物体 mask。"
+                QCoreApplication.translate("PhotoReferenceStatus", "SAM2 is not connected (stage 1): clicks are only a prompt preview and produce no object mask.")
             )
         elif checked:
             self.canvas_status_label.setText(
-                "点提示已开启：左键添加目标点，右键添加排除点；模型是否可用以实际分割结果为准。"
+                QCoreApplication.translate("PhotoReferenceStatus", "Point prompts on: left-click adds a target point, right-click adds an exclusion point; whether the model is available shows in the actual segmentation result.")
             )
         else:
             self._refresh_editor_states()
@@ -1185,13 +1186,12 @@ class AoiPhotoDialog(QDialog):
             1 for photo in self._items if photo.status == PhotoReferenceStatus.CONFIRMED
         )
         total = len(self._items)
-        self.confirm_progress_label.setText(f"已确认 {confirmed}/{total}")
+        self.confirm_progress_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Confirmed {confirmed}/{total}").format(confirmed=confirmed, total=total))
         if item is None:
-            self.canvas_status_label.setText("选择右侧参考图开始编辑")
+            self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Select a reference image on the right to start editing"))
         elif not self._sam_prompt_active:
             self.canvas_status_label.setText(
-                f"当前：{item.file_name}（{item.width_px}×{item.height_px}）· "
-                f"状态 {item.status.display_text}"
+                QCoreApplication.translate("PhotoReferenceStatus", "Current: {file_name} ({width_px}×{height_px}) · status {display_text}").format(file_name=item.file_name, width_px=item.width_px, height_px=item.height_px, display_text=item.status.display_text)
                 + (f" · {item.error}" if item.error else "")
             )
         if self._controller is not None:
@@ -1214,11 +1214,11 @@ class AoiPhotoDialog(QDialog):
         if self._controller is not None:
             # Phase 2: real confirm, Library save still deferred to Phase 3.
             self.save_button.setEnabled(bool(all_confirmed and not saving))
-            self.save_button.setToolTip("Library 持久化在阶段三接入后可用")
-            self.save_button.setText("\u4fdd\u5b58\u4e2d\u2026" if saving else "\u4fdd\u5b58 AOI")
-            self.save_button.setToolTip("\u6b63\u5728\u4fdd\u5b58\u5df2\u786e\u8ba4\u7684\u53c2\u8003\u7167\u7247\u5230 AOI \u5e93\u3002" if saving else "\u786e\u8ba4\u5168\u90e8\u53c2\u8003\u7167\u7247\u7684 mask \u540e\u4fdd\u5b58\u5230 AOI \u5e93\u3002")
+            self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Library persistence becomes available once stage 3 is connected"))
+            self.save_button.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving…") if saving else QCoreApplication.translate("PhotoReferenceStatus", "Save AOI"))
+            self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Saving the confirmed reference photos to the AOI library.") if saving else QCoreApplication.translate("PhotoReferenceStatus", "Confirm the masks of all reference photos, then save to the AOI library."))
             self.phase_notice_label.setVisible(saving or not all_confirmed)
-            self.phase_notice_label.setText("\u6b63\u5728\u4fdd\u5b58\u5df2\u786e\u8ba4\u7684\u53c2\u8003\u7167\u7247 mask\uff0c\u8bf7\u4e0d\u8981\u5173\u95ed\u7a97\u53e3\u3002" if saving else self._phase2_notice())
+            self.phase_notice_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving the confirmed reference photo masks; do not close the window.") if saving else self._phase2_notice())
             if self._match_panel is not None:
                 self._match_panel.setVisible(all_confirmed)
                 if all_confirmed and not saving:
@@ -1298,7 +1298,7 @@ class AoiPhotoDialog(QDialog):
         controller.draft_restored.connect(self._on_draft_restored)
         controller.photo_aoi_saved.connect(self._on_photo_aoi_saved)
         self.phase_notice_label.setText(self._phase2_notice())
-        self.save_button.setToolTip("Library 持久化在阶段三接入后可用")
+        self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Library persistence becomes available once stage 3 is connected"))
         expected = self._recovery_context()
         if expected.get("project_id") and expected.get("canonical_recording_id"):
             self._recovery_scan_pending = True
@@ -1354,7 +1354,7 @@ class AoiPhotoDialog(QDialog):
 
     def _phase2_notice(self) -> str:
         return (
-            "\u6240\u6709\u53c2\u8003\u7167\u7247\u7684 mask \u5747\u5df2\u786e\u8ba4\uff0c\u4fdd\u5b58\u540e\u53ef\u5728 AOI \u5e93\u4e2d\u67e5\u770b\u3002"
+            QCoreApplication.translate("PhotoReferenceStatus", "All reference photo masks are confirmed; after saving you can find them in the AOI library.")
         )
     def _recovery_context(self) -> dict[str, Any]:
         context = self._controller_context
@@ -1378,11 +1378,11 @@ class AoiPhotoDialog(QDialog):
             path, name, count = result
             self._recovery_prompt_open = True
             box = QMessageBox(self)
-            box.setWindowTitle("发现照片 AOI 草稿")
-            box.setText(f"找到“{name}”的可恢复草稿，共 {count} 张参考图。")
-            box.setInformativeText("是否按当前项目、分析源和 recording 上下文恢复？")
-            restore = box.addButton("恢复草稿", QMessageBox.ButtonRole.AcceptRole)
-            skip = box.addButton("暂不恢复", QMessageBox.ButtonRole.RejectRole)
+            box.setWindowTitle(QCoreApplication.translate("PhotoReferenceStatus", "Photo AOI draft found"))
+            box.setText(QCoreApplication.translate("PhotoReferenceStatus", "Found a recoverable draft of “{name}” with {count} reference image(s).").format(name=name, count=count))
+            box.setInformativeText(QCoreApplication.translate("PhotoReferenceStatus", "Restore it with the current project, analysis source and recording context?"))
+            restore = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Restore draft"), QMessageBox.ButtonRole.AcceptRole)
+            skip = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Not now"), QMessageBox.ButtonRole.RejectRole)
             box.setDefaultButton(restore)
             box.exec()
             self._recovery_prompt_open = False
@@ -1466,13 +1466,16 @@ class AoiPhotoDialog(QDialog):
         self._items = items
         self._failed_files = list(failures)
         self._skipped_duplicates = sum(
-            1 for _name, reason in failures if "重复" in str(reason)
+            1
+            for _name, reason in failures
+            # the controller's duplicate reason, in either UI language
+            if "重复" in str(reason) or "duplicate" in str(reason).casefold()
         )
         notes = "；".join(f"{name}（{reason}）" for name, reason in failures[:3])
-        self.photo_count_label.setText(f"已选择 {len(items)} 张参考图")
+        self.photo_count_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "{items} reference image(s) selected").format(items=len(items)))
         self.photo_status_label.setText(notes)
         if notes:
-            self.canvas_status_label.setText(f"部分参考图无法使用：{notes}")
+            self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Some reference images cannot be used: {notes}").format(notes=notes))
         self._rebuild_rail()
         session = self._controller.session if self._controller else None
         target_id = (
@@ -1518,9 +1521,9 @@ class AoiPhotoDialog(QDialog):
             self.photo_canvas.set_points(item.points, item.point_labels)
             self.photo_canvas.set_mask_overlay(self._render_item_mask_overlay(item))
             if item.status is PhotoReferenceStatus.SEGMENTING:
-                self.canvas_status_label.setText("SAM2 分割中…")
+                self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "SAM2 is segmenting…"))
             elif item.status is PhotoReferenceStatus.VALIDATING:
-                self.canvas_status_label.setText("正在后台检查 mask 尺寸、面积和连通区域…")
+                self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Checking mask size, area and connected regions in the background…"))
             elif item.error:
                 self.canvas_status_label.setText(item.error)
             self._refresh_editor_states()
@@ -1558,7 +1561,7 @@ class AoiPhotoDialog(QDialog):
             self.photo_canvas.set_mask_overlay(self._render_item_mask_overlay(item))
             if candidate is not None:
                 self.canvas_status_label.setText(
-                    "SAM2 已给出候选 mask：检查范围后点击“确认”。"
+                    QCoreApplication.translate("PhotoReferenceStatus", "SAM2 returned a candidate mask: check its extent, then click “Confirm”.")
                 )
         self._refresh_editor_states()
 
@@ -1588,7 +1591,7 @@ class AoiPhotoDialog(QDialog):
         self._refresh_editor_states()
 
     def _on_confirm_progress(self, confirmed: int, total: int) -> None:
-        self.confirm_progress_label.setText(f"已确认 {confirmed}/{total}")
+        self.confirm_progress_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Confirmed {confirmed}/{total}").format(confirmed=confirmed, total=total))
         self._refresh_editor_states()
 
     def _on_session_state_changed(self, _draft_id: str, state: str) -> None:
@@ -1701,9 +1704,9 @@ class AoiPhotoDialog(QDialog):
         hint = str(rules.get("small_sample_hint", ""))
         if not hint:
             hint = (
-                "仅一张确认图：保持现有单参考匹配策略。"
+                QCoreApplication.translate("PhotoReferenceStatus", "Only one confirmed image: the existing single-reference matching is kept.")
                 if single_photo
-                else f"已确认 {len(confirmed)} 张；数量较多不代表训练效果已有保证。"
+                else QCoreApplication.translate("PhotoReferenceStatus", "{confirmed} images confirmed; more images do not guarantee better training.").format(confirmed=len(confirmed))
             )
         self.match_hint_label.setText(hint)
         self._match_refreshing = False
@@ -1934,27 +1937,27 @@ class AoiPhotoDialog(QDialog):
         session = controller.session if controller is not None else None
         session_state = getattr(session, "state", None) if session is not None else None
         if session_state is not None and getattr(session_state, "value", session_state) == "SAVING":
-            self.canvas_status_label.setText("\u6b63\u5728\u4fdd\u5b58\uff0c\u8bf7\u7b49\u5f85\u5b8c\u6210\u540e\u518d\u5173\u95ed\u3002")
+            self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving; wait until it finishes before closing."))
             self.phase_notice_label.setVisible(True)
-            self.phase_notice_label.setText("\u6b63\u5728\u4fdd\u5b58\u5df2\u786e\u8ba4\u7684\u53c2\u8003\u7167\u7247 mask\uff0c\u8bf7\u4e0d\u8981\u5173\u95ed\u7a97\u53e3\u3002")
+            self.phase_notice_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving the confirmed reference photo masks; do not close the window."))
             return
         if self._has_unsaved_changes():
             box = QMessageBox(self)
-            box.setWindowTitle("关闭照片 AOI 编辑")
-            box.setText("当前照片编辑存在未保存的修改。")
-            keep_editing = box.addButton("继续编辑", QMessageBox.ButtonRole.RejectRole)
+            box.setWindowTitle(QCoreApplication.translate("PhotoReferenceStatus", "Close photo AOI editing"))
+            box.setText(QCoreApplication.translate("PhotoReferenceStatus", "The current photo edit has unsaved changes."))
+            keep_editing = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Keep editing"), QMessageBox.ButtonRole.RejectRole)
             if self._controller is not None:
                 box.setInformativeText(
-                    "保留草稿会先完成最新原子 checkpoint；放弃草稿会删除当前照片编辑草稿。"
+                    QCoreApplication.translate("PhotoReferenceStatus", "Keeping the draft first writes the latest atomic checkpoint; discarding deletes the current photo edit draft.")
                 )
-                keep_draft = box.addButton("保留草稿并关闭", QMessageBox.ButtonRole.AcceptRole)
-                discard = box.addButton("放弃草稿并关闭", QMessageBox.ButtonRole.DestructiveRole)
+                keep_draft = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Keep draft and close"), QMessageBox.ButtonRole.AcceptRole)
+                discard = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Discard draft and close"), QMessageBox.ButtonRole.DestructiveRole)
             else:
                 box.setInformativeText(
-                    "放弃修改将直接关闭，不创建半成品 AOI。（草稿保留将在后续阶段接入）"
+                    QCoreApplication.translate("PhotoReferenceStatus", "Discarding closes directly without creating a half-finished AOI. (Keeping drafts will be added in a later stage)")
                 )
                 keep_draft = None
-                discard = box.addButton("放弃修改并关闭", QMessageBox.ButtonRole.DestructiveRole)
+                discard = box.addButton(QCoreApplication.translate("PhotoReferenceStatus", "Discard changes and close"), QMessageBox.ButtonRole.DestructiveRole)
             box.setDefaultButton(keep_editing)
             box.exec()
             choice = box.clickedButton()
@@ -1976,12 +1979,12 @@ class AoiPhotoDialog(QDialog):
         session = controller.session
         request_token = controller.request_draft_checkpoint(require_completion=True)
         if request_token is None or session is None:
-            self.canvas_status_label.setText("无法开始保存照片草稿；请检查项目目录后重试。")
+            self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Cannot start saving the photo draft. Check the project folder and try again."))
             return
         self._pending_close_action = "keep"
         self._pending_close_draft_id = session.draft_id
         self._pending_close_checkpoint_token = request_token
-        self.canvas_status_label.setText("正在保存最新照片草稿…")
+        self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving the latest photo draft…"))
         self.setEnabled(False)
 
     def _begin_discard_draft_close(self) -> None:
@@ -1991,11 +1994,11 @@ class AoiPhotoDialog(QDialog):
             return
         draft_id = controller.discard_draft_checkpoint()
         if draft_id is None:
-            self.canvas_status_label.setText("无法定位当前照片草稿；请重试或保留草稿。")
+            self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Cannot locate the current photo draft. Try again or keep the draft."))
             return
         self._pending_close_action = "discard"
         self._pending_close_draft_id = draft_id
-        self.canvas_status_label.setText("正在删除当前照片草稿…")
+        self.canvas_status_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Deleting the current photo draft…"))
         self.setEnabled(False)
 
     def _finish_close(self) -> None:

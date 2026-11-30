@@ -24,6 +24,7 @@ from hmet_analyzer.application.dto.recording_batch import (
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.application.ports.recording_batch_port import RecordingBatchPort
+from PySide6.QtCore import QCoreApplication
 
 
 def _utc_now_iso() -> str:
@@ -92,7 +93,7 @@ class RecordingBatchService:
                         display_name=rem_item.display_name,
                         status=RecordingBatchItemStatus.NOT_RUN,
                         error_code="BATCH_CANCELLED",
-                        error_message="批量任务已取消，该 recording 未执行",
+                        error_message=QCoreApplication.translate("RecordingBatchService", "The batch task was cancelled; this recording was not run"),
                     )
                 break
 
@@ -104,7 +105,7 @@ class RecordingBatchService:
                     display_name=item.display_name,
                     status=RecordingBatchItemStatus.SKIPPED_INELIGIBLE,
                     error_code="RECORDING_INELIGIBLE",
-                    error_message=item.disabled_reason or "该 recording 当前不可运行",
+                    error_message=item.disabled_reason or QCoreApplication.translate("RecordingBatchService", "This recording cannot run right now"),
                     started_at_utc=started_at,
                     completed_at_utc=_utc_now_iso(),
                 )
@@ -112,11 +113,11 @@ class RecordingBatchService:
                 self._emit_progress(
                     progress,
                     batch_run_id=plan.batch_run_id,
-                    stage=f"批量运行 ({index + 1}/{total})",
+                    stage=QCoreApplication.translate("RecordingBatchService", "Batch run ({value}/{total})").format(value=index + 1, total=total),
                     completed=index + 1,
                     total=total,
                     percent=((index + 1) / max(1, total)) * 100.0,
-                    message=f"已跳过 ({index + 1}/{total})：{item.display_name}",
+                    message=QCoreApplication.translate("RecordingBatchService", "Skipped ({value}/{total}): {display_name}").format(value=index + 1, total=total, display_name=item.display_name),
                 )
                 self._persist_snapshot(
                     plan=plan,
@@ -139,11 +140,11 @@ class RecordingBatchService:
             self._emit_progress(
                 progress,
                 batch_run_id=plan.batch_run_id,
-                stage=f"批量运行 ({index + 1}/{total})",
+                stage=QCoreApplication.translate("RecordingBatchService", "Batch run ({value}/{total})").format(value=index + 1, total=total),
                 completed=index,
                 total=total,
                 percent=(index / max(1, total)) * 100.0,
-                message=f"正在处理 ({index + 1}/{total})：{item.display_name}",
+                message=QCoreApplication.translate("RecordingBatchService", "Processing ({value}/{total}): {display_name}").format(value=index + 1, total=total, display_name=item.display_name),
             )
 
             def _make_sub_progress(
@@ -160,7 +161,7 @@ class RecordingBatchService:
                     progress(
                         ProgressView(
                             task_id=plan.batch_run_id,
-                            stage=f"批量运行 ({idx + 1}/{total})",
+                            stage=QCoreApplication.translate("RecordingBatchService", "Batch run ({value}/{total})").format(value=idx + 1, total=total),
                             completed=idx,
                             total=total,
                             percent=composite_pct,
@@ -218,7 +219,7 @@ class RecordingBatchService:
                             display_name=rem_item.display_name,
                             status=RecordingBatchItemStatus.NOT_RUN,
                             error_code="BATCH_CANCELLED",
-                            error_message="批量任务已取消，该 recording 未执行",
+                            error_message=QCoreApplication.translate("RecordingBatchService", "The batch task was cancelled; this recording was not run"),
                         )
                     break
             except UserError as err:
@@ -232,7 +233,7 @@ class RecordingBatchService:
                         display_name=item.display_name,
                         status=RecordingBatchItemStatus.NOT_RUN,
                         error_code=str(err.code or "TASK_CANCELLED"),
-                        error_message=str(err.message or "当前 recording 任务已取消"),
+                        error_message=str(err.message or QCoreApplication.translate("RecordingBatchService", "The current recording task was cancelled")),
                         started_at_utc=started_at,
                         completed_at_utc=_utc_now_iso(),
                     )
@@ -243,7 +244,7 @@ class RecordingBatchService:
                             display_name=rem_item.display_name,
                             status=RecordingBatchItemStatus.NOT_RUN,
                             error_code="BATCH_CANCELLED",
-                            error_message="批量任务已取消，该 recording 未执行",
+                            error_message=QCoreApplication.translate("RecordingBatchService", "The batch task was cancelled; this recording was not run"),
                         )
                     break
                 item_result = RecordingBatchItemResultView(
@@ -271,11 +272,11 @@ class RecordingBatchService:
             self._emit_progress(
                 progress,
                 batch_run_id=plan.batch_run_id,
-                stage=f"批量运行 ({index + 1}/{total})",
+                stage=QCoreApplication.translate("RecordingBatchService", "Batch run ({value}/{total})").format(value=index + 1, total=total),
                 completed=index + 1,
                 total=total,
                 percent=((index + 1) / max(1, total)) * 100.0,
-                message=f"已完成 ({index + 1}/{total})：{item.display_name}",
+                message=QCoreApplication.translate("RecordingBatchService", "Completed ({value}/{total}): {display_name}").format(value=index + 1, total=total, display_name=item.display_name),
             )
             self._persist_snapshot(
                 plan=plan,

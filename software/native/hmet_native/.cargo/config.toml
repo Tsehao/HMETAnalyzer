@@ -1,0 +1,4 @@
+# Keep build output under the project-root TMP/ (docs/DEVELOPMENT_ARTIFACTS.md).
+# Relative to software/native/hmet_native/.
+[build]
+target-dir = "../../../TMP/dev/cargo-target"

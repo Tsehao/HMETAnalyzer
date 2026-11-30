@@ -44,6 +44,14 @@ class MarkerPort(Protocol):
         profile: dict[str, Any] | None = None,
     ) -> MarkerRevisionView: ...
 
+    def initialize_markers(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str,
+        video_sha256: str,
+    ) -> MarkerRevisionView: ...
+
     def add_manual_marker(
         self,
         project_id: str,

@@ -30,6 +30,7 @@ from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
     RecordingMultiSelectDropdown,
     RecordingMultiSelectPopup,
 )
+from PySide6.QtCore import QCoreApplication
 
 # Backward compatibility aliases
 _CheckmarkIcon = CheckmarkIcon
@@ -80,16 +81,16 @@ class AoiSaveDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("aoiSaveDialog")
         self.setProperty("analysisLightTheme", is_analysis_light_widget(parent))
-        self.setWindowTitle("保存 AOI")
+        self.setWindowTitle(QCoreApplication.translate("AoiSaveDialog", "Save AOI"))
         self.setModal(True)
         self.resize(420, 260)
         self._recordings = tuple(recordings)
 
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("请输入 AOI 名称")
+        self.name_edit.setPlaceholderText(QCoreApplication.translate("AoiSaveDialog", "Enter an AOI name"))
 
         self.description_edit = QLineEdit()
-        self.description_edit.setPlaceholderText("请输入描述（可选）")
+        self.description_edit.setPlaceholderText(QCoreApplication.translate("AoiSaveDialog", "Enter a description (optional)"))
 
         # Color picker: randomized default color per AOI, clickable preview swatch
         initial_color = _get_next_random_color()
@@ -98,7 +99,7 @@ class AoiSaveDialog(QDialog):
         self.color_preview.setObjectName("aoiSaveColorPreview")
         self.color_preview.setFixedSize(28, 28)
         self.color_preview.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.color_preview.setToolTip("点击选择颜色")
+        self.color_preview.setToolTip(QCoreApplication.translate("AoiSaveDialog", "Click to pick a colour"))
         self.color_preview.clicked.connect(self._pick_color)
         self.color_edit.textChanged.connect(self._update_color_preview)
         self._update_color_preview(initial_color)
@@ -112,13 +113,13 @@ class AoiSaveDialog(QDialog):
 
         # Scope selection
         self.scope_combo = QComboBox()
-        self.scope_combo.addItem("全部被试（所有录制均包含此 AOI）", "ALL")
-        self.scope_combo.addItem("仅用于所选录制", "EXPLICIT")
+        self.scope_combo.addItem(QCoreApplication.translate("AoiSaveDialog", "All participants (every recording contains this AOI)"), "ALL")
+        self.scope_combo.addItem(QCoreApplication.translate("AoiSaveDialog", "Only the selected recordings"), "EXPLICIT")
         self.scope_combo.currentIndexChanged.connect(self._scope_changed)
 
         # Recording container
         initial_selected = {current_recording_id} if current_recording_id else set()
-        self.all_recordings_label = QLabel("全部被试")
+        self.all_recordings_label = QLabel(QCoreApplication.translate("AoiSaveDialog", "All participants"))
         self.all_recordings_label.setObjectName("aoiSaveAllRecordingsLabel")
         self.all_recordings_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.all_recordings_label.setFixedHeight(34)
@@ -137,11 +138,11 @@ class AoiSaveDialog(QDialog):
         self.recording_box_layout.addWidget(self.recording_dropdown)
 
         form = QFormLayout()
-        form.addRow("名称", self.name_edit)
-        form.addRow("描述", self.description_edit)
-        form.addRow("颜色", color_container)
-        form.addRow("应用范围", self.scope_combo)
-        form.addRow("选择录制", self.recording_box)
+        form.addRow(QCoreApplication.translate("AoiSaveDialog", "Name"), self.name_edit)
+        form.addRow(QCoreApplication.translate("AoiSaveDialog", "Description"), self.description_edit)
+        form.addRow(QCoreApplication.translate("AoiSaveDialog", "Colour"), color_container)
+        form.addRow(QCoreApplication.translate("AoiSaveDialog", "Applies to"), self.scope_combo)
+        form.addRow(QCoreApplication.translate("AoiSaveDialog", "Select recordings"), self.recording_box)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.setObjectName("aoiSaveDialogButtons")
@@ -149,10 +150,10 @@ class AoiSaveDialog(QDialog):
         cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
         if save_button is not None:
             save_button.setObjectName("aoiSaveConfirmButton")
-            save_button.setText("保存")
+            save_button.setText(QCoreApplication.translate("AoiSaveDialog", "Save"))
         if cancel_button is not None:
             cancel_button.setObjectName("aoiSaveCancelButton")
-            cancel_button.setText("取消")
+            cancel_button.setText(QCoreApplication.translate("AoiSaveDialog", "Cancel"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -171,7 +172,7 @@ class AoiSaveDialog(QDialog):
         color = QColor(curr_text)
         if not color.isValid():
             color = QColor("#3B82F6")
-        chosen = QColorDialog.getColor(color, self, "选择 AOI 颜色")
+        chosen = QColorDialog.getColor(color, self, QCoreApplication.translate("AoiSaveDialog", "Select AOI colour"))
         if chosen.isValid():
             self.color_edit.setText(chosen.name().upper())
 

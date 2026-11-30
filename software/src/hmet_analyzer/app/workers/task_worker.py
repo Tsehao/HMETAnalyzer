@@ -23,6 +23,7 @@ from hmet_analyzer.infrastructure.logging.logger import (
     log_context,
     new_operation_id,
 )
+from PySide6.QtCore import QCoreApplication
 
 
 def _check_cancelled(cancellation: CancellationPort | None) -> bool:
@@ -182,8 +183,8 @@ def _exception_to_user_error(exc: Exception, task_id: str) -> UserError:
 
     return UserError(
         code=str(code),
-        title="操作失败",
-        message=str(exc) or "发生了未知错误",
+        title=QCoreApplication.translate("TaskWorker", "Operation failed"),
+        message=str(exc) or QCoreApplication.translate("TaskWorker", "An unknown error occurred"),
         retryable=retryable,
         technical_detail=technical,
     )

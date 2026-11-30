@@ -19,6 +19,7 @@ from headgaze_v01.domain.ids import ProjectId, new_project_id, new_ulid
 from headgaze_v01.domain.manifests import ProjectManifest, RecordingManifest
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import ensure_path_budget
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 _PROJECT_DIRECTORY_NAME_BUDGET = 80
 _WINDOWS_RESERVED_DEVICE_NAMES = frozenset(
@@ -424,10 +425,9 @@ class ProjectService:
             if safe_target is None:
                 raise HeadGazeError(
                     ErrorCode.INVALID_ARGUMENT,
-                    f"项目 '{p_id}' 的目录或关联结果路径未通过安全检查，已取消删除。"
-                    "请检查目录是否为符号链接、目录联接或异常路径后重试。",
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The folder or linked result paths of project '{p_id}' failed the safety check, so deletion was cancelled. Check whether the folder is a symbolic link, a junction or an unusual path, then try again."), p_id=p_id),
                     recoverable=True,
-                    suggested_action="请确认项目文件夹和关联结果目录位于当前 workspace 中，再重新删除。",
+                    suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Make sure the project folder and linked result folders are inside the current workspace, then delete again.")),
                 )
             safe_targets.append(safe_target)
 
@@ -439,9 +439,9 @@ class ProjectService:
             if target.exists() or target.is_symlink():
                 raise HeadGazeError(
                     ErrorCode.INTERNAL_ERROR,
-                    f"项目 '{p_id}' 的目录 '{target}' 未能完整删除。",
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Folder '{target}' of project '{p_id}' could not be deleted completely."), p_id=p_id, target=target),
                     recoverable=True,
-                    suggested_action="请关闭正在使用项目文件的程序，然后重新删除该项目。",
+                    suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Close programs that use the project files, then delete the project again.")),
                 )
         self.store.unregister_project_directory(p_id)
         self.invalidate_cache(str(p_id))

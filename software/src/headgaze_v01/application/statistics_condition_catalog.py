@@ -21,9 +21,12 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
+from headgaze_v01.application.epoch_naming import format_condition_display_name
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
+
 COMBINATION_KEY_PREFIX = "COND_"
 DISPLAY_SEPARATOR = " · "
-TRUNCATED_REASON = "因子水平条件数超过展示上限"
+TRUNCATED_REASON = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Too many factor-level conditions to display"))
 
 # ``condition_id``, ``section_count`` and ``recording_ids`` of a matched condition.
 _SavedMatch = tuple[str, int, tuple[str, ...]]
@@ -169,7 +172,7 @@ def _build_row(
     return ConditionCombinationRow(
         combination_key=stable_condition_key(assignments),
         assignments=assignments,
-        display_name=f"{factor_name} {_level_display(level)}".strip(),
+        display_name=format_condition_display_name(factor_name, _level_display(level)),
         is_expected=True,
         is_saved=match is not None,
         condition_id=match[0] if match else None,

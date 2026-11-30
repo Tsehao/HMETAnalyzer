@@ -54,6 +54,7 @@ from headgaze_v01.application.aoi.composite.source_inputs import (
 from headgaze_v01.application.aoi.fixation.weighted_service_v3 import WeightedMappingV3Service
 from headgaze_v01.application.aoi.library_service import AoiLibraryService
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +303,7 @@ class CompositeAoiMappingService:
                 parent_run_id,
                 target_fixation_ids=v3_mappable_target_ids,
                 cancellation=cancellation,
-                progress=_pass_progress(pass_index_by_kind[AoiStrategyKind.REFERENCE_V3], "参考图匹配"),
+                progress=_pass_progress(pass_index_by_kind[AoiStrategyKind.REFERENCE_V3], CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Reference image matching"))),
             )
             if ref_result.child_run_id:
                 child_runs["REFERENCE_V3"] = {
@@ -328,7 +329,7 @@ class CompositeAoiMappingService:
                 parent_run_id,
                 target_fixation_ids=v3_mappable_target_ids,
                 cancellation=cancellation,
-                progress=_pass_progress(pass_index_by_kind[AoiStrategyKind.CUSTOM_YOLO_SEG], "自定义模型"),
+                progress=_pass_progress(pass_index_by_kind[AoiStrategyKind.CUSTOM_YOLO_SEG], CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Custom model"))),
             )
             if custom_result.child_run_id:
                 child_runs["CUSTOM_YOLO_SEG"] = {
@@ -429,7 +430,7 @@ class CompositeAoiMappingService:
                     _report(
                         pass_index_by_kind[AoiStrategyKind.PRETRAINED_YOLO],
                         min(start + len(chunk), total_frames) / max(1, total_frames),
-                        "YOLO 语义检测",
+                        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "YOLO semantic detection")),
                     )
             finally:
                 if cache_path is not None and cache_key is not None:
@@ -576,5 +577,5 @@ class CompositeAoiMappingService:
         )
 
         if callable(progress):
-            progress(total_units, total_units, "完成")
+            progress(total_units, total_units, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Done")))
         return run_manifest

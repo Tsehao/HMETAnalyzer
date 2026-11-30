@@ -72,6 +72,13 @@ def _ensure_builtin_registered() -> None:
             _GLOBAL_REGISTRY.register(adapter)
         except AdapterError:
             pass
+    if "mindlink" not in _GLOBAL_REGISTRY._adapters:
+        from headgaze_v01.adapters.mindlink import MindLinkAdapter
+        adapter = MindLinkAdapter()
+        try:
+            _GLOBAL_REGISTRY.register(adapter)
+        except AdapterError:
+            pass
 
 def get_global_registry() -> AdapterRegistry:
     _ensure_builtin_registered()

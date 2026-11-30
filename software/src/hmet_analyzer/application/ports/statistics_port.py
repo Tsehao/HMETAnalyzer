@@ -18,7 +18,7 @@ from hmet_analyzer.application.dto.statistics import (
     StatisticsRecipeView,
 )
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
-from headgaze_v01.application.statistics_models import (
+from headgaze_v01.api.statistics import (
     GroupStatisticsComputationRequest,
     RecipeValidationView,
     StatisticsDatasetPreviewPage,

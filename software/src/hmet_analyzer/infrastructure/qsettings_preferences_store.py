@@ -16,7 +16,7 @@ import json
 from dataclasses import replace
 from typing import Any
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QCoreApplication, QLocale, QSettings
 
 from hmet_analyzer.application.dto.app_preferences import (
     AOI_DEFAULT_MATCHED_SCORE_MINIMUM,
@@ -27,6 +27,7 @@ from hmet_analyzer.application.dto.app_preferences import (
     ModelImportPreferences,
     ResourcePreferences,
     SyncPreferences,
+    ThirdPartySourceLink,
     VideoPreferences,
 )
 from hmet_analyzer.infrastructure.ffmpeg.video_decoder import VideoDecodeMode
@@ -44,6 +45,27 @@ def _decode_mode_from_legacy(raw: Any) -> str | None:
     if value in {mode.value for mode in VideoDecodeMode}:
         return value
     return None
+
+
+def _first_run_language() -> str:
+    """``"zh_CN"`` for a Chinese system locale, ``"en"`` for any other known one.
+
+    Mirrors ``hmet_analyzer.app.i18n.system_language`` (not imported here so
+    the infrastructure layer does not depend on the app package).
+    """
+    language = QLocale.system().language()
+    if language == QLocale.Language.Chinese:
+        return "zh_CN"
+    if language in (QLocale.Language.C, QLocale.Language.AnyLanguage):
+        return GeneralPreferences().ui_language
+    return "en"
+
+
+def _first_run_preferences() -> AppPreferences:
+    defaults = AppPreferences()
+    return replace(
+        defaults, general=replace(defaults.general, ui_language=_first_run_language())
+    )
 
 
 class QSettingsAppPreferencesStore:
@@ -67,7 +89,10 @@ class QSettingsAppPreferencesStore:
             try:
                 return self._deserialize(raw), False
             except (TypeError, ValueError, KeyError) as error:
-                self._last_load_error = f"偏好记录损坏，已回退内建默认值（{error}）"
+                self._last_load_error = QCoreApplication.translate(
+                    "QSettingsAppPreferencesStore",
+                    "The saved preferences are corrupt; built-in defaults are used ({error})",
+                ).format(error=error)
                 return AppPreferences(), False
 
         legacy = self._settings.value(_LEGACY_DECODE_KEY)
@@ -84,7 +109,8 @@ class QSettingsAppPreferencesStore:
             self._last_load_error = None
             return AppPreferences(), True
         self._last_load_error = None
-        return AppPreferences(), False
+        # Nothing saved yet (first run): the UI language follows the system.
+        return _first_run_preferences(), False
 
     @property
     def last_load_error(self) -> str | None:
@@ -100,7 +126,12 @@ class QSettingsAppPreferencesStore:
             self._settings.remove(_LEGACY_DECODE_KEY)
         self._settings.sync()
         if self._settings.status() != QSettings.Status.NoError:
-            raise PreferenceStoreError("偏好写入失败（底层存储返回错误）")
+            raise PreferenceStoreError(
+                QCoreApplication.translate(
+                    "QSettingsAppPreferencesStore",
+                    "Saving preferences failed (the storage backend returned an error)",
+                )
+            )
 
     # -- payload mapping ---------------------------------------------------
     def _serialize(self, prefs: AppPreferences) -> dict[str, Any]:
@@ -145,6 +176,7 @@ class QSettingsAppPreferencesStore:
             },
             "model_import": {
                 "schema_version": int(prefs.model_import.schema_version),
+                "download_root": str(getattr(prefs.model_import, "download_root", "") or ""),
                 "links": {
                     str(key): {
                         "path": str(link.path),
@@ -152,6 +184,16 @@ class QSettingsAppPreferencesStore:
                         "linked_at_utc": str(link.linked_at_utc),
                     }
                     for key, link in dict(prefs.model_import.links or {}).items()
+                },
+                "third_party_links": {
+                    str(key): {
+                        "path": str(link.path),
+                        "revision": str(link.revision),
+                        "installed_at_utc": str(link.installed_at_utc),
+                    }
+                    for key, link in dict(
+                        getattr(prefs.model_import, "third_party_links", {}) or {}
+                    ).items()
                 },
             },
         }
@@ -212,6 +254,27 @@ class QSettingsAppPreferencesStore:
                     linked_at_utc=str(record.get("linked_at_utc", "") or ""),
                 )
 
+        raw_tp = (
+            model_import.get("third_party_links")
+            if isinstance(model_import, dict)
+            else None
+        )
+        tp_links: dict[str, ThirdPartySourceLink] = {}
+        if isinstance(raw_tp, dict):
+            for key, record in raw_tp.items():
+                if not isinstance(record, dict):
+                    continue
+                tp_links[str(key)] = ThirdPartySourceLink(
+                    path=str(record.get("path", "") or ""),
+                    revision=str(record.get("revision", "") or ""),
+                    installed_at_utc=str(record.get("installed_at_utc", "") or ""),
+                )
+        download_root = (
+            str(model_import.get("download_root", "") or "")
+            if isinstance(model_import, dict)
+            else ""
+        )
+
         return AppPreferences(
             general=GeneralPreferences(
                 default_workspace_root=str(general.get("default_workspace_root", "")),
@@ -267,5 +330,9 @@ class QSettingsAppPreferencesStore:
                 ),
             ),
             resources=ResourcePreferences(vram_budget_mib=budget_value),
-            model_import=ModelImportPreferences(links=links),
+            model_import=ModelImportPreferences(
+                links=links,
+                download_root=download_root,
+                third_party_links=tp_links,
+            ),
         )

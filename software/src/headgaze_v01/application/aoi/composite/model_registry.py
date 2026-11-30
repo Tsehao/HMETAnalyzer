@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
+
+from headgaze_v01.application.model_asset_import_service import ASSET_KEY_BDD100K_YOLO
 
 
 class ModelAssetNotFoundError(FileNotFoundError):
@@ -59,9 +61,17 @@ DEFAULT_MODELS: dict[str, PretrainedModelInfo] = {
 class PretrainedYoloModelRegistry:
     """Manages registered pretrained YOLO models without automatic internet downloads."""
 
-    def __init__(self, root_dir: Optional[Path] = None) -> None:
+    def __init__(
+        self,
+        root_dir: Optional[Path] = None,
+        *,
+        overrides: Optional[Mapping[str, str | Path]] = None,
+    ) -> None:
         self._root_dir_custom = root_dir is not None
         self._root_dir = root_dir or Path(__file__).resolve().parents[6]
+        self._overrides = {
+            str(key): Path(str(val)) for key, val in dict(overrides or {}).items()
+        }
         self._models = dict(DEFAULT_MODELS)
 
     def list_models(self) -> tuple[PretrainedModelInfo, ...]:
@@ -74,10 +84,17 @@ class PretrainedYoloModelRegistry:
 
     def resolve(self, asset_id: str) -> ResolvedPretrainedModel:
         info = self.get_info(asset_id)
-        candidates = [
-            self._root_dir / info.checkpoint_rel_path,
-            self._root_dir / "software" / info.checkpoint_rel_path,
-        ]
+        candidates: list[Path] = []
+        if asset_id == "bdd100k_yolo26s_det":
+            linked = self._overrides.get(ASSET_KEY_BDD100K_YOLO)
+            if linked is not None and str(linked).strip():
+                candidates.append(linked.expanduser().resolve())
+        candidates.extend(
+            [
+                self._root_dir / info.checkpoint_rel_path,
+                self._root_dir / "software" / info.checkpoint_rel_path,
+            ]
+        )
         if not self._root_dir_custom:
             try:
                 from headgaze_v01.application.asset_paths import software_root

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import threading
 from typing import Callable, Iterator, Optional
 
 import numpy as np
@@ -23,11 +24,26 @@ class XMemAdapter(VideoObjectTracker):
         checkpoint_path: Optional[str] = None,
         device: Optional[str] = None,
         runtime_provider: Optional[object] = None,
+        *,
+        runtime_resolver: Optional[Callable[[], tuple[Optional[object], Optional[str]]]] = None,
     ) -> None:
         self._checkpoint_path = checkpoint_path
         self._device = device
-        self._runtime_provider = runtime_provider
+        self._bound_provider = runtime_provider
+        # Called once, on first access to the runtime, to probe the official
+        # runtime and build its provider. Cleared after it has run.
+        self._runtime_resolver = runtime_resolver
+        self._runtime_lock = threading.Lock()
         self._is_initialized = False
+
+    @property
+    def _runtime_provider(self) -> Optional[object]:
+        with self._runtime_lock:
+            resolver = self._runtime_resolver
+            if resolver is not None:
+                self._bound_provider, _ = resolver()
+                self._runtime_resolver = None
+            return self._bound_provider
 
     @property
     def capabilities(self) -> TrackerCapabilities:

@@ -1,18 +1,26 @@
+**English** · [简体中文](INSTALL.zh-CN.md)
+
 # Installation guide
 
-HMET Analyzer runs from source on Windows. This page covers the environment, the files the repository does not ship (ffmpeg, model weights, offline maps), and troubleshooting.
+HMET Analyzer (`v0.1.5-beta`) can be installed either via the packaged Windows `.exe` installer or run from source. This page covers requirements, installer setup, source installation, third-party files not bundled in git (`ffmpeg`, model weights, offline maps), optional Rust kernels, and troubleshooting.
 
 ## 1. Requirements
 
 | Item | Requirement |
 | --- | --- |
 | Operating system | Windows 10/11, 64-bit |
-| Python | 3.11 (a Conda environment is recommended) |
-| GPU | NVIDIA GPU with a recent driver, required for video synchronisation and AOI mapping. Import, event detection, epoch labelling and statistics do not need a GPU. |
-| Memory / disk | 16 GB RAM or more (32 GB recommended). Disk space for your original videos (kept read-only) plus about 4–6 GB of model weights. |
-| Symbolic links | Creating a project uses relative symbolic links to your videos. Enable Windows **Developer Mode** (Settings → System → For developers), or run with a user that may create symlinks. |
+| Python (source mode) | 3.11 (Conda recommended; not needed if using the `.exe` installer) |
+| GPU | NVIDIA GPU with a recent driver for video synchronisation and AOI mapping. Import, event detection, epoch labelling, data management, and statistics do not require a GPU. |
+| Memory / disk | 16 GB RAM or more (32 GB recommended). Disk space for original videos (kept read-only) plus ~4–6 GB for model weights (and ~3 GB for PyTorch with the `.exe` installer). |
+| Symbolic links | Creating a project uses relative symbolic links to your videos. Enable Windows **Developer Mode** (`Settings → System → For developers`), or run under an account permitted to create symlinks. |
 
-## 2. Get the code and create the environment
+## 2. Option A: Windows installer (`.exe`)
+
+1. Download the `HMETAnalyzer-Setup-0.1.5-beta` files from [GitHub Releases](../../releases) (keep `setup.exe` and any `setup-*.bin` slices in the same directory).
+2. Run the setup wizard to install `HMETAnalyzer.exe` (includes the Python/PySide6 runtime and prebuilt `hmet_native` Rust kernels; PyTorch is downloaded in the next step).
+3. Launch **HMET Analyzer** and go to **Settings → Model checkpoints** to download model checkpoints and upstream libraries directly inside the app (Section 5). This includes PyTorch: the app picks the CUDA 13.0, CUDA 12.6 or CPU build for your GPU and driver. Restart the app after it is downloaded.
+
+## 3. Option B: Run from source
 
 ```powershell
 git clone https://github.com/Tsehao/HMETAnalyzer.git
@@ -21,7 +29,7 @@ conda create -n hmet python=3.11
 conda activate hmet
 ```
 
-**Install a CUDA build of PyTorch first.** On Windows, `pip install torch` often installs a CPU-only build, which cannot run synchronisation or AOI mapping. Pick the command that matches your NVIDIA driver on <https://pytorch.org/get-started/locally/>, run it, and check:
+**Install a CUDA build of PyTorch first.** On Windows, `pip install torch` often pulls a CPU-only build, which cannot run synchronisation or AOI mapping. Choose the CUDA command matching your driver from <https://pytorch.org/get-started/locally/>, run it, and verify:
 
 ```powershell
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
@@ -29,92 +37,91 @@ python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 
 `torch.cuda.is_available()` must print `True`.
 
-**Fetch the third-party source.** The repository ships only a `README.md` in each third-party folder (`software/assets/third_party/*`, `software/materials/sync_mapping/{mast3r,co-tracker}`). They state the upstream project, the exact revision and the license. This script (needs `git` and internet access) downloads those revisions into the folders:
+**Fetch third-party source trees.** The repository stores only a `README.md` in each third-party folder (`software/assets/third_party/*`, `software/materials/sync_mapping/{mast3r,co-tracker}`). You can download them either from the command line below or directly inside the app via **Settings → Model checkpoints**:
 
 ```powershell
 python software\scripts\fetch_third_party.py
 ```
 
-Pass component names to fetch only some (`sam2`, `dinov2`, `lightglue`, `cutie`, `mast3r`, `co-tracker`) or `--force` to download again. The only local modification, two small patches to Cutie, is applied automatically and listed in `software/assets/third_party/cutie/local-changes.diff`.
+Pass component names to fetch only specific trees (`sam2`, `dinov2`, `lightglue`, `cutie`, `mast3r`, `co-tracker`) or `--force` to re-download. Local inference patches for Cutie are applied automatically (`software/assets/third_party/cutie/local-changes.diff`).
 
-Then install the application and its dependencies from the repository root (SAM 2 is installed from the folder fetched above):
+Then install Python dependencies from the repository root:
 
 ```powershell
 pip install -r requirements-aoi-env.txt
 ```
 
-## 3. ffmpeg
+## 4. ffmpeg
 
-HMET uses `ffmpeg` and `ffprobe` to read videos. They are not included, because the Windows builds are GPL-licensed. Download a Windows build from <https://ffmpeg.org/download.html> and either
+HMET uses `ffmpeg` and `ffprobe` for video decoding and metadata probing. Because Windows builds are GPL-licensed, they are not bundled in the repository or the installer. The simplest way is **Settings → Model checkpoints → Third-party open-source libraries → FFmpeg → Download**, which fetches the gyan.dev 7.1.1 essentials build into `software	oolsfmpeg\`. Alternatively, download a Windows build from <https://ffmpeg.org/download.html> and either:
 
-- copy `ffmpeg.exe`, `ffprobe.exe` and the DLLs next to them into `software\bin\`, or
-- add the folder that contains them to your `PATH`.
+- copy `ffmpeg.exe`, `ffprobe.exe`, and any adjacent DLLs into `software\bin\`, or
+- add the folder containing them to your system `PATH`.
 
-## 4. Model weights
+## 5. Model weights & in-app downloads
 
-No model weights are included in the repository. Several of them have licenses that forbid redistribution or commercial use, so each user downloads them from the official source. Every file's expected size and SHA-256 hash are recorded in two manifests:
+No model weights are committed to git. Each file's expected byte size and SHA-256 hash are recorded in:
 
-- `software/assets/MODEL_ASSETS_MANIFEST.json` (AOI mapping, trackers)
+- `software/assets/MODEL_ASSETS_MANIFEST.json` (AOI mapping and trackers)
 - `software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json` (video synchronisation)
 
 | Weights | Used for | Official source | License (summary) |
 | --- | --- | --- | --- |
 | `MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth` (2.75 GB) | Video synchronisation | [naver/mast3r](https://github.com/naver/mast3r) | CC BY-NC-SA 4.0, non-commercial |
 | `scaled_offline.pth` | Video synchronisation (point tracking) | [facebookresearch/co-tracker](https://github.com/facebookresearch/co-tracker) | CC BY-NC 4.0, non-commercial |
-| `dinov2_vitb14_pretrain.pth` | AOI mapping (features) | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Check the current upstream license |
+| `dinov2_vitb14_pretrain.pth` | AOI mapping (features) | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Check upstream license |
 | `sam2.1_hiera_tiny.pt` | Frame AOI (interactive segmentation) | [facebookresearch/sam2](https://github.com/facebookresearch/sam2) | Apache-2.0 |
 | `superpoint_v1.pth` | AOI mapping (keypoints) | [magicleap/SuperPointPretrainedNetwork](https://github.com/magicleap/SuperPointPretrainedNetwork) | Non-commercial research license, **do not redistribute** |
 | `superpoint_lightglue_v0-1_arxiv.pth` | AOI mapping (matching) | [cvg/LightGlue](https://github.com/cvg/LightGlue) | Apache-2.0 |
 | `yolo26n-seg.pt` | AOI mapping (segmentation) | [Ultralytics](https://github.com/ultralytics/ultralytics) | AGPL-3.0 |
-| `best.pt` (BDD100K driving classes, "bdd100k_yolo26s") | YOLO semantic AOI (vehicles, traffic signs, ...) | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s) on Hugging Face (third-party, fine-tuned on BDD100K) | AGPL-3.0 per the model card. The BDD100K training data is licensed for research and non-profit use only. |
+| `best.pt` (`bdd100k_yolo26s`) | YOLO semantic AOI (vehicles, traffic signs, etc.) | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s) | AGPL-3.0; BDD100K data restricted to research/non-profit use |
 | `cutie-base-mega.pth`, `cutie-small-mega.pth` | Optional video object tracking | [hkchengrex/Cutie](https://github.com/hkchengrex/Cutie) | MIT |
 
-The full list with license details is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Please read the license of each component before you use it, especially for anything beyond non-commercial research.
+See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for complete license notices.
 
-**Linking the weights.** You do not have to copy files into the repository by hand:
+**Download in-app or link offline:**
 
-1. Download the files above into any folder on your disk.
-2. Start HMET, open **Settings → Models & Weights** (设置 → 模型与权重) and choose **Scan and link** (扫描并关联).
-3. HMET checks each file against the SHA-256 manifest and maps the matching ones to the paths it uses. Files that do not match are reported and not used.
+1. Start HMET Analyzer and open **Settings → Model checkpoints**.
+2. For any missing weight file or third-party GitHub dependency, click **Download**, inspect the official upstream URL, license notice, and target destination in the confirmation dialog, and click **I agree** to download and verify SHA-256 automatically.
+3. For air-gapped or offline environments, place downloaded weights in any folder and click **Scan folder…** or **Link…**; HMET verifies size and SHA-256 before activating each asset.
 
-If you prefer to place them manually, put each file at the path listed in the manifest, for example `software/assets/checkpoints/aoi_mapping_v3/sam2/sam2.1_hiera_tiny.pt`.
+The AOI page displays a **Resources incomplete** badge when optional or required weights are missing, while allowing any feature whose weights are already verified to run.
 
-The AOI page shows a "resources incomplete" (资源不完整) badge when something is missing. You can still use every feature whose weights are present.
+## 6. Optional: Rust kernels (`hmet_native`) and MASt3R CUDA extension
 
-## 5. Optional: prepare MASt3R's CUDA extension
+- **Rust acceleration (`hmet_native`):** Speeds up I-VT event classification, preprocessing smoothing/interpolation, and AOI mask RLE/IoU geometry. Windows `.exe` builds can bundle it automatically (`build_windows_exe.py --build-native`); source users can compile it or rely on the built-in NumPy fallback. See [software/native/hmet_native/README.md](../software/native/hmet_native/README.md).
+- **MASt3R `curope` CUDA extension:** Optional compiled kernels live under `software/materials/sync_mapping/mast3r/dust3r/croco/models/curope/setup.py` (requires CUDA toolkit and MSVC build tools). When absent, MASt3R automatically uses the slower PyTorch fallback path.
 
-The pre-built `curope` extension used by MASt3R is tied to one Python/PyTorch/CUDA combination and is not included. If it is missing, MASt3R falls back to a slower code path. To compile it for your setup, build it from the `setup.py` in `software/materials/sync_mapping/mast3r/dust3r/croco/models/curope/` (this needs the CUDA toolkit and the MSVC build tools). This step is optional.
+## 7. Optional: offline maps for GPS Epoch
 
-## 6. Optional: offline maps for GPS Epoch
+The GPS Epoch page plots GPS tracks over local `.mbtiles` map packages. Copy any regional `.mbtiles` package covering your driving route into `software/basemaps/` (or `data/basemaps/`) and reopen GPS Epoch. See [software/basemaps/README.md](../software/basemaps/README.md) for required schema fields and a helper script to build satellite/road packages.
 
-The GPS Epoch page draws the GPS track on satellite map tiles stored locally (MBTiles). No map package is included, because the satellite data is licensed for non-commercial use with attribution. You can use any region of the world: copy an `.mbtiles` file that covers your GPS track into `software/basemaps/` and reopen the page, and HMET picks it up automatically. Where to get map packages, the required format, and a helper script that builds one for a region are described in [software/basemaps/README.md](../software/basemaps/README.md) (currently in Chinese). Without a map package the page still works and shows a "no basemap" notice.
-
-## 7. Start the application
+## 8. Launch from source
 
 ```powershell
 conda activate hmet
 software\run_hmet.bat
 ```
 
-`software\run_hmet.bat --check` only checks that the application can be imported.
+Run `software\run_hmet.bat --check` to verify imports and startup entry points without opening a window, or `software\scripts\dev_env.bat sandbox` to launch the standalone UI sandbox.
 
 ## Hardware tiers
 
-Synchronisation and AOI mapping choose their configuration from the **free** GPU memory:
+Synchronisation and AOI mapping automatically select execution tiers from **free** GPU memory:
 
-| Free GPU memory | AOI mapping tier | What runs |
+| Free GPU memory | AOI mapping tier | Capabilities |
 | --- | --- | --- |
-| < 1.5 GiB | not available | Synchronisation and AOI mapping are disabled |
-| 1.5 – 2.8 GiB | low | YOLO and DINOv2 on GPU, LightGlue on CPU, SAM2 skipped. YOLO and Photo AOI work (slower). |
-| 2.8 – 3.6 GiB | medium | LightGlue also on GPU. Same features, faster. |
-| ≥ 3.6 GiB | medium+ / high | SAM2 on GPU as well. **All features, including Frame AOI.** |
+| `< 1.5 GiB` | unavailable | Synchronisation and AOI mapping disabled |
+| `1.5 – 2.8 GiB` | low | YOLO and DINOv2 on GPU, LightGlue on CPU, SAM2 skipped; Photo & YOLO AOI available |
+| `2.8 – 3.6 GiB` | medium | LightGlue also on GPU; faster Photo & YOLO AOI |
+| `≥ 3.6 GiB` | medium+ / high | SAM2 on GPU; **all features enabled, including Frame AOI** |
 
-The development machine is an i7-12700KF with 32 GB RAM and an RTX 3070 Ti (8 GB), which runs the top tier. A 4 GB card is enough for YOLO and Photo AOI. For long recordings, use the keyframe mode of the synchronisation page: the per-sample full-video mode is more precise but much slower.
+Reference development system: Intel Core i7-12700KF, 32 GB RAM, RTX 3070 Ti (8 GB). For long recordings, prefer keyframe mode on the Sync page; dense per-sample matching across long videos is slower.
 
 ## Troubleshooting
 
-- **Cannot create a project / symlink error:** turn on Windows Developer Mode, then try again.
-- **`torch.cuda.is_available()` is `False`:** a CPU-only PyTorch was installed. Reinstall a CUDA build as described in section 2.
-- **Videos do not play or no frames are read:** `ffmpeg.exe` and `ffprobe.exe` are not found. See section 3.
-- **"Resources incomplete" on the AOI page:** some weights are missing or did not match their hash. Run **Scan and link** again and check the file names.
-- **Logs:** the log folder can be set with the `HMET_LOG_DIR` environment variable. See [docs/architecture/LOGGING.md](architecture/LOGGING.md).
+- **Cannot create a project / symlink error:** Enable Windows Developer Mode (`Settings → System → For developers`) and retry.
+- **`torch.cuda.is_available()` returns `False`:** A CPU-only PyTorch wheel is active. Reinstall a CUDA-enabled wheel from pytorch.org.
+- **Videos fail to decode or probe:** Ensure `ffmpeg.exe` and `ffprobe.exe` are inside `software\bin\` or on `PATH`.
+- **Resources incomplete badge on AOI page:** Open **Settings → Model checkpoints** to download missing checkpoints or re-scan your local folder.
+- **Logs:** Set `HMET_LOG_DIR` to override the default log location. Details in [docs/architecture/LOGGING.md](architecture/LOGGING.md).

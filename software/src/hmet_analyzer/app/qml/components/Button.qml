@@ -1,0 +1,201 @@
+import QtQuick
+import QtQuick.Shapes
+import Theme
+
+// Button (components.css .btn, sheet section 1).
+// variant: primary | secondary | muted | ghost | danger | inverse (light fill for dark surfaces, e.g. the tour dim). size: sm (30 px) | md (36 px) | lg (44 px).
+// `loading` swaps the icon for a spinner and keeps the label; clicks are ignored while loading.
+// `blocked`: the workflow is not ready for this action yet. The button looks muted with a lock
+// icon but stays clickable, so the click can explain what to do first (GuardHint).
+Item {
+    id: root
+
+    property string variant: "primary"
+    property string size: "md"
+    property string text: ""
+    property string icon: ""
+    property bool block: false
+    property bool loading: false
+    property bool blocked: false
+
+    // Gallery hooks: force a look without real pointer or keyboard input.
+    property bool forceHover: false
+    property bool forcePressed: false
+    property bool forceFocus: false
+
+    signal clicked()
+
+    // Variant used for the colours: a blocked button always looks muted.
+    readonly property string look: blocked ? "muted" : variant
+    readonly property bool solid: look === "primary" || look === "danger" || look === "inverse"
+    readonly property bool down: enabled && (tap.pressed || forcePressed)
+    readonly property bool hot: enabled && (hover.hovered || forceHover)
+    readonly property bool windowLive: Window.window ? Window.window.visibility !== Window.Minimized : true
+    readonly property int controlHeight: size === "sm" ? 30 : (size === "lg" ? 44 : 36)
+    readonly property int padX: size === "sm" ? 10 : 14
+    readonly property int radius: size === "sm" ? Theme.rSm : Theme.rMd
+    // Per-variant feel (sheet L1/L2/L3): primary lifts 1 px on hover and presses to 0.97 with a spring release;
+    // secondary and inverse press crisply to 0.98; danger presses to 0.97; ghost and muted change colour only.
+    readonly property bool lifted: look === "primary" && hot && !down
+    readonly property real pressScale: (look === "primary" || look === "danger") ? 0.97
+        : (look === "secondary" || look === "inverse") ? 0.98 : 1
+
+    readonly property color bgRest: look === "primary" ? Theme.primary
+        : look === "danger" ? Theme.danger
+        : look === "muted" ? Theme.bgSubtle
+        : look === "inverse" ? "#E7EBF1"
+        : look === "secondary" ? Theme.bgSurface : "transparent"
+    readonly property color bgHot: look === "primary" ? Theme.primaryHover
+        : look === "danger" ? Qt.darker(Theme.danger, 1.1)
+        : look === "muted" ? Theme.borderDefault
+        : look === "inverse" ? "#FFFFFF"
+        : Theme.bgHover
+    // Pressed primary goes darker than rest (graphite ink), hover goes lighter.
+    readonly property color bgDown: look === "primary" ? "#111827"
+        : look === "danger" ? Qt.darker(Theme.danger, 1.25)
+        : look === "muted" ? Theme.borderDefault
+        : look === "inverse" ? "#D5DBE4"
+        : Theme.bgSubtle
+    readonly property color bgColor: down ? bgDown : (hot ? bgHot : bgRest)
+    readonly property color borderColor: (look === "secondary" || look === "muted")
+        ? ((hot || down) ? Theme.borderStrong : Theme.borderDefault) : "transparent"
+    readonly property color fgColor: look === "inverse" ? Theme.textPrimary
+        : solid ? Theme.textOnPrimary
+        : look === "muted" ? Theme.textSecondary
+        : (look === "ghost" && !(hot || down)) ? Theme.textSecondary : Theme.textPrimary
+
+    implicitWidth: row.implicitWidth + 2 * padX
+    width: block && parent ? parent.width : implicitWidth
+    implicitHeight: controlHeight
+    height: controlHeight
+    activeFocusOnTab: true
+    opacity: enabled ? 1 : 0.45
+    // Press: quick squeeze; the primary release overshoots on the spring curve. Reduce-motion jumps to the end states.
+    scale: down ? pressScale : 1
+    Behavior on scale {
+        NumberAnimation {
+            duration: Theme.dur(root.look === "primary" && !root.down ? Theme.motion.fast : Theme.motion.instant)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: root.look === "primary" && !root.down ? Theme.easing.spring : Theme.easing.standard
+        }
+    }
+    // Primary hover lift: 1 px up by transform only, so layout and metrics stay put.
+    transform: Translate {
+        y: root.lifted ? -1 : 0
+        Behavior on y { NumberAnimation { duration: Theme.dur(Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring } }
+    }
+
+    Keys.onSpacePressed: { if (enabled && !loading) root.clicked() }
+    Keys.onReturnPressed: { if (enabled && !loading) root.clicked() }
+    Keys.onEnterPressed: { if (enabled && !loading) root.clicked() }
+
+    // Primary hover shadow: two low-opacity offset plates stand in for a blur (no effect layer, no MultiEffect cost).
+    Rectangle {
+        x: 0
+        y: 2
+        width: root.width
+        height: root.height
+        radius: root.radius
+        color: Theme.textPrimary
+        opacity: root.lifted ? 0.10 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+    }
+    Rectangle {
+        x: -2
+        y: 3
+        width: root.width + 4
+        height: root.height + 4
+        radius: root.radius + 2
+        color: Theme.textPrimary
+        opacity: root.lifted ? 0.05 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+    }
+
+    // B1 background tint on hover (fast); press uses instant.
+    Rectangle {
+        id: bg
+        anchors.fill: parent
+        radius: root.radius
+        color: root.bgColor
+        border.width: 1
+        border.color: root.borderColor
+        Behavior on color { ColorAnimation { duration: root.down ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+        Behavior on border.color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+    }
+
+    // B2 focus ring (keyboard focus only: the item takes focus from Tab, not from the mouse).
+    FocusRing {
+        target: bg
+        shown: root.activeFocus || root.forceFocus
+        targetRadius: root.radius
+        ringColor: root.look === "inverse" ? "#E7EBF1" : Theme.primary
+    }
+
+    Row {
+        id: row
+        anchors.centerIn: parent
+        height: root.controlHeight
+        spacing: 8
+
+        Item {
+            id: lead
+            width: 16
+            height: root.controlHeight
+            visible: root.loading || root.icon !== "" || root.blocked
+
+            Icon {
+                anchors.centerIn: parent
+                visible: !root.loading
+                name: root.blocked ? "lock" : root.icon
+                size: 16
+                color: root.fgColor
+            }
+
+            // Spinner (loading replaces the icon). Stops when reduce-motion or the window is minimised.
+            Shape {
+                id: spinner
+                anchors.centerIn: parent
+                width: 14
+                height: 14
+                visible: root.loading
+                ShapePath {
+                    strokeColor: root.fgColor
+                    strokeWidth: 2
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    PathAngleArc { centerX: 7; centerY: 7; radiusX: 6; radiusY: 6; startAngle: 0; sweepAngle: 270 }
+                }
+                NumberAnimation on rotation {
+                    from: 0
+                    to: 360
+                    duration: Theme.motion.loopShimmer
+                    loops: Animation.Infinite
+                    running: spinner.visible && !Theme.reduceMotion && root.windowLive
+                }
+            }
+        }
+
+        Text {
+            visible: root.text !== ""
+            height: root.controlHeight
+            verticalAlignment: Text.AlignVCenter
+            text: root.text
+            font.family: Theme.fontFamily
+            font.pixelSize: root.size === "sm" ? Theme.fsControlSm : (root.size === "lg" ? Theme.fsBody : Theme.fsControl)
+            font.weight: root.solid ? Theme.weightSemibold : Theme.weightMedium
+            color: root.fgColor
+            Behavior on color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+        }
+    }
+
+    HoverHandler {
+        id: hover
+        enabled: root.enabled
+    }
+
+    TapHandler {
+        id: tap
+        enabled: root.enabled && !root.loading
+        onTapped: root.clicked()
+    }
+}

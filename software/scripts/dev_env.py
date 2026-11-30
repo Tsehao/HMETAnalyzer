@@ -290,6 +290,12 @@ def _run_app(args: list[str], environment: dict[str, str]) -> int:
     return _run([sys.executable, str(script), *args], environment)
 
 
+def _run_sandbox(args: list[str], environment: dict[str, str]) -> int:
+    script = SOFTWARE_ROOT / "scripts" / "app" / "run_ui_sandbox.py"
+    validate_managed_path(Path(environment["TEMP"]))
+    return _run([sys.executable, str(script), *args], environment)
+
+
 def _run_pytest(args: list[str], environment: dict[str, str]) -> int:
     environment = dict(environment)
     for key in (
@@ -323,7 +329,8 @@ def _usage() -> str:
 
 Commands:
   app [--check]            Launch HMET from source, or import-check its entry point.
-  pytest [pytest args]   Run pytest with root-TMP basetemp and cache paths.
+  sandbox [sandbox args]   Launch the Pure UI Sandbox (no HeadGazeEngine / no disk project).
+  pytest [pytest args]     Run pytest with root-TMP basetemp and cache paths.
   run <command> [...]    Run a command from software/ with the managed environment.
   show                   Print validated project TMP output directories.
 
@@ -341,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
     environment = configure_environment()
     if command == "app":
         return _run_app(rest, environment)
+    if command == "sandbox":
+        return _run_sandbox(rest, environment)
     if command == "pytest":
         return _run_pytest(rest, environment)
     if command == "run":

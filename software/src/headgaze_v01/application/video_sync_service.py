@@ -16,11 +16,13 @@ from __future__ import annotations
 import csv
 import json
 import math
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
+from uuid import uuid4
 
 from headgaze_v01.api.contracts import (
     GetSyncVideoPairRequest,
@@ -35,6 +37,11 @@ from headgaze_v01.application.jobs import CancellationToken, ProgressSink
 from headgaze_v01.application.media_resolver import (
     resolve_external_video,
     stems_from_provider,
+)
+from headgaze_v01.application.sync_frame_map import (
+    describe_frame_sync_map,
+    load_frame_sync_map,
+    resolve_declared_frame_sync_map_path,
 )
 from headgaze_v01.application.sync_preview_service import SyncPreviewService
 from headgaze_v01.application.relative_media import (
@@ -147,7 +154,12 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
             writer.writerow(normalized)
 
 
-def _load_video_meta(path: Path) -> _VideoMeta:
+def _load_video_meta(
+    path: Path,
+    *,
+    cancellation: CancellationToken | None = None,
+    cache_dir: Path | None = None,
+) -> _VideoMeta:
     try:
         import cv2
     except ImportError as exc:
@@ -168,9 +180,14 @@ def _load_video_meta(path: Path) -> _VideoMeta:
     if fps <= 0 or width <= 0 or height <= 0 or frame_count <= 0:
         raise HeadGazeError(ErrorCode.SOURCE_NOT_READABLE, f"Invalid video metadata for {path}")
     timeline = probe_video_frame_timestamps(
-        path, expected_frame_count=frame_count, prefer_packets=True
+        path,
+        expected_frame_count=frame_count,
+        prefer_packets=True,
+        is_cancelled=cancellation.is_cancelled if cancellation is not None else None,
+        cache_dir=cache_dir,
     )
     if timeline is None:
+        _check_cancelled(cancellation)
         raise HeadGazeError(
             ErrorCode.SOURCE_NOT_READABLE,
             f"Could not obtain a complete per-frame presentation timestamp timeline for {path}; "
@@ -280,6 +297,10 @@ def _frame_durations_for_meta(meta: _VideoMeta, frame_times: Any) -> Any:
     return np.asarray([1.0 / float(meta.fps)], dtype=np.float64)
 
 
+_EXTRAPOLATION_OFFSET_WINDOW_SEC = 2.0
+_DENSE_PATH_MIN_POINTS = 3
+
+
 def _interpolate_time_map(query_times: Any, reference_times: Any, source_times: Any) -> Any:
     """Interpolate a monotonic time map and extrapolate its end segments."""
     import numpy as np
@@ -295,12 +316,26 @@ def _interpolate_time_map(query_times: Any, reference_times: Any, source_times: 
     if x.size < 2 or np.any(np.diff(y) < -1e-9):
         raise ValueError("The selected DTW path does not define a monotonic time map.")
     mapped = np.interp(target, x, y)
-    left_slope = (y[1] - y[0]) / (x[1] - x[0])
-    right_slope = (y[-1] - y[-2]) / (x[-1] - x[-2])
     left = target < x[0]
     right = target > x[-1]
-    mapped[left] = y[0] + left_slope * (target[left] - x[0])
-    mapped[right] = y[-1] + right_slope * (target[right] - x[-1])
+    left_tail = x <= x[0] + _EXTRAPOLATION_OFFSET_WINDOW_SEC
+    right_tail = x >= x[-1] - _EXTRAPOLATION_OFFSET_WINDOW_SEC
+    # A dense DTW path ends in stair steps, so its last segment can have slope
+    # 0 or be very steep. Continue it at real-time rate from a local median
+    # offset, never moving backward at the boundary. Sparse anchors are real
+    # fitted segments and keep their end slope.
+    if int(np.count_nonzero(left_tail)) >= _DENSE_PATH_MIN_POINTS:
+        left_offset = float(np.median((y - x)[left_tail]))
+        mapped[left] = np.minimum(y[0], target[left] + left_offset)
+    else:
+        left_slope = (y[1] - y[0]) / (x[1] - x[0])
+        mapped[left] = y[0] + left_slope * (target[left] - x[0])
+    if int(np.count_nonzero(right_tail)) >= _DENSE_PATH_MIN_POINTS:
+        right_offset = float(np.median((y - x)[right_tail]))
+        mapped[right] = np.maximum(y[-1], target[right] + right_offset)
+    else:
+        right_slope = (y[-1] - y[-2]) / (x[-1] - x[-2])
+        mapped[right] = y[-1] + right_slope * (target[right] - x[-1])
     return mapped
 
 
@@ -833,6 +868,20 @@ def _align_at_lag(scene: _MotionSequence, action: _MotionSequence, lag: dict[str
     return _Candidate(result, path, scene_times, action_times)
 
 
+@dataclass(frozen=True)
+class ConfirmedSyncArtifacts:
+    """Confirmed sync directory prepared by :meth:`VideoSyncService.prepare_frame_sync_confirmation`.
+
+    ``alignment_result.json`` is not written yet; the caller publishes it with
+    :meth:`VideoSyncService.write_confirmed_alignment_result` after building the
+    result view, so no failed confirmation becomes visible.
+    """
+
+    output_dir: str
+    diagnostic_files: dict[str, Any]
+    frame_sync_map_fields: dict[str, Any]
+
+
 class VideoSyncService:
     """Resolve scene/action sources and execute the current real alignment method."""
 
@@ -1030,10 +1079,15 @@ class VideoSyncService:
         try:
             _check_cancelled(cancellation)
             emit_stage("prepare_scene_timing", 0, 2, "video", 0.0, "sync.prepare_scene_timing")
-            scene_meta = _load_video_meta(Path(pair.scene.local_video_path))
+            timing_cache = self._timing_cache_dir(pair)
+            scene_meta = _load_video_meta(
+                Path(pair.scene.local_video_path), cancellation=cancellation, cache_dir=timing_cache
+            )
             _check_cancelled(cancellation)
             emit_stage("prepare_action_timing", 1, 2, "video", 1.0, "sync.prepare_action_timing")
-            action_meta = _load_video_meta(Path(pair.action.local_video_path))
+            action_meta = _load_video_meta(
+                Path(pair.action.local_video_path), cancellation=cancellation, cache_dir=timing_cache
+            )
             _check_cancelled(cancellation)
             initial_scene_duration = scene_meta.duration_sec
             initial_action_duration = action_meta.duration_sec
@@ -1418,6 +1472,9 @@ class VideoSyncService:
             rows.append(row)
         return rows
 
+    def _timing_cache_dir(self, pair: SyncVideoPairDTO) -> Path:
+        return self._store.recording_path(pair.project_id, pair.recording_id) / "derived" / "media_cache"
+
     def _output_dir(self, request: RunSyncAlignmentRequest, pair: SyncVideoPairDTO) -> Path:
         self._store.prepare_project_derived_runs(pair.project_id)
         recording_root = self._store.project_derived_runs_recording_dir(
@@ -1441,4 +1498,104 @@ class VideoSyncService:
             pair.recording_id,
             "sync",
             request.method,
+        )
+
+    def prepare_frame_sync_confirmation(
+        self,
+        *,
+        project_id: str,
+        recording_id: str,
+        action_time_per_scene_time: Any,
+        action_time_at_scene_zero_sec: Any,
+        output_dir: str | None,
+        diagnostic_files: Any,
+        frame_sync_map_error: str | None,
+    ) -> ConfirmedSyncArtifacts:
+        """Write the confirmed frame map into a new ``confirmed_*`` directory.
+
+        Either copies the selected validated map (when the time map is unchanged)
+        or builds an edited affine map from the videos.  Validation runs before
+        the target directory is created, and ``alignment_result.json`` is left
+        for :meth:`write_confirmed_alignment_result` so the result is published
+        last.  Errors are raised as ``ValueError``/``OSError``/``TypeError``
+        or ``HeadGazeError`` for the bridge to map.
+        """
+        alpha = float(action_time_per_scene_time)
+        beta = float(action_time_at_scene_zero_sec)
+        if not math.isfinite(alpha) or alpha <= 0 or not math.isfinite(beta):
+            raise ValueError("The confirmed time map must have finite offset and positive scale.")
+        # Validate project/recording identity using the normal store boundary.
+        self._store.recording_path(project_id, recording_id)
+        runs_root = self._store.prepare_project_derived_runs(project_id)
+        if runs_root is None:
+            raise ValueError("No project derived-runs directory is available.")
+        target = runs_root / recording_id / "sync" / f"confirmed_{uuid4().hex[:12]}"
+        original = None
+        if output_dir:
+            original_path = Path(output_dir) / "alignment_result.json"
+            if original_path.is_file():
+                original = json.loads(original_path.read_text(encoding="utf-8"))
+        unchanged = bool(original) and all(
+            original.get(key) == value
+            for key, value in (
+                ("project_id", project_id),
+                ("recording_id", recording_id),
+                ("action_time_per_scene_time", action_time_per_scene_time),
+                ("action_time_at_scene_zero_sec", action_time_at_scene_zero_sec),
+            )
+        )
+        source_map = resolve_declared_frame_sync_map_path(diagnostic_files, output_dir)
+        if frame_sync_map_error:
+            raise ValueError(frame_sync_map_error)
+        # Validate before making any confirmation artifact visible.
+        if unchanged and source_map is not None:
+            load_frame_sync_map(source_map)
+        target.mkdir(parents=True, exist_ok=False)
+        diagnostics = dict(diagnostic_files)
+        if unchanged and source_map is not None:
+            for key, name in (
+                ("frame_sync_map", "frame_sync_map.csv"),
+                ("frame_sync_relations", "frame_sync_relations.csv"),
+                ("frame_sync_map_metadata", "frame_sync_map_metadata.json"),
+            ):
+                source = source_map if key == "frame_sync_map" else source_map.parent / name
+                if source.is_file():
+                    shutil.copy2(source, target / name)
+                    diagnostics[key] = str(target / name)
+        else:
+            pair = self.get_video_pair(GetSyncVideoPairRequest(
+                project_id=project_id, recording_id=recording_id,
+            ))
+            if pair.action is None or pair.availability != "available":
+                raise ValueError("Both videos must be readable to save an edited frame map.")
+            timing_cache = self._timing_cache_dir(pair)
+            scene_meta = _load_video_meta(Path(pair.scene.local_video_path), cache_dir=timing_cache)
+            action_meta = _load_video_meta(Path(pair.action.local_video_path), cache_dir=timing_cache)
+            scene_times = [scene_meta.frame_times_sec[0], scene_meta.duration_sec]
+            action_times = [alpha * t + beta for t in scene_times]
+            rows, relations, metadata = _build_frame_map_artifacts(
+                scene_meta, action_meta, scene_times, action_times,
+            )
+            metadata["confirmation_method"] = "user_selected_affine_alignment"
+            _write_csv(target / "frame_sync_map.csv", rows)
+            _write_csv(target / "frame_sync_relations.csv", relations)
+            (target / "frame_sync_map_metadata.json").write_text(
+                json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+            for key in ("frame_sync_map", "frame_sync_relations", "frame_sync_map_metadata"):
+                diagnostics[key] = str(target / (key + (".json" if key.endswith("metadata") else ".csv")))
+        fields = describe_frame_sync_map(diagnostics, str(target))
+        if not fields["frame_sync_map_declared"] or fields["frame_sync_map_error"]:
+            raise ValueError(fields["frame_sync_map_error"] or "The confirmed CSV was not generated.")
+        return ConfirmedSyncArtifacts(
+            output_dir=str(target),
+            diagnostic_files=diagnostics,
+            frame_sync_map_fields=fields,
+        )
+
+    @staticmethod
+    def write_confirmed_alignment_result(output_dir: str, payload: dict[str, Any]) -> None:
+        """Publish ``alignment_result.json`` into a confirmed sync directory."""
+        (Path(output_dir) / "alignment_result.json").write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8",
         )

@@ -291,3 +291,15 @@ def validate_composite_bundle(bundle_dir: Path) -> bool:
         return True
     except Exception:
         return False
+
+
+def find_composite_run_bundle_dir(
+    recording_dir: Path,
+    analysis_source_id: str | None,
+    run_id: str,
+) -> Optional[Path]:
+    """Return the published bundle directory for a composite run, or ``None`` if absent."""
+    base_source_dir = source_aoi_write_dir(recording_dir, analysis_source_id, create=False)
+    # run_id already carries the ``cmp_`` prefix.
+    b_dir = base_source_dir / str(run_id)
+    return b_dir if b_dir.exists() else None

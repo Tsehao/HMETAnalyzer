@@ -16,6 +16,7 @@ from hmet_analyzer.application.dto.recording_batch import (
     RecordingBatchSummary,
 )
 from hmet_analyzer.application.errors import UserError
+from PySide6.QtCore import QCoreApplication
 
 
 def ensure_safe_child_path(base_dir: Path, child_segment: str, *, label: str) -> Path:
@@ -24,8 +25,8 @@ def ensure_safe_child_path(base_dir: Path, child_segment: str, *, label: str) ->
     if not clean or "/" in clean or "\\" in clean or ".." in clean:
         raise UserError(
             "INVALID_PATH_SEGMENT",
-            "非法路径标识",
-            f"{label} 不合法: {child_segment!r}",
+            QCoreApplication.translate("V01RecordingBatchAdapter", "Invalid path identifier"),
+            QCoreApplication.translate("V01RecordingBatchAdapter", "Invalid {label}: {child_segment!r}").format(label=label, child_segment=child_segment),
             False,
         )
     resolved_base = base_dir.resolve()
@@ -35,8 +36,8 @@ def ensure_safe_child_path(base_dir: Path, child_segment: str, *, label: str) ->
     except ValueError as exc:
         raise UserError(
             "INVALID_PATH_SEGMENT",
-            "非法路径标识",
-            f"{label} 越界: {child_segment!r}",
+            QCoreApplication.translate("V01RecordingBatchAdapter", "Invalid path identifier"),
+            QCoreApplication.translate("V01RecordingBatchAdapter", "{label} is out of bounds: {child_segment!r}").format(label=label, child_segment=child_segment),
             False,
         ) from exc
     return resolved_target
@@ -63,8 +64,8 @@ class V01RecordingBatchAdapter:
         if not safe_id or "/" in safe_id or "\\" in safe_id or ".." in safe_id:
             raise UserError(
                 "INVALID_BATCH_RUN_ID",
-                "无效的批处理 ID",
-                f"batch_run_id 不合法: {batch_run_id!r}",
+                QCoreApplication.translate("V01RecordingBatchAdapter", "Invalid batch ID"),
+                QCoreApplication.translate("V01RecordingBatchAdapter", "Invalid batch_run_id: {batch_run_id!r}").format(batch_run_id=batch_run_id),
                 False,
             )
         return ensure_safe_child_path(

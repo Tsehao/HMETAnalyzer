@@ -50,6 +50,7 @@ from headgaze_v01.infrastructure.media_probe import (
     probe_media_file,
     probe_video_frame_pts_us,
 )
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 _SCHEMA_VERSION = "analysis-source/v1"
 _IMMUTABLE_SOURCE_SCHEMA_VERSION = "analysis-source/v2"
@@ -1043,7 +1044,7 @@ class AnalysisSourceService:
             recording_id=source.recording_id,
             source_id="original_scene",
             kind="original_scene",
-            display_name="原始眼动仪 Scene",
+            display_name=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Original eye-tracker scene")),
             status="ORIGINAL_READY" if source.video_available else "ORIGINAL_UNAVAILABLE",
             available=bool(source.video_available),
             unavailable_reason=source.unavailable_reason,
@@ -1128,7 +1129,7 @@ class AnalysisSourceService:
                             recording_id=recording_id,
                             source_id="sync:action_external",
                             kind="synced_external",
-                            display_name="外部动作摄像机 (已固化全量包)",
+                            display_name=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External action camera (pinned full package)")),
                             status="SYNC_MAPPING_READY" if mapping_ready else "SYNC_QA_BLOCKED",
                             available=mapping_ready,
                             unavailable_reason=(
@@ -1276,7 +1277,7 @@ class AnalysisSourceService:
         result: list[AnalysisSourceDTO] = []
         for run_root in sorted(candidates, key=lambda path: str(path)):
             status = "SYNC_PENDING"
-            reason = "外部视频已发现，但同步派生源尚未发布。"
+            reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "An external video was found, but the synced derived source is not published yet."))
             created_at = ""
             source_id_suffix = run_root.name
             if run_root.name.startswith("__unpublished__:"):
@@ -1317,24 +1318,24 @@ class AnalysisSourceService:
                     status = "SYNC_FAILED"
                     reason = str(
                         status_payload.get("reason")
-                        or "同步运行失败或被取消；请重新运行并发布 QA 合格的派生源。"
+                        or CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The sync run failed or was cancelled. Run it again and publish a derived source that passes QA."))
                     )
                 elif raw_status in {"completed", "complete", "success", "succeeded"}:
                     status = "SYNC_QA_BLOCKED"
-                    reason = "同步计算已结束，但尚未生成通过校验的 READY 派生源。"
+                    reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Sync computation finished, but no validated READY derived source was produced yet."))
                 elif str(alignment_payload.get("status") or "").casefold() == "ok":
                     status = "SYNC_QA_BLOCKED"
-                    reason = "时序对齐已有结果，但空间 transfer 尚未发布为 READY 数据源。"
+                    reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Time alignment has a result, but the spatial transfer is not published as a READY data source yet."))
                 elif raw_status:
                     status = "SYNC_PENDING"
-                    reason = "同步任务仍在运行或尚未完成 QA。"
+                    reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The sync task is still running or has not finished QA."))
             result.append(
                 AnalysisSourceDTO(
                     project_id=project_id,
                     recording_id=recording_id,
                     source_id=f"sync:diagnostic:{source_id_suffix}",
                     kind="synced_external",
-                    display_name="外部摄像机 · 不可用",
+                    display_name=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External camera · unavailable")),
                     status=status,
                     available=False,
                     unavailable_reason=reason,
@@ -1763,7 +1764,7 @@ class AnalysisSourceService:
             recording_id=recording_id,
             source_id=source_id,
             kind="synced_external",
-            display_name=str(payload.get("display_name") or "外部摄像机 · 已同步"),
+            display_name=str(payload.get("display_name") or CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External camera · synced"))),
             status=status,
             available=available,
             unavailable_reason=reason,
@@ -2012,7 +2013,7 @@ class AnalysisSourceService:
             recording_id=recording_id,
             source_id=source_id,
             kind="synced_external",
-            display_name=str(payload.get("display_name") or "外部摄像机 · 完整同步分析源"),
+            display_name=str(payload.get("display_name") or CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "External camera · full synced analysis source"))),
             status=status,
             available=available,
             unavailable_reason=reason,

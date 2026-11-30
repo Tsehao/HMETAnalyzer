@@ -8,9 +8,14 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 # Suppress console windows for ffprobe children under frozen windowed builds.
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_TIMELINE_PROBE_TIMEOUT_S = 900.0
+_CANCEL_POLL_S = 0.25
+_TIMELINE_CACHE_SCHEMA = 1
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -54,16 +59,25 @@ def probe_video_frame_timestamps(
     *,
     expected_frame_count: int | None = None,
     prefer_packets: bool = False,
+    is_cancelled: Callable[[], bool] | None = None,
+    cache_dir: Path | None = None,
 ) -> VideoFrameTimestamps | None:
     """Read every frame's presentation timestamp with ffprobe.
 
     Frame indexes in this timeline are display-order indexes. If ffprobe does
     not return a complete, strictly increasing timeline, return ``None`` so a
     caller cannot silently treat an average FPS estimate as authoritative.
+    ``is_cancelled`` stops a running probe. ``cache_dir`` reuses a timeline
+    for the same file size, modification time and frame count.
     """
     video_path = Path(video_path)
     if not video_path.is_file():
         return None
+    cache_path = _timeline_cache_path(video_path, expected_frame_count, cache_dir)
+    if cache_path is not None:
+        cached = _read_timeline_cache(cache_path, expected_frame_count)
+        if cached is not None:
+            return cached
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         return None
@@ -84,13 +98,22 @@ def probe_video_frame_timestamps(
             f"-show_{mode}", "-show_entries", fields, "-of", "json", str(video_path),
         ]
         try:
-            completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=180,
-                creationflags=_NO_WINDOW,
-            )
-            if completed.returncode != 0:
+            if is_cancelled is None:
+                completed = subprocess.run(
+                    command, capture_output=True, text=True, timeout=180,
+                    creationflags=_NO_WINDOW,
+                )
+                returncode, stdout = completed.returncode, completed.stdout
+            else:
+                outcome = _run_cancellable(command, is_cancelled, _TIMELINE_PROBE_TIMEOUT_S)
+                if outcome is None:
+                    if is_cancelled():
+                        return None
+                    continue
+                returncode, stdout = outcome
+            if returncode != 0:
                 continue
-            payload = json.loads(completed.stdout)
+            payload = json.loads(stdout)
         except (OSError, subprocess.SubprocessError, TypeError, ValueError):
             continue
         entries = payload.get(mode) if isinstance(payload, dict) else None
@@ -98,8 +121,99 @@ def probe_video_frame_timestamps(
             entries, expected_frame_count=expected_frame_count, packet_mode=packet_mode
         )
         if timeline is not None:
+            if cache_path is not None:
+                _write_timeline_cache(cache_path, timeline)
             return timeline
     return None
+
+
+def _run_cancellable(
+    command: list[str], is_cancelled: Callable[[], bool], timeout_s: float,
+) -> tuple[int, str] | None:
+    """Run ffprobe, killing it on cancellation or timeout."""
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        creationflags=_NO_WINDOW,
+    )
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            stdout, _stderr = process.communicate(timeout=_CANCEL_POLL_S)
+            return process.returncode, stdout
+        except subprocess.TimeoutExpired:
+            if is_cancelled() or time.monotonic() >= deadline:
+                process.kill()
+                process.communicate()
+                return None
+
+
+def _timeline_cache_path(
+    video_path: Path, expected_frame_count: int | None, cache_dir: Path | None,
+) -> Path | None:
+    if cache_dir is None or not expected_frame_count:
+        return None
+    try:
+        resolved = video_path.resolve(strict=True)
+        stat = resolved.stat()
+    except (OSError, RuntimeError):
+        return None
+    name = f"{resolved.stem}.{stat.st_size}.{stat.st_mtime_ns}.{int(expected_frame_count)}.timeline.csv"
+    return Path(cache_dir) / name
+
+
+def _read_timeline_cache(
+    path: Path, expected_frame_count: int | None,
+) -> VideoFrameTimestamps | None:
+    try:
+        with path.open("r", encoding="utf-8", newline="") as stream:
+            header = json.loads(stream.readline())
+            rows = [tuple(int(value) for value in row) for row in csv.reader(stream)]
+        source = str(header["source"])
+        origin = int(header["origin_pts_us"])
+        times = tuple(row[0] for row in rows)
+        durations = tuple(row[1] for row in rows)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, csv.Error):
+        return None
+    if (
+        header.get("schema") != _TIMELINE_CACHE_SCHEMA
+        or len(times) != int(expected_frame_count or 0)
+        or not times
+        or times[0] != 0
+        or any(later <= earlier for earlier, later in zip(times, times[1:]))
+        or any(duration <= 0 for duration in durations)
+    ):
+        return None
+    return VideoFrameTimestamps(times, durations, source, origin)
+
+
+def _write_timeline_cache(path: Path, timeline: VideoFrameTimestamps) -> None:
+    """Best-effort atomic cache write; cache I/O errors never fail a probe."""
+    tmp_name: str | None = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, tmp_name = tempfile.mkstemp(
+            dir=str(path.parent), prefix=f"{path.name}.", suffix=".tmp"
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
+            stream.write(json.dumps({
+                "schema": _TIMELINE_CACHE_SCHEMA,
+                "source": timeline.source,
+                "origin_pts_us": timeline.origin_pts_us,
+            }) + "\n")
+            stream.writelines(
+                f"{frame_time},{duration}\n"
+                for frame_time, duration in zip(timeline.frame_times_us, timeline.frame_durations_us)
+            )
+        os.replace(tmp_name, path)
+        tmp_name = None
+    except OSError:
+        pass
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def _presentation_timeline(

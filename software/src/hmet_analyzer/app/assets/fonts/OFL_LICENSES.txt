@@ -1,0 +1,18 @@
+Open-Source Font Licenses (SIL Open Font License 1.1)
+=====================================================
+
+1. Nunito (Nunito-Variable.ttf)
+   Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
+   Licensed under the SIL Open Font License, Version 1.1.
+
+2. Resource Han Rounded CN (ResourceHanRoundedCN-Regular.ttf, -Medium.ttf, -Bold.ttf)
+   Copyright 2021-2024 Resource Han Rounded Authors (https://github.com/CyanoHao/Resource-Han-Rounded)
+   Derived from Source Han Sans (Copyright 2014-2021 Adobe).
+   Licensed under the SIL Open Font License, Version 1.1.
+
+3. JetBrains Mono (JetBrainsMono-Variable.ttf)
+   Copyright 2020 JetBrains s.r.o. (https://github.com/JetBrains/JetBrainsMono)
+   Licensed under the SIL Open Font License, Version 1.1.
+
+All three font families are distributed under the SIL Open Font License 1.1:
+https://openfontlicense.org/

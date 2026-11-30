@@ -33,7 +33,7 @@ from hmet_analyzer.application.dto.sync_preview import (
 )
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.video_decoder_port import VideoDecoderPort
-from hmet_analyzer.core.video.frame_timeline import VideoFrameTimeline
+from headgaze_v01.api.media import VideoFrameTimeline
 from hmet_analyzer.infrastructure.observability.review_playback_perf import (
     ReviewPlaybackMetrics,
 )

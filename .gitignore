@@ -66,6 +66,8 @@ software/materials/sync_mapping/**/build/
 # GPL-built ffmpeg/ffprobe binaries: redistributing them requires a source
 # offer, so every user supplies their own build (see THIRD_PARTY_NOTICES.md).
 software/bin/
+# ffmpeg downloaded in Settings > Model checkpoints lands here.
+software/tools/
 
 # Offline basemap tiles are non-commercial/ODbL licensed and tens of MB per
 # package; keep the README and prepare_basemaps.py, generate locally.
@@ -80,6 +82,8 @@ software/basemaps/*.mbtiles
 # remain to catch the uppercase and product-specific variants.
 software/TMP/
 software/runtime/
+# Per-machine interpreter override read by software/scripts/dev_env.bat.
+software/scripts/dev_env.local.bat
 
 # Root AI/development artifacts only (Windows tmp/TMP are equivalent).
 /TMP/
@@ -115,8 +119,11 @@ AGENTS.md
 docs/*
 !docs/README.md
 !docs/DATA_FORMAT.md
+!docs/DATA_FORMAT.zh-CN.md
 !docs/INSTALL.md
+!docs/INSTALL.zh-CN.md
 !docs/USER_GUIDE.md
+!docs/USER_GUIDE.zh-CN.md
 !docs/images/
 !docs/architecture/
 docs/architecture/*

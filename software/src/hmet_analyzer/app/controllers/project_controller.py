@@ -26,6 +26,9 @@ from hmet_analyzer.application.ports.project_port import ProjectPort, ProjectVie
 from hmet_analyzer.app.state.project_context import ProjectContextManager
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
 
+# Default page size of the Bridge recording listing.
+_RECORDING_PAGE_SIZE = 50
+
 
 class ProjectController(QObject):
     """Bridge between Project GUI pages and application layer ports."""
@@ -66,7 +69,6 @@ class ProjectController(QObject):
         self._cancellation_factory = cancellation_factory
         self._task_handles: dict[str, TaskHandle] = {}
         self._last_import_request: ImportRequest | None = None
-        self._last_active_recordings: dict[str, str] = {}
         self._open_generation = 0
         self._cached_projects: list[ProjectView] | None = None
         self._list_projects_seq: int = 0
@@ -147,7 +149,7 @@ class ProjectController(QObject):
             recs = list_lightweight(project_id)
         else:
             recs = self.data_port.list_recordings(project_id)
-        rec_id = self._resolve_active_recording(project_id, recs, prj)
+        rec_id = self._first_browser_recording_id(project_id, recs, list_lightweight)
 
         data_version = None
         if rec_id is not None:
@@ -171,6 +173,19 @@ class ProjectController(QObject):
             data_version=data_version,
         )
 
+
+    def _first_browser_recording_id(self, project_id: str, recs, list_lightweight) -> str | None:
+        """Return the top row of the analysis browsers, which sort by recording id.
+
+        The project listing is newest-first and paged, so its first row differs.
+        """
+        ids = [r.recording_id for r in recs]
+        page = recs
+        lister = list_lightweight if callable(list_lightweight) else self.data_port.list_recordings
+        while len(page) == _RECORDING_PAGE_SIZE:
+            page = lister(project_id, limit=_RECORDING_PAGE_SIZE, offset=len(ids))
+            ids.extend(r.recording_id for r in page)
+        return min(ids) if ids else None
 
     def _apply_project_snapshot(self, snapshot) -> None:
         prj, recs, context = snapshot
@@ -257,8 +272,8 @@ class ProjectController(QObject):
         if not project_id:
             self.error_occurred.emit(UserError(
                 code="PROJECT_ID_REQUIRED",
-                title="无法删除项目",
-                message="项目 ID 为空，请刷新项目列表后重试。",
+                title=self.tr("Cannot delete project"),
+                message=self.tr("The project ID is empty. Refresh the project list and try again."),
                 retryable=True,
             ))
             return
@@ -270,7 +285,6 @@ class ProjectController(QObject):
 
         def _succeeded(tid: str, _result: object) -> None:
             self._finish_task(tid, TaskState.SUCCEEDED)
-            self._last_active_recordings.pop(project_id, None)
             current = self.context_mgr.current_context
             if current is not None and current.project_id == project_id:
                 self._open_generation += 1
@@ -293,32 +307,6 @@ class ProjectController(QObject):
             on_cancelled=self._task_was_cancelled,
         )
         self._task_handles[task_id] = handle
-
-    def _resolve_active_recording(
-        self, project_id: str, recs, project_view: ProjectView | None = None
-    ) -> str | None:
-        """Pick the active recording deterministically.
-
-        Prefer the in-memory last active recording for this project, then
-        the persisted last_active_recording_id from project_view, and finally
-        fall back to the newest recording (created_at desc).
-        """
-        if not recs:
-            return None
-        last = self._last_active_recordings.get(project_id)
-        if last is not None and any(r.recording_id == last for r in recs):
-            return last
-        if project_view and getattr(project_view, "last_active_recording_id", None):
-            persisted = project_view.last_active_recording_id
-            if any(r.recording_id == persisted for r in recs):
-                self._last_active_recordings[project_id] = persisted
-                return persisted
-        newest = sorted(
-            recs,
-            key=lambda r: getattr(r, "created_at_utc", ""),
-            reverse=True,
-        )
-        return newest[0].recording_id
 
     def select_project(self, project_id: str) -> None:
         self.open_project(project_id)
@@ -374,7 +362,6 @@ class ProjectController(QObject):
             current = self.context_mgr.current_context
             if current is None or current.project_id != project_id:
                 return
-            self._last_active_recordings[project_id] = recording_id
             setter = getattr(self.project_port, "set_active_recording", None)
             if setter is not None:
                 try:
@@ -432,8 +419,8 @@ class ProjectController(QObject):
             if job_view.state is TaskState.FAILED:
                 error = job_view.error or UserError(
                     code="IMPORT_FAILED",
-                    title="导入失败",
-                    message="导入任务未成功完成。",
+                    title=self.tr("Import failed"),
+                    message=self.tr("The import task did not finish successfully."),
                     retryable=True,
                 )
                 self._task_failed(tid, error)
@@ -441,7 +428,6 @@ class ProjectController(QObject):
             self.invalidate_projects_cache()
             if job_view.recording_id and self.context_mgr.current_context:
                 curr = self.context_mgr.current_context
-                self._last_active_recordings[curr.project_id] = job_view.recording_id
                 new_ctx = ProjectContext(
                     project_id=curr.project_id,
                     name=curr.name,

@@ -17,6 +17,7 @@ import numpy as np
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.asset_paths import asset_path, ensure_vendor_import_path
 from headgaze_v01.infrastructure.cuda_memory import is_cuda_oom, release_cuda_temporaries
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 class SamAdapterProtocol(Protocol):
@@ -135,7 +136,7 @@ class RealSAM2Adapter(SamAdapterProtocol):
                     f"{self._checkpoint_path}. Configure HMET_SAM2_CHECKPOINT or provide a valid model file."
                 ),
                 recoverable=True,
-                suggested_action="检查 SAM2 checkpoint 路径后重试。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Check the SAM2 checkpoint path and try again.")),
             )
 
         try:
@@ -148,7 +149,7 @@ class RealSAM2Adapter(SamAdapterProtocol):
                 code=ErrorCode.SAM_UNAVAILABLE,
                 message=f"SAM2 runtime dependencies could not be imported: {error}",
                 recoverable=True,
-                suggested_action="确认当前 Python 环境已安装 torch 和 sam2。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Make sure torch and sam2 are installed in the current Python environment.")),
             ) from error
 
         device = self._device
@@ -175,7 +176,7 @@ class RealSAM2Adapter(SamAdapterProtocol):
                         f"{self._checkpoint_path} / {self._model_cfg}. {error}"
                     ),
                     recoverable=True,
-                    suggested_action="释放 GPU 显存、暂停视频预览或切换设备后重试。",
+                    suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Free GPU memory, pause video preview or switch device, then try again.")),
                     message_params={"cuda_oom": True},
                 ) from error
             raise HeadGazeError(
@@ -185,7 +186,7 @@ class RealSAM2Adapter(SamAdapterProtocol):
                     f"checkpoint/config: {self._checkpoint_path} / {self._model_cfg}. {error}"
                 ),
                 recoverable=True,
-                suggested_action="检查 checkpoint、配置文件和 torch 设备是否匹配。",
+                suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Check that the checkpoint, config file and torch device match.")),
             ) from error
 
     def _get_predictor(self):
@@ -215,6 +216,18 @@ class RealSAM2Adapter(SamAdapterProtocol):
     @property
     def checkpoint_path(self) -> str:
         return str(self._checkpoint_path)
+
+    def set_checkpoint_path(self, checkpoint_path: Optional[str]) -> None:
+        """Hot-update checkpoint path before load or after a missing-asset failure."""
+        resolved = self._resolve_checkpoint(checkpoint_path)
+        with self._load_lock:
+            if resolved == self._checkpoint_path:
+                return
+            self._checkpoint_path = resolved
+            if self._load_state in {"unloaded", "failed"}:
+                self._predictor = None
+                self._load_state = "unloaded"
+                self._last_error = None
 
     @property
     def model_cfg(self) -> str:
@@ -285,14 +298,14 @@ class RealSAM2Adapter(SamAdapterProtocol):
                         code=ErrorCode.SAM_INFERENCE_FAILED,
                         message=f"SAM2 inference failed due to CUDA out of memory: {error}",
                         recoverable=True,
-                        suggested_action="释放 GPU 显存、暂停视频预览或重试。",
+                        suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Free GPU memory, pause video preview, or try again.")),
                         message_params={"cuda_oom": True},
                     ) from error
                 raise HeadGazeError(
                     code=ErrorCode.SAM_INFERENCE_FAILED,
                     message=f"SAM2 inference failed: {error}",
                     recoverable=True,
-                    suggested_action="确认当前帧图像和点提示有效后重试。",
+                    suggested_action=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Make sure the current frame image and point prompts are valid, then try again.")),
                 ) from error
             finally:
                 if callable(getattr(predictor, "reset_predictor", None)):

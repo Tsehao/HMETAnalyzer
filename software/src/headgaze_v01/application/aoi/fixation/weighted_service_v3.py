@@ -195,6 +195,7 @@ class WeightedMappingV3ModelAssetResolver:
         repository_root: str | Path | None = None,
         overrides: Mapping[str, str | Path] | None = None,
     ) -> None:
+        self._explicit_repository_root = repository_root is not None
         self.repository_root = Path(repository_root).resolve() if repository_root else self._find_root()
         # Keys are stable asset keys ("assets:checkpoints/..."); values are
         # hash-verified local file paths persisted in the settings links.
@@ -221,9 +222,15 @@ class WeightedMappingV3ModelAssetResolver:
         return self._override(environment_key, default)
 
     def resolve(self, config: WeightedMappingV3Config) -> WeightedMappingV3ModelAssets:
+        from headgaze_v01.application.asset_paths import third_party_path
+
         third_party = self.repository_root / "assets" / "third_party"
         checkpoints = self.repository_root / "assets" / "checkpoints" / "aoi_mapping_v3"
-        dino_root = third_party / "dinov2"
+        dino_default = (
+            third_party / "dinov2" / "facebookresearch_dinov2_main"
+            if self._explicit_repository_root
+            else third_party_path("dinov2", "facebookresearch_dinov2_main")
+        )
         sam2 = self._linked(
             ASSET_KEY_SAM2_CHECKPOINT,
             "HMET_SAM2_V3_CHECKPOINT",
@@ -236,7 +243,7 @@ class WeightedMappingV3ModelAssetResolver:
                 checkpoints / "yolo" / "yolo26n-seg.pt",
             ),
             dinov2_repository=self._override(
-                "HMET_DINOV2_V3_REPOSITORY", dino_root / "facebookresearch_dinov2_main"
+                "HMET_DINOV2_V3_REPOSITORY", dino_default
             ),
             dinov2_checkpoint=self._linked(
                 ASSET_KEY_DINOV2_CHECKPOINT,

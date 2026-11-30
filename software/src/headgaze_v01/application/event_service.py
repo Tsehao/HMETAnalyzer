@@ -58,16 +58,13 @@ from headgaze_v01.application.jobs import CancellationToken, ProgressSink
 from headgaze_v01.domain.enums import JobStatus
 from headgaze_v01.domain.ids import IdKind, ProjectId, RecordingId, new_event_run_id, new_ulid, validate_id
 from headgaze_v01.domain.manifests import EventRunManifest
-from headgaze_v01.events.ivt_angular import IVTAngularDetector
-from headgaze_v01.events.ivt_spatial import IVTSpatialDetector
 from headgaze_v01.events.protocol import EventDetectionRequest, EventDetectionResult, EventDetector
-from headgaze_v01.events.vendor import (
-    VENDOR_EVENT_CONVERTER_VERSION,
-    VendorEventDetector,
-)
+from headgaze_v01.events.registry import EventDetectorRegistry, create_default_registry
+from headgaze_v01.events.vendor import VENDOR_EVENT_CONVERTER_VERSION
 from headgaze_v01.infrastructure.derived_run_store import DerivedRunStore
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import create_sibling_temp_path, ensure_path_budget
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +99,15 @@ def _atomic_write_sibling(
 
 
 class EventService:
-    def __init__(self, store: FilesystemStore) -> None:
+    def __init__(
+        self,
+        store: FilesystemStore,
+        detector_registry: Optional[EventDetectorRegistry] = None,
+    ) -> None:
         self.store = store
+        self.detector_registry = (
+            detector_registry if detector_registry is not None else create_default_registry()
+        )
         self.derived_store = DerivedRunStore(store)
         self._artifact_lock_guard = threading.Lock()
         self._artifact_locks: dict[str, threading.Lock] = {}
@@ -114,11 +118,11 @@ class EventService:
         self._native_qa_cache_guard = threading.Lock()
         self._native_qa_cache: dict[tuple[str, int, int], EventRunQASummary] = {}
         self._native_qa_locks: dict[str, threading.Lock] = {}
-        self._detectors: dict[str, EventDetector] = {
-            "ivt_spatial": IVTSpatialDetector(),
-            "ivt_angular": IVTAngularDetector(),
-            "vendor": VendorEventDetector(),
-        }
+
+    @property
+    def _detectors(self):
+        """Read-only mapping view of the registered detectors (compat)."""
+        return self.detector_registry.as_mapping()
 
     def _compute_file_sha256(self, path: Path) -> str:
         h = hashlib.sha256()
@@ -139,7 +143,7 @@ class EventService:
                 pass
 
         dtos: list[DetectorDescriptorDTO] = []
-        for det in self._detectors.values():
+        for det in self.detector_registry.detectors():
             desc = det.descriptor
             
             availability = "available"
@@ -148,7 +152,7 @@ class EventService:
                 missing = [col for col in desc.requires_columns if col not in available_columns]
                 if missing:
                     availability = "unavailable"
-                    unavailable_reason = f"本记录不包含该算法所需的字段: {', '.join(missing)}"
+                    unavailable_reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording lacks fields required by the algorithm: {value}"), value=', '.join(missing))
             
             dtos.append(
                 DetectorDescriptorDTO(
@@ -335,13 +339,13 @@ class EventService:
         )
 
     def validate_request(self, request: StartDetectionRequest) -> InputValidationReport:
-        if request.algorithm_id not in self._detectors:
+        if request.algorithm_id not in self.detector_registry:
             raise HeadGazeError(
                 ErrorCode.ADAPTER_NOT_RECOGNIZED,
                 f"Event detector '{request.algorithm_id}' is not recognized",
             )
-            
-        detector = self._detectors[request.algorithm_id]
+
+        detector = self.detector_registry[request.algorithm_id]
         if request.source_mode == "device_native" and detector.descriptor.detector_kind != "device_native_converter":
             raise HeadGazeError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -380,13 +384,13 @@ class EventService:
             request.source_mode,
         )
 
-        if request.algorithm_id not in self._detectors:
+        if request.algorithm_id not in self.detector_registry:
             raise HeadGazeError(
                 ErrorCode.ADAPTER_NOT_RECOGNIZED,
                 f"Event detector '{request.algorithm_id}' is not recognized",
             )
-            
-        detector = self._detectors[request.algorithm_id]
+
+        detector = self.detector_registry[request.algorithm_id]
         if request.source_mode == "device_native" and detector.descriptor.detector_kind != "device_native_converter":
             raise HeadGazeError(
                 ErrorCode.INVALID_ARGUMENT,
@@ -1677,7 +1681,7 @@ class EventService:
                         return run_dir
                 except OSError:
                     return run_dir
-            detector = self._detectors.get(detector_id)
+            detector = self.detector_registry.get(detector_id)
             if detector is None:
                 return run_dir
             input_request = StartDetectionRequest(

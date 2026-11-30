@@ -16,7 +16,6 @@ from hmet_analyzer.infrastructure.logging.logger import log_event
 # Routes that require an active project to enter
 _PROJECT_GATED_ROUTES: frozenset[PrimaryRoute] = frozenset({
     PrimaryRoute.ANALYSIS,
-    PrimaryRoute.REVIEW,
     PrimaryRoute.RESULTS,
 })
 
@@ -123,7 +122,7 @@ class Router(QObject):
 
         # Route guard: project-gated routes require an active project
         if not force and route in _PROJECT_GATED_ROUTES and not self._has_active_project:
-            reason = "请先打开或创建一个项目，才能进入此工作区。"
+            reason = self.tr("Open or create a project before entering this workspace.")
             log_event(
                 "navigation.route_blocked",
                 "Navigation blocked because no project is active",

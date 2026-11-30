@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Sequence
-
-import pyarrow.parquet as pq
 
 from headgaze_v01.api.contracts import (
     ExportAnalysisDatasetRequest,
@@ -27,11 +24,12 @@ from headgaze_v01.api.contracts import (
     SaveAnalysisDatasetRecipeRequest,
     ValidateAnalysisDatasetRecipeRequest,
 )
-from headgaze_v01.api.errors import ErrorCode, HeadGazeError
-from headgaze_v01.application.aoi.review_revision_service import ReviewRevisionService
-from headgaze_v01.application.statistics_models import (
+from headgaze_v01.api.statistics import (
     GroupStatisticsComputationRequest,
+    MetricRegistry,
+    PresetRegistry,
     RecipeValidationView,
+    RecordingSourceSnapshot,
     StatisticsComputationSpec,
     StatisticsDatasetRecipe,
     StatisticsDatasetPreviewPage,
@@ -40,21 +38,13 @@ from headgaze_v01.application.statistics_models import (
     StatisticsDatasetExportReceipt,
     StatisticsDatasetReadiness,
     StatisticsResultBundle,
-)
-from headgaze_v01.application.statistics_registry import (
-    MetricRegistry,
-    PresetRegistry,
     build_metric_registry,
     build_preset_registry,
+    is_sha256_digest,
     missing_capabilities,
 )
-from headgaze_v01.application.relative_media import (
-    load_relative_media_manifest,
-    relative_source_identity_status,
-    resolve_declared_media_path,
-)
-from headgaze_v01.domain.manifests import RecordingManifest
 
+from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from hmet_analyzer.application.dto.common import CapabilityState, ProgressSink, ProgressView
 from hmet_analyzer.application.dto.aoi import AoiDefinitionView
 from hmet_analyzer.application.dto.analysis_source import AnalysisSourceView
@@ -81,6 +71,7 @@ from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.cancellation_port import CancellationPort
 from hmet_analyzer.application.ports.statistics_port import StatisticsPort
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
+from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
 
 # Reason sentences for ``RecordingStatisticsSourceView.readiness_code``.  The
@@ -89,23 +80,21 @@ from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
 # never reuse the "this source has no intervals" sentence: the two states need
 # different user actions.
 _READINESS_REASONS: dict[str, str] = {
-    "NO_EVENTS": "缺少可用事件运行",
-    "SOURCE_UNAVAILABLE": "当前分析源不可用",
-    "SOURCE_INCOMPATIBLE": "视频或来源与冻结快照不一致",
-    "EPOCH_UNKNOWN": "未读取到 Epoch V2 目录",
-    "EPOCH_UNAVAILABLE": "Epoch V2 目录不可用",
-    "EPOCH_READ_ERROR": "Epoch 区间读取失败（不是没有区间）",
-    "EPOCH_SOURCE_MISMATCH": "Epoch 区间属于另一个分析源",
-    "EPOCH_NO_SECTIONS": "当前分析源没有 Epoch 区间",
-    "EPOCH_NOT_FINALIZED": "Epoch 区间尚未确认（{status}）",
+    "NO_EVENTS": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "No usable event run"),
+    "SOURCE_UNAVAILABLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The current analysis source is unavailable"),
+    "SOURCE_INCOMPATIBLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The video or source does not match the frozen snapshot"),
+    "EPOCH_UNKNOWN": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The Epoch V2 catalogue was not read"),
+    "EPOCH_UNAVAILABLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The Epoch V2 catalogue is unavailable"),
+    "EPOCH_READ_ERROR": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "Reading Epoch intervals failed (this is not the same as having no intervals)"),
+    "EPOCH_SOURCE_MISMATCH": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The Epoch intervals belong to another analysis source"),
+    "EPOCH_NO_SECTIONS": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The current analysis source has no Epoch intervals"),
+    "EPOCH_NOT_FINALIZED": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "Epoch intervals not confirmed yet ({status})"),
 }
 
 
-def _is_sha256_digest(value: object) -> bool:
-    """Return whether a source-provided fingerprint is a complete SHA-256."""
-    if not isinstance(value, str) or len(value) != 64:
-        return False
-    return all(character in "0123456789abcdef" for character in value.casefold())
+def _readiness_reason(code: str) -> str:
+    """Readiness reason in the active UI language (entries are QT_TRANSLATE_NOOP-marked)."""
+    return QCoreApplication.translate("V01StatisticsAdapter", _READINESS_REASONS[code])
 
 
 class V01StatisticsAdapter(StatisticsPort):
@@ -115,25 +104,11 @@ class V01StatisticsAdapter(StatisticsPort):
         self._engine = engine
         self._metric_registry: MetricRegistry = build_metric_registry()
         self._preset_registry: PresetRegistry = build_preset_registry(self._metric_registry)
-        mapping_versions = getattr(engine, "mapping_version_service", None)
-        self._review_revisions = (
-            ReviewRevisionService(
-                engine.store,
-                mapping_versions,
-                getattr(engine, "analysis_source_service", None),
-            )
-            if mapping_versions is not None and hasattr(engine, "store")
-            else None
-        )
-        statistics_service = getattr(engine, "statistics_service", None)
-        setter = getattr(statistics_service, "set_effective_mapping_loader", None)
-        if callable(setter) and self._review_revisions is not None:
-            setter(self._load_effective_mapping)
-        fixation_setter = getattr(
-            statistics_service, "set_effective_fixation_aoi_loader", None
-        )
-        if callable(fixation_setter) and self._review_revisions is not None:
-            fixation_setter(self._load_effective_fixation_aoi_assignments)
+        # Core builds the Review source resolver and installs its loaders on
+        # the engine's statistics service.  Called once per adapter; fake
+        # engines without the method get no resolver (no loaders installed).
+        install_review_loaders = getattr(engine, "install_statistics_review_loaders", None)
+        self._review_sources = install_review_loaders() if callable(install_review_loaders) else None
 
     @property
     def capability(self) -> CapabilityState:
@@ -197,7 +172,7 @@ class V01StatisticsAdapter(StatisticsPort):
                     item.unavailable_reason
                     if not item.is_available()
                     else (
-                        "Requires completed event data and a valid pinned effective fixation-to-AOI Mapping/Review for the selected source."
+                        QCoreApplication.translate("V01StatisticsAdapter", "Requires completed event data and a valid pinned effective fixation-to-AOI Mapping/Review for the selected source.")
                         if item.output_kind == "figure"
                         and (
                             available_features is None
@@ -207,7 +182,7 @@ class V01StatisticsAdapter(StatisticsPort):
                     )
                     if item.output_kind == "figure"
                     else (
-                        "Selected source will report MISSING without: "
+                        QCoreApplication.translate("V01StatisticsAdapter", "Selected source will report MISSING without: ")
                         + ", ".join(missing_capabilities(item.required_features, available_features))
                         if available_features is not None
                         and missing_capabilities(item.required_features, available_features)
@@ -339,9 +314,9 @@ class V01StatisticsAdapter(StatisticsPort):
         persisted = str(getattr(recording, "participant_id", None) or "").strip()
         if persisted:
             return persisted
-        store = getattr(self._engine, "store", None) or getattr(self._engine, "filesystem_store", None)
-        if store is not None:
-            recording_dir = store.recording_path(project_id, recording_id)
+        recording_path = getattr(self._engine, "recording_path", None)
+        if recording_path is not None:
+            recording_dir = recording_path(project_id, recording_id)
             for candidate in (
                 recording_dir / "gaze_samples.parquet",
                 recording_dir / "canonical" / "gaze_samples.parquet",
@@ -349,11 +324,9 @@ class V01StatisticsAdapter(StatisticsPort):
                 if not candidate.exists():
                     continue
                 try:
-                    table = pq.read_table(candidate, columns=["participant_label"])
-                    if table.num_rows and "participant_label" in table.column_names:
-                        label = str(table["participant_label"][0].as_py() or "").strip()
-                        if label:
-                            return label
+                    label = self._engine.read_participant_label(candidate)
+                    if label:
+                        return label
                 except Exception:
                     # A broken optional label must not prevent source listing;
                     # the UUID remains the honest identity fallback.
@@ -451,7 +424,7 @@ class V01StatisticsAdapter(StatisticsPort):
                     created_at_utc=str(
                         getattr(active_analysis_source, "created_at_utc", "") or ""
                     ),
-                    display_summary="Sync event projection",
+                    display_summary=QCoreApplication.translate("V01StatisticsAdapter", "Sync event projection"),
                     algorithm_hash="",
                     suggested=True,
                 )
@@ -459,15 +432,15 @@ class V01StatisticsAdapter(StatisticsPort):
 
         review = None
         try:
-            review = self._engine.aoi_review_service.get_review(project_id, recording_id)
+            review = self._engine.get_aoi_review(project_id, recording_id)
         except Exception:
             review = None
         aoi_mapping = None
-        recording_dir = self._engine.store.recording_path(project_id, recording_id)
+        recording_dir = self._engine.recording_path(project_id, recording_id)
         graph_path = recording_dir / "derived" / "aoi" / "review" / "mapping_graph.json"
         approved_version = None
         if graph_path.exists():
-            get_approved = self._engine.mapping_version_service.get_approved_version_for_recording
+            get_approved = self._engine.get_approved_mapping_version_for_recording
             try:
                 approved_version = get_approved(
                     project_id,
@@ -485,11 +458,11 @@ class V01StatisticsAdapter(StatisticsPort):
             ) != active_source_id:
                 approved_version = None
             if approved_version is not None:
-                mapping_hash = self._mapping_artifact_hash(
+                mapping_hash = self._review_sources.mapping_artifact_hash(
                     project_id, recording_id, approved_version.version_id
                 )
                 try:
-                    effective_snapshot = self._effective_snapshot_for_version(
+                    effective_snapshot = self._review_sources.effective_snapshot_for_version(
                         project_id, recording_id, approved_version
                     )
                 except Exception:
@@ -602,7 +575,7 @@ class V01StatisticsAdapter(StatisticsPort):
         source_hash = str(
             getattr(active_analysis_source, "video_sha256", "") or ""
         ).strip().casefold()
-        if _is_sha256_digest(source_hash):
+        if is_sha256_digest(source_hash):
             # The V01 source catalog already carries the authoritative
             # fingerprint when identity has been verified. Reuse it instead
             # of reading a multi-gigabyte video again during statistics
@@ -652,7 +625,6 @@ class V01StatisticsAdapter(StatisticsPort):
             # A recording with usable events but no AOI mapping is still a
             # valid statistics source: the request decides whether AOI is
             # required.  The mapping pins stay empty instead of being faked.
-            from headgaze_v01.application.statistics_models import RecordingSourceSnapshot
             default_snapshot = RecordingSourceSnapshot(
                 recording_id=recording_id,
                 participant_id=participant_id,
@@ -871,34 +843,34 @@ class V01StatisticsAdapter(StatisticsPort):
         """
 
         if not event_candidates:
-            return "NO_EVENTS", _READINESS_REASONS["NO_EVENTS"]
+            return "NO_EVENTS", _readiness_reason("NO_EVENTS")
         if not source_available:
-            return "SOURCE_UNAVAILABLE", _READINESS_REASONS["SOURCE_UNAVAILABLE"]
+            return "SOURCE_UNAVAILABLE", _readiness_reason("SOURCE_UNAVAILABLE")
         if not source_artifacts_compatible:
-            return "SOURCE_INCOMPATIBLE", _READINESS_REASONS["SOURCE_INCOMPATIBLE"]
+            return "SOURCE_INCOMPATIBLE", _readiness_reason("SOURCE_INCOMPATIBLE")
         if epoch_v2 is None:
-            return "EPOCH_UNKNOWN", _READINESS_REASONS["EPOCH_UNKNOWN"]
+            return "EPOCH_UNKNOWN", _readiness_reason("EPOCH_UNKNOWN")
         status = str(getattr(epoch_v2, "status", "") or "").strip()
         if status.upper() == "UNAVAILABLE":
             return (
                 "EPOCH_UNAVAILABLE",
                 str(getattr(epoch_v2, "unavailable_reason", "") or "").strip()
-                or _READINESS_REASONS["EPOCH_UNAVAILABLE"],
+                or _readiness_reason("EPOCH_UNAVAILABLE"),
             )
         reason_code = str(getattr(epoch_v2, "reason_code", "") or "").strip().upper()
         if reason_code == "READ_ERROR":
-            return "EPOCH_READ_ERROR", _READINESS_REASONS["EPOCH_READ_ERROR"]
+            return "EPOCH_READ_ERROR", _readiness_reason("EPOCH_READ_ERROR")
         if reason_code == "SOURCE_MISMATCH":
             return (
                 "EPOCH_SOURCE_MISMATCH",
-                _READINESS_REASONS["EPOCH_SOURCE_MISMATCH"],
+                _readiness_reason("EPOCH_SOURCE_MISMATCH"),
             )
         if reason_code == "NOT_FOUND":
-            return "EPOCH_NO_SECTIONS", _READINESS_REASONS["EPOCH_NO_SECTIONS"]
+            return "EPOCH_NO_SECTIONS", _readiness_reason("EPOCH_NO_SECTIONS")
         if not bool(getattr(epoch_v2, "finalized", False)):
             return (
                 "EPOCH_NOT_FINALIZED",
-                _READINESS_REASONS["EPOCH_NOT_FINALIZED"].format(
+                _readiness_reason("EPOCH_NOT_FINALIZED").format(
                     status=status.upper() or "DRAFT"
                 ),
             )
@@ -1077,14 +1049,14 @@ class V01StatisticsAdapter(StatisticsPort):
         code = str(getattr(raw_code, "value", raw_code) or "").strip().upper()
         message = str(getattr(error, "message", None) or error or "").strip()
         if code == "EPOCH_VIDEO_CHANGED":
-            return "SOURCE_MISMATCH", message or "Epoch 区间属于另一个分析源"
+            return "SOURCE_MISMATCH", message or QCoreApplication.translate("V01StatisticsAdapter", "The Epoch intervals belong to another analysis source")
         if code == "SOURCE_NOT_READABLE":
-            return "READ_ERROR", message or "Epoch 区间不可读取"
+            return "READ_ERROR", message or QCoreApplication.translate("V01StatisticsAdapter", "Epoch intervals unreadable")
         if code == "SOURCE_NOT_FOUND":
-            return "NOT_FOUND", message or "当前分析源没有 Epoch 区间"
+            return "NOT_FOUND", message or QCoreApplication.translate("V01StatisticsAdapter", "The current analysis source has no Epoch intervals")
         if code:
-            return code, message or f"Epoch 区间读取失败：{code}"
-        return "READ_ERROR", message or "Epoch 区间读取失败"
+            return code, message or QCoreApplication.translate("V01StatisticsAdapter", "Reading Epoch intervals failed: {code}").format(code=code)
+        return "READ_ERROR", message or QCoreApplication.translate("V01StatisticsAdapter", "Reading Epoch intervals failed")
     def _analysis_sources_for_recording(
         self, project_id: str, recording_id: str
     ) -> tuple[AnalysisSourceView, ...]:
@@ -1119,8 +1091,7 @@ class V01StatisticsAdapter(StatisticsPort):
         source fail to load.
         """
 
-        service = getattr(self._engine, "aoi_library_service", None)
-        list_aois = getattr(service, "list_aois", None)
+        list_aois = getattr(self._engine, "list_aois", None)
         if not callable(list_aois):
             return ()
         try:
@@ -1166,7 +1137,7 @@ class V01StatisticsAdapter(StatisticsPort):
             )
         ):
             try:
-                effective_assignments = self._load_effective_fixation_aoi_assignments(
+                effective_assignments = self._review_sources.load_effective_fixation_aoi_assignments(
                     project_id, default_snapshot
                 )
             except Exception:
@@ -1177,15 +1148,11 @@ class V01StatisticsAdapter(StatisticsPort):
             ):
                 capabilities.add("effective_fixation_assignment")
                 capabilities.add("fixations")
-        store = getattr(self._engine, "store", None) or getattr(
-            self._engine,
-            "filesystem_store",
-            None,
-        )
+        recording_path = getattr(self._engine, "recording_path", None)
         recording_dir = None
-        if store is not None:
+        if recording_path is not None:
             try:
-                recording_dir = store.recording_path(project_id, recording_id)
+                recording_dir = recording_path(project_id, recording_id)
             except Exception:
                 recording_dir = None
         gaze_path = recording_dir / "gaze_samples.parquet" if recording_dir is not None else None
@@ -1223,7 +1190,7 @@ class V01StatisticsAdapter(StatisticsPort):
         if gaze_path is not None and gaze_path.exists():
             capabilities.add("gaze")
             try:
-                fields = set(pq.read_schema(gaze_path).names)
+                fields = set(self._engine.read_parquet_field_names(gaze_path))
             except Exception:
                 fields = set()
             if {"left_pupil_size_mm", "right_pupil_size_mm"} & fields:
@@ -1243,127 +1210,8 @@ class V01StatisticsAdapter(StatisticsPort):
             capabilities.add("epochs")
         return tuple(sorted(capabilities))
 
-    def _mapping_artifact_hash(self, project_id: str, recording_id: str, version_id: str) -> str:
-        masks_path = self._engine.mapping_version_service.artifact_file(
-            project_id, recording_id, version_id, "masks.parquet"
-        )
-        if masks_path.exists():
-            return hashlib.sha256(masks_path.read_bytes()).hexdigest()
-        track_path = self._engine.mapping_version_service.artifact_file(
-            project_id, recording_id, version_id, "track_state.parquet"
-        )
-        return hashlib.sha256(track_path.read_bytes()).hexdigest() if track_path.exists() else ""
-
-    def _effective_snapshot_for_version(self, project_id: str, recording_id: str, version):
-        if self._review_revisions is None:
-            return None
-        source = self._review_revisions.build_source_snapshot_for_version(
-            project_id,
-            recording_id,
-            version,
-        )
-        if source is None:
-            return None
-        return self._review_revisions.get_effective_snapshot(
-            source,
-            version_id=version.version_id,
-        )
-
-    def _load_effective_mapping(self, project_id: str, snapshot):
-        """Return frame→AOI assignments from the approved effective snapshot.
-
-        Statistics must consume the same resolved assignment table as Review.
-        In particular, an UNASSIGN tombstone keeps its mask but removes the
-        AOI from this projection; reading only ``track_state.parquet`` would
-        incorrectly resurrect the parent mapping.
-        """
-        version_id = str(getattr(snapshot, "mapping_version_id", "") or "").strip()
-        if not version_id or self._review_revisions is None:
-            return None
-        version = self._engine.mapping_version_service.get_version(
-            project_id,
-            snapshot.recording_id,
-            version_id,
-        )
-        effective = self._effective_snapshot_for_version(
-            project_id,
-            snapshot.recording_id,
-            version,
-        )
-        if effective is None:
-            return None
-        if snapshot.video_sha256 and effective.source.video_sha256 != snapshot.video_sha256:
-            raise HeadGazeError(
-                ErrorCode.STATISTICS_VALIDATION_STALE,
-                "The effective AOI mapping source video differs from the pinned statistics source.",
-            )
-        by_frame: dict[int, list[str]] = {}
-        for assignment in effective.assignments:
-            aoi_id = str(assignment.aoi_id or "").strip()
-            assignment_status = getattr(
-                assignment.assignment_status,
-                "value",
-                assignment.assignment_status,
-            )
-            if str(assignment_status).upper() in {
-                "MANUAL_NON_FIXATION",
-                "MANUAL_UNASSIGNED",
-            }:
-                continue
-            if not aoi_id or aoi_id == "__fixation__":
-                continue
-            values = by_frame.setdefault(int(assignment.frame_index), [])
-            if aoi_id not in values:
-                values.append(aoi_id)
-        return by_frame, effective.snapshot_hash
-
-    def _load_effective_fixation_aoi_assignments(self, project_id: str, snapshot):
-        """Return one effective AOI per source fixation from pinned Review.
-
-        This is intentionally separate from the frame projection: AOI-grain
-        event metrics must not count an event once for every expanded frame.
-        ``None`` is retained as an explicit unmapped/non-fixation state.
-        """
-        version_id = str(getattr(snapshot, "mapping_version_id", "") or "").strip()
-        if not version_id or self._review_revisions is None:
-            return None
-        version = self._engine.mapping_version_service.get_version(
-            project_id,
-            snapshot.recording_id,
-            version_id,
-        )
-        source = self._review_revisions.build_source_snapshot_for_version(
-            project_id,
-            snapshot.recording_id,
-            version,
-        )
-        if source is None:
-            return None
-        if snapshot.video_sha256 and source.video_sha256 != snapshot.video_sha256:
-            raise HeadGazeError(
-                ErrorCode.STATISTICS_VALIDATION_STALE,
-                "The effective fixation AOI source video differs from the pinned statistics source.",
-            )
-        fixations = self._review_revisions.get_fixations(
-            source,
-            version_id=version.version_id,
-        )
-        assignments = {}
-        for fixation in fixations:
-            fixation_id = str(fixation.fixation_id or "").strip()
-            if not fixation_id:
-                continue
-            aoi_id = str(fixation.effective_aoi_id or "").strip() or None
-            assignments[fixation_id] = aoi_id
-            # Review identifiers in some imported event tables carry the
-            # ``evt:`` namespace while the canonical event artifact stores
-            # only the suffix. Retain both exact and source-compatible keys.
-            if fixation_id.startswith("evt:"):
-                assignments.setdefault(fixation_id[4:], aoi_id)
-        return assignments
-
     def _event_artifacts_available(self, project_id: str, recording_id: str, event_run_id: str) -> bool:
-        recording_dir = self._engine.store.recording_path(project_id, recording_id)
+        recording_dir = self._engine.recording_path(project_id, recording_id)
         return any(
             (recording_dir / base / event_run_id / "events.parquet").exists()
             for base in (Path("derived/events"), Path("derived/event_runs"))
@@ -1372,79 +1220,11 @@ class V01StatisticsAdapter(StatisticsPort):
     def _video_fingerprint(self, project_id: str, recording_id: str, recording) -> str:
         """Resolve a trusted video fingerprint without rehashing relative media.
 
-        Relative-link imports are fingerprinted only by their verified source
-        identity. Pending or failed identity stays empty so Statistics keeps
-        blocking snapshots that lack a trustworthy video fingerprint.
+        The fingerprint policy (relative-link verification, legacy hashing
+        guards) lives in Core; the adapter only resolves the recording folder.
         """
-        recording_dir = self._engine.store.recording_path(project_id, recording_id)
-        candidates = (
-            recording_dir / "source" / "sceneview.mp4",
-            recording_dir / "sceneview.mp4",
-            recording_dir / "source" / "scene_video.mp4",
-        )
-        relative_manifest = load_relative_media_manifest(recording_dir)
-        if relative_manifest is not None:
-            if relative_source_identity_status(recording_dir, relative_manifest) != "verified":
-                return ""
-            for path in candidates:
-                try:
-                    relative_path = path.relative_to(recording_dir).as_posix()
-                except ValueError:
-                    continue
-                entry = next(
-                    (
-                        item
-                        for item in relative_manifest.files
-                        if item.project_relative_path == relative_path
-                        and item.media_role == "scene"
-                    ),
-                    None,
-                )
-                if entry is None:
-                    continue
-                digest = str(entry.sha256 or "").strip().casefold()
-                if (
-                    entry.source_identity_status != "verified"
-                    or entry.hash_status != "verified"
-                    or not _is_sha256_digest(digest)
-                    or resolve_declared_media_path(
-                        recording_dir, relative_path, media_role="scene"
-                    ) is None
-                ):
-                    return ""
-                return digest
-            return ""
-
-        # A missing or malformed media_links.json must not turn a relative
-        # recording into a legacy copy-all input. The recording manifest is
-        # the independent storage-mode authority, and even an orphaned media
-        # manifest marker is enough to fail closed.
-        media_manifest_path = recording_dir / "media_links.json"
-        if media_manifest_path.exists() or media_manifest_path.is_symlink():
-            return ""
-        try:
-            recording_manifest = RecordingManifest.model_validate_json(
-                (recording_dir / "manifest.json").read_text(encoding="utf-8")
-            )
-        except (OSError, ValueError, TypeError):
-            recording_manifest = None
-        if (
-            recording_manifest is not None
-            and recording_manifest.source_summary.storage_mode == "relative_link"
-        ):
-            return ""
-        # Without a valid relative manifest, never follow an unowned scene
-        # symlink into the raw-data tree and hash its full contents.
-        if any(path.is_symlink() for path in candidates):
-            return ""
-        for path in candidates:
-            if path.exists():
-                digest = hashlib.sha256()
-                with path.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                return digest.hexdigest()
-        return ""
+        recording_dir = self._engine.recording_path(project_id, recording_id)
+        return self._engine.statistics_scene_video_fingerprint(recording_dir)
 
     def save_dataset_recipe(self, recipe: StatisticsDatasetRecipe) -> StatisticsRecipeView:
         try:
@@ -1458,24 +1238,24 @@ class V01StatisticsAdapter(StatisticsPort):
     def validate_dataset_recipe(self, recipe: StatisticsDatasetRecipe, progress: ProgressSink | None = None, cancellation: CancellationPort | None = None) -> RecipeValidationView:
         try:
             if progress:
-                progress(ProgressView("statistics_validate", "validate sources", 0, 1, 10.0, "Checking pinned source compatibility"))
+                progress(ProgressView("statistics_validate", "validate sources", 0, 1, 10.0, QCoreApplication.translate("V01StatisticsAdapter", "Checking pinned source compatibility")))
             result = self._engine.validate_analysis_dataset_recipe(ValidateAnalysisDatasetRecipeRequest(
                 recipe=recipe.model_dump(mode="json"),
             ))
             if progress:
-                progress(ProgressView("statistics_validate", "validate sources", 1, 1, 100.0, "Recipe validation complete"))
+                progress(ProgressView("statistics_validate", "validate sources", 1, 1, 100.0, QCoreApplication.translate("V01StatisticsAdapter", "Recipe validation complete")))
             return result
         except HeadGazeError as error:
             raise map_v01_error(error) from error
 
     def materialize_dataset(self, recipe: StatisticsDatasetRecipe, validation_id: str, progress: ProgressSink, cancellation: CancellationPort | None = None) -> StatisticsDatasetView:
         try:
-            progress(ProgressView("statistics_dataset", "materialize sources", 0, len(recipe.recording_ids), 5.0, "Preparing exact frame joins"))
+            progress(ProgressView("statistics_dataset", "materialize sources", 0, len(recipe.recording_ids), 5.0, QCoreApplication.translate("V01StatisticsAdapter", "Preparing exact frame joins")))
             result = self._engine.materialize_analysis_dataset(MaterializeAnalysisDatasetRequest(
                 recipe=recipe.model_dump(mode="json"),
                 validation_id=validation_id,
             ), cancellation=cancellation)
-            progress(ProgressView("statistics_dataset", "materialize sources", len(recipe.recording_ids), len(recipe.recording_ids), 100.0, "Dataset committed"))
+            progress(ProgressView("statistics_dataset", "materialize sources", len(recipe.recording_ids), len(recipe.recording_ids), 100.0, QCoreApplication.translate("V01StatisticsAdapter", "Dataset committed")))
             return StatisticsDatasetView(self._path_safe_dataset(result), self.capability)
         except HeadGazeError as error:
             raise map_v01_error(error) from error
@@ -1660,7 +1440,7 @@ class V01StatisticsAdapter(StatisticsPort):
                 0,
                 1,
                 5.0,
-                "Preparing analysis-ready dataset files",
+                QCoreApplication.translate("V01StatisticsAdapter", "Preparing analysis-ready dataset files"),
             ))
             result = self._engine.export_analysis_dataset(
                 ExportAnalysisDatasetRequest(
@@ -1709,7 +1489,7 @@ class V01StatisticsAdapter(StatisticsPort):
                 1,
                 1,
                 100.0,
-                "Dataset export committed",
+                QCoreApplication.translate("V01StatisticsAdapter", "Dataset export committed"),
             ))
             return result
         except HeadGazeError as error:
@@ -1719,9 +1499,9 @@ class V01StatisticsAdapter(StatisticsPort):
         datasets = []
         for dataset_id in dataset_ids:
             found = []
-            for project_dir in self._engine.filesystem_store.projects_dir().iterdir():
+            for project_dir in self._engine.projects_dir().iterdir():
                 try:
-                    found.append(self._engine.statistics_service.store.load_dataset(project_dir.name, dataset_id))
+                    found.append(self._engine.load_statistics_dataset(project_dir.name, dataset_id))
                 except HeadGazeError:
                     continue
             if found:
@@ -1738,7 +1518,7 @@ class V01StatisticsAdapter(StatisticsPort):
                 can_compute=False,
                 membership_ready=False,
                 model_ready=False,
-                model_block_reason="Select at least two materialized participant datasets.",
+                model_block_reason=QCoreApplication.translate("V01StatisticsAdapter", "Select at least two materialized participant datasets."),
             )
         schema_hash, compatible = max(groups.items(), key=lambda item: len(item[1]))
         conflicts = {"SCHEMA_INCOMPATIBLE": tuple(item for item in dataset_ids if item not in compatible)}
@@ -1753,7 +1533,7 @@ class V01StatisticsAdapter(StatisticsPort):
             can_compute=model_ready,
             membership_ready=bool(compatible),
             model_ready=model_ready,
-            model_block_reason=None if model_ready else "At least two compatible participant datasets are required.",
+            model_block_reason=None if model_ready else QCoreApplication.translate("V01StatisticsAdapter", "At least two compatible participant datasets are required."),
             participant_contribution_counts=contribution_counts,
         )
 
@@ -1762,28 +1542,28 @@ class V01StatisticsAdapter(StatisticsPort):
         if descriptor is None:
             raise UserError(
                 code="STATISTICS_METRIC_UNAVAILABLE",
-                title="统计指标不可用",
-                message=f"Unknown metric: {request.metric_id}",
+                title=QCoreApplication.translate("V01StatisticsAdapter", "Statistics metric unavailable"),
+                message=QCoreApplication.translate("V01StatisticsAdapter", "Unknown metric: {metric_id}").format(metric_id=request.metric_id),
                 retryable=False,
             )
         if not descriptor.availability:
             raise UserError(
                 code="STATISTICS_METRIC_UNAVAILABLE",
-                title="统计指标不可用",
-                message=descriptor.unavailable_reason or f"Metric '{request.metric_id}' is unavailable.",
+                title=QCoreApplication.translate("V01StatisticsAdapter", "Statistics metric unavailable"),
+                message=descriptor.unavailable_reason or QCoreApplication.translate("V01StatisticsAdapter", "Metric '{metric_id}' is unavailable.").format(metric_id=request.metric_id),
                 retryable=False,
             )
         if request.analysis_unit not in descriptor.supported_analysis_units:
             raise UserError(
                 code="STATISTICS_RECIPE_INVALID",
-                title="分析单位不支持",
-                message=f"Metric '{request.metric_id}' does not support {request.analysis_unit}.",
+                title=QCoreApplication.translate("V01StatisticsAdapter", "Analysis unit not supported"),
+                message=QCoreApplication.translate("V01StatisticsAdapter", "Metric '{metric_id}' does not support {analysis_unit}.").format(metric_id=request.metric_id, analysis_unit=request.analysis_unit),
                 retryable=False,
             )
         try:
-            progress(ProgressView("statistics_compute", "compute result", 0, 1, 10.0, "Reading immutable cell summaries"))
+            progress(ProgressView("statistics_compute", "compute result", 0, 1, 10.0, QCoreApplication.translate("V01StatisticsAdapter", "Reading immutable cell summaries")))
             result = self._engine.compute_statistics_results(request, cancellation)
-            progress(ProgressView("statistics_compute", "compute result", 1, 1, 100.0, "Result bundle committed"))
+            progress(ProgressView("statistics_compute", "compute result", 1, 1, 100.0, QCoreApplication.translate("V01StatisticsAdapter", "Result bundle committed")))
             return result
         except HeadGazeError as error:
             raise map_v01_error(error) from error
@@ -1792,16 +1572,16 @@ class V01StatisticsAdapter(StatisticsPort):
         # Group computation uses the same immutable computation contract; the
         # group adapter is kept explicit so the UI can distinguish readiness.
         try:
-            progress(ProgressView("statistics_group", "compute group result", 0, len(request.dataset_ids), 10.0, "Checking compatible participant datasets"))
+            progress(ProgressView("statistics_group", "compute group result", 0, len(request.dataset_ids), 10.0, QCoreApplication.translate("V01StatisticsAdapter", "Checking compatible participant datasets")))
             result = self._engine.compute_statistics_group_results(request, cancellation)
-            progress(ProgressView("statistics_group", "compute group result", len(request.dataset_ids), len(request.dataset_ids), 100.0, "Group result bundle committed"))
+            progress(ProgressView("statistics_group", "compute group result", len(request.dataset_ids), len(request.dataset_ids), 100.0, QCoreApplication.translate("V01StatisticsAdapter", "Group result bundle committed")))
             return result
         except HeadGazeError as error:
             raise map_v01_error(error) from error
 
     def export_result_bundle(self, request: StatisticsExportRequestView, progress: ProgressSink, cancellation: CancellationPort | None = None) -> StatisticsExportReceiptView:
         try:
-            progress(ProgressView("statistics_export", "export provenance", 0, 1, 10.0, "Copying immutable provenance artifacts"))
+            progress(ProgressView("statistics_export", "export provenance", 0, 1, 10.0, QCoreApplication.translate("V01StatisticsAdapter", "Copying immutable provenance artifacts")))
             receipt = self._engine.export_statistics_result_bundle(
                 request.project_id,
                 request.dataset_id,
@@ -1814,7 +1594,7 @@ class V01StatisticsAdapter(StatisticsPort):
                 output_directory=receipt["output_directory"],
                 manifest_path=receipt["manifest_path"],
             )
-            progress(ProgressView("statistics_export", "export provenance", 1, 1, 100.0, "Export bundle committed"))
+            progress(ProgressView("statistics_export", "export provenance", 1, 1, 100.0, QCoreApplication.translate("V01StatisticsAdapter", "Export bundle committed")))
             return result
         except HeadGazeError as error:
             raise map_v01_error(error) from error
