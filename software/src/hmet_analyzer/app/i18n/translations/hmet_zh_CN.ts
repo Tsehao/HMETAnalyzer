@@ -9145,7 +9145,7 @@ event_run_id: {run_id}
     </message>
     <message>
         <location filename="../../../../headgaze_v01/application/model_asset_import_service.py" line="+138"/>
-        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+41"/>
+        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+45"/>
         <location filename="../../viewmodels/settings_vm.py" line="+64"/>
         <location line="+22"/>
         <location line="+22"/>
@@ -14181,7 +14181,7 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>SettingsController</name>
     <message>
-        <location filename="../../controllers/settings_controller.py" line="+178"/>
+        <location filename="../../controllers/settings_controller.py" line="+181"/>
         <source>Saving settings failed</source>
         <translation>设置保存失败</translation>
     </message>
@@ -14286,7 +14286,7 @@ Opening the project failed: {error_message}</source>
         <translation>正在下载 {name}：{done:.1f} MB</translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+27"/>
         <source>Ready: {name}</source>
         <translation>已就绪：{name}</translation>
     </message>
@@ -15527,12 +15527,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     <name>ShellController</name>
     <message>
         <location filename="../../shell/shell_adapter.py" line="+36"/>
-        <location filename="../../shell/shell_controller.py" line="+970"/>
+        <location filename="../../shell/shell_controller.py" line="+981"/>
         <source>Open or create a project before entering this workspace.</source>
         <translation>请先打开或创建一个项目，才能进入此工作区。</translation>
     </message>
     <message>
-        <location filename="../../shell/shell_controller.py" line="-935"/>
+        <location filename="../../shell/shell_controller.py" line="-946"/>
         <location line="+3"/>
         <source>Project</source>
         <translation>项目</translation>
@@ -15675,6 +15675,11 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+3"/>
+        <source>Cancelling…</source>
+        <translation>正在取消…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Verifying…</source>
         <translation>正在校验…</translation>
     </message>
@@ -15720,6 +15725,21 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+2"/>
+        <source>Secure connection failed; check the system date and security software</source>
+        <translation>无法建立安全连接，请检查系统日期和安全软件</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The server could not provide the file; retry later</source>
+        <translation>服务器无法提供该文件，请稍后重试</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Downloaded, but could not be installed; please retry</source>
+        <translation>已下载，但安装失败，请重试</translation>
+    </message>
+    <message>
+        <location line="+2"/>
         <source>Not enough disk space</source>
         <translation>磁盘空间不足</translation>
     </message>
@@ -15745,6 +15765,11 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+31"/>
+        <source>Stopping downloads…</source>
+        <translation>正在停止下载…</translation>
+    </message>
+    <message>
+        <location line="+3"/>
         <source>Downloading item {index} of {total}</source>
         <translation>正在下载第 {index} 项，共 {total} 项</translation>
     </message>

@@ -4,6 +4,12 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
+## [0.1.5-beta2] - 2026-12-01
+
+### Fixed
+
+- **Downloads**: The app now also uses its bundled root certificates. On computers where Windows did not have GitHub's root certificate, every GitHub download failed, including FFmpeg, Cutie, SuperPoint, LightGlue and YOLO26n, while other sources worked. Certificate checks stay on. Interrupted downloads are retried more often and continue where they stopped if the server supports it. Cancelling no longer waits for the network and also works while files are checked or unpacked. Files briefly locked by security software are retried. Certificate, server and installation errors now have their own messages instead of “Network problem”.
+
 ## [0.1.5-beta] - 2026-11-29
 
 ### Added

@@ -18,16 +18,20 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
 
 from headgaze_v01.application.asset_download_service import (
+    DownloadCancelledError,
     DownloadProgress,
     DownloadResult,
     download_file,
     local_disk_error_reason,
     probe_directory_writable,
+    raise_if_cancelled,
+    replace_with_retry,
 )
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 from headgaze_v01.application.asset_paths import (
@@ -693,7 +697,12 @@ def _safe_strip_archive_member(raw_name: str, *, strip_top_dir: bool = True) -> 
     return "/".join(inner)
 
 
-def _extract_archive_part(zip_path: Path, part: ThirdPartySourcePart, dest_dir: Path) -> int:
+def _extract_archive_part(
+    zip_path: Path,
+    part: ThirdPartySourcePart,
+    dest_dir: Path,
+    cancel_check: Callable[[], bool] | None = None,
+) -> int:
     dest_resolved = dest_dir.resolve()
     copied = 0
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -726,7 +735,12 @@ def _extract_archive_part(zip_path: Path, part: ThirdPartySourcePart, dest_dir: 
                 raise ValueError(f"Archive path escapes target directory: {rel}")
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info, "r") as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst, length=64 * 1024)
+                while True:
+                    raise_if_cancelled(cancel_check)
+                    block = src.read(64 * 1024)
+                    if not block:
+                        break
+                    dst.write(block)
             copied += 1
     return copied
 
@@ -843,7 +857,7 @@ def download_third_party_source(
                 staging_root / _relative_subpath_within_component(part, entry)
             ).resolve()
             sub_dest.mkdir(parents=True, exist_ok=True)
-            _extract_archive_part(zip_path, part, sub_dest)
+            _extract_archive_part(zip_path, part, sub_dest, cancel_check)
 
         if component_id == "cutie" and not apply_cutie_patches(staging_root):
             return DownloadResult(
@@ -866,14 +880,14 @@ def download_third_party_source(
 
         if target_dir.exists():
             backup_dir = staging_parent / "backup"
-            os.replace(target_dir, backup_dir)
+            replace_with_retry(target_dir, backup_dir, cancel_check=cancel_check)
 
         try:
-            os.replace(staging_root, target_dir)
-        except OSError:
+            replace_with_retry(staging_root, target_dir, cancel_check=cancel_check)
+        except (OSError, DownloadCancelledError):
             if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
                 try:
-                    os.replace(backup_dir, target_dir)
+                    replace_with_retry(backup_dir, target_dir)
                 except OSError:
                     pass
             raise
@@ -885,6 +899,10 @@ def download_third_party_source(
             message=f"Downloaded and installed {entry.name}.",
             bytes_downloaded=total_downloaded,
         )
+    except DownloadCancelledError as error:
+        return DownloadResult(
+            ok=False, dest_path=None, reason="cancelled", message=str(error)
+        )
     except ValueError as error:
         return DownloadResult(
             ok=False,
@@ -892,11 +910,15 @@ def download_third_party_source(
             reason="unsafe_url",
             message=f"Archive safety check failed for {entry.name}: {error}",
         )
-    except (OSError, zipfile.BadZipFile) as error:
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile) as error:
+        # The download itself succeeded, so this is not a network problem.
+        logger.warning(
+            "Installing %s failed: %s: %s", component_id, type(error).__name__, error
+        )
         return DownloadResult(
             ok=False,
             dest_path=None,
-            reason=local_disk_error_reason(error) or "network_error",
+            reason=local_disk_error_reason(error) or "install_error",
             message=f"Failed extracting {entry.name}: {error}",
         )
     finally:

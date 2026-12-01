@@ -75,6 +75,16 @@ class DownloadQueueController(QObject):
         return any(item.state in ("queued", "running") for item in self._items)
 
     @property
+    def stopping(self) -> bool:
+        """True from "Stop all" until the running item has ended."""
+        return self._stop_requested and self._running is not None
+
+    @property
+    def cancelling(self) -> bool:
+        """True while the running item was asked to stop but has not ended."""
+        return self._running is not None and (self._skip_requested or self._stop_requested)
+
+    @property
     def fatal_reason(self) -> str:
         return self._fatal_reason
 

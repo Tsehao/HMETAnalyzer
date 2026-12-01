@@ -535,7 +535,7 @@ class ShellController(QObject):
                         state == "running"
                         and (int(item.total_bytes) <= 0 or item.phase in ("verifying", "extracting"))
                     ),
-                    "canSkip": state == "running",
+                    "canSkip": state == "running" and not self._download_queue.cancelling,
                     "canRetry": state == "failed",
                 }
             )
@@ -546,6 +546,8 @@ class ShellController(QObject):
         if state == "queued":
             return self.tr("Waiting to download")
         if state == "running":
+            if self._download_queue is not None and self._download_queue.cancelling:
+                return self.tr("Cancelling…")
             if item.phase == "verifying":
                 return self.tr("Verifying…")
             if item.phase == "extracting":
@@ -570,6 +572,12 @@ class ShellController(QObject):
     def _failure_text(self, reason: str) -> str:
         if reason == "network_error":
             return self.tr("Network problem; check the connection and retry")
+        if reason == "certificate_error":
+            return self.tr("Secure connection failed; check the system date and security software")
+        if reason == "http_error":
+            return self.tr("The server could not provide the file; retry later")
+        if reason == "install_error":
+            return self.tr("Downloaded, but could not be installed; please retry")
         if reason == "disk_full":
             return self.tr("Not enough disk space")
         if reason == "permission_error":
@@ -608,7 +616,10 @@ class ShellController(QObject):
                 progress_total += 1.0
             elif item.state == "running":
                 progress_total += float(item.progress) * 0.95
-        if active:
+        if queue.stopping:
+            title = self.tr("Stopping downloads…")
+            detail = ""
+        elif active:
             title = self.tr("Downloading item {index} of {total}").format(
                 index=min(total, finished + 1), total=total
             )
@@ -641,7 +652,7 @@ class ShellController(QObject):
             "title": title,
             "detail": detail,
             "progress": float(progress_total) / float(total),
-            "canStop": active,
+            "canStop": active and not queue.stopping,
             "canRetry": retry_possible,
             "retryText": self.tr("Retry unfinished items") if resumable > 0 else self.tr("Retry failed items"),
             "restartHint": self.tr("PyTorch is installed. Restart HMET to use it.") if (restarted and not active) else "",

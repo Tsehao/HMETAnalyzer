@@ -2,7 +2,7 @@
 
 # 安装指南
 
-HMET Analyzer（`v0.1.5-beta`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
+HMET Analyzer（`v0.1.5-beta2`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
 
 ## 1. 运行要求
 
@@ -16,7 +16,7 @@ HMET Analyzer（`v0.1.5-beta`）既可以通过 Windows `.exe` 安装包直接�
 
 ## 2. 方式 A：使用 Windows 安装包（`.exe`）
 
-1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.5-beta` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
+1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.5-beta2` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
 2. 运行安装向导安装 `HMETAnalyzer.exe`（安装包已内置运行环境以及可选预编译的 `hmet_native` Rust 内核；PyTorch 在下一步下载）。
 3. 启动 **HMET Analyzer**，打开 **设置 → 模型权重**，在软件内下载所需模型权重与第三方源码依赖（见第 5 节）。其中包括 PyTorch：软件会按显卡和驱动选择 CUDA 13.0、CUDA 12.6 或 CPU 版本，下载完成后请重启软件。
 

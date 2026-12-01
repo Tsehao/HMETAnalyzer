@@ -14,7 +14,7 @@
 
 #define MyAppName "HMET Analyzer"
 #define MyAppVersion "0.1.5"
-#define MyAppLabel "beta"
+#define MyAppLabel "beta2"
 #define MyAppExeName "HMETAnalyzer.exe"
 
 [Setup]

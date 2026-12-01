@@ -4,7 +4,7 @@ from __future__ import annotations
 
 __version__: str = "0.1.5"
 APP_VERSION: str = __version__
-APP_RELEASE_CHANNEL: str = "beta"
+APP_RELEASE_CHANNEL: str = "beta2"
 
 
 def app_version_tag() -> str:

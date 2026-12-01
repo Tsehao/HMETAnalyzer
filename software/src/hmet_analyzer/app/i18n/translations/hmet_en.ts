@@ -69,7 +69,7 @@
 <context>
     <name>ShellController</name>
     <message numerus="yes">
-        <location filename="../../shell/shell_controller.py" line="+936" />
+        <location filename="../../shell/shell_controller.py" line="+947" />
         <source>%n task(s)</source>
         <translation>
             <numerusform>%n task</numerusform>

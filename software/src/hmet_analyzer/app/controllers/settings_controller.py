@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
+import logging
 import threading
 from typing import Any, Callable
 
@@ -26,6 +27,8 @@ from hmet_analyzer.application.dto.app_preferences import (
 )
 from hmet_analyzer.application.services.app_settings_service import AppSettingsService
 from hmet_analyzer.app.workers.task_runner import TaskRunner
+
+logger = logging.getLogger(__name__)
 
 # Group identifiers exposed to the workspace; "恢复默认" works per group.
 PREFERENCE_GROUPS = ("general", "video", "sync", "aoi", "model_import")
@@ -570,7 +573,13 @@ class SettingsController(QObject):
             ok = bool(getattr(result, "ok", False))
             message = str(getattr(result, "message", "") or "")
             if ok and getattr(result, "dest_path", None) is not None:
-                on_verified(result)
+                try:
+                    on_verified(result)
+                except Exception as error:
+                    # The queue waits for a result, so this must still end the item.
+                    logger.exception("Could not save the link for %s", item_key)
+                    failed(_task_id, error)
+                    return
                 self.model_import_status.emit(
                     self.tr("Ready: {name}").format(name=display_name)
                 )

@@ -2,7 +2,7 @@
 
 # Contributing
 
-HMET Analyzer (`v0.1.5-beta`) is a research tool maintained independently. Bug reports, device recording format specifications, and improvement suggestions are very welcome.
+HMET Analyzer (`v0.1.5-beta2`) is a research tool maintained independently. Bug reports, device recording format specifications, and improvement suggestions are very welcome.
 
 ## Reporting a problem
 
