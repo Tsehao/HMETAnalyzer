@@ -107,12 +107,18 @@ class EffectiveSnapshotMixin:
             "masks": [item.model_dump(mode="json") for item in masks],
             "track_states": [item.model_dump(mode="json") for item in track_states],
             "assignments": [item.model_dump(mode="json") for item in assignments],
-            "fixations": [item.model_dump(mode="json") for item in fixations],
+            "fixations": [item.model_dump(mode="json", exclude={"review_hint"}) for item in fixations],
             "published_for_statistics": selected.approved_for_statistics,
         }
+        # Review hints are derived on read: the snapshot keeps them, its hash does not.
         resolved = EffectiveMappingSnapshot(
-            **{key: value for key, value in snapshot_payload.items() if key != "source"},
+            **{
+                key: value
+                for key, value in snapshot_payload.items()
+                if key not in {"source", "fixations"}
+            },
             source=source,
+            fixations=tuple(fixations),
             snapshot_hash=self._canonical_hash(snapshot_payload),
         )
         self._effective_cache[cache_key] = resolved

@@ -58,12 +58,12 @@ AOI_DEFINE_GUIDE = PageGuide(
                 ),
                 GuideStep(
                     "aoiDefine.libraryTabs",
-                    QT_TRANSLATE_NOOP("Guide", "Three ways to add an AOI"),
+                    QT_TRANSLATE_NOOP("Guide", "Ways to add an AOI"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Frame draws an AOI on the current video frame. Photo builds one from a "
-                        "reference photo. YOLO creates semantic AOIs from detected classes such as "
-                        "vehicles, pedestrians and traffic lights.",
+                        "Frame draws an AOI on the current video frame. YOLO creates semantic AOIs "
+                        "from detected classes such as vehicles, pedestrians and traffic lights. "
+                        "Photo is not available yet.",
                     ),
                 ),
                 GuideStep(

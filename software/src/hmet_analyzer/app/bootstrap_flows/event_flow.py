@@ -178,12 +178,17 @@ class EventFlowMixin:
             if accepts_current_selection():
                 self.analysis_workspace.event_detection_page.set_events(list(events))
 
-        def playback_failed(_task_id: str, _error) -> None:
+        def playback_failed(kind: str, error) -> None:
+            accepted = accepts_current_selection()
             # Allow a later explicit selection to retry a failed request, while
             # never clearing a newer recording/run request.
             if self._event_playback_request_key == request_key:
                 self._event_playback_request_key = None
-                page.set_event_playback_failed(project_id, recording_id, event_run_id)
+            # Gaze and events load separately, so both failures are reported.
+            if accepted:
+                page.set_event_playback_failed(
+                    project_id, recording_id, event_run_id, kind=kind, error=error
+                )
 
         self.task_runner.submit(
             lambda: self.review_port.get_gaze_batch(
@@ -191,7 +196,7 @@ class EventFlowMixin:
             ),
             task_id=f"event_player_gaze_{uuid4().hex}",
             on_succeeded=gaze_loaded,
-            on_failed=playback_failed,
+            on_failed=lambda _task_id, error: playback_failed("gaze", error),
         )
         self.task_runner.submit(
             lambda: self.review_port.get_events(
@@ -199,7 +204,7 @@ class EventFlowMixin:
             ),
             task_id=f"event_player_events_{uuid4().hex}",
             on_succeeded=events_loaded,
-            on_failed=playback_failed,
+            on_failed=lambda _task_id, error: playback_failed("events", error),
         )
 
     def _current_event_gaze_playback_context(self) -> EventGazePlaybackContext | None:

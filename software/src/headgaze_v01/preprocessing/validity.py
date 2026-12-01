@@ -4,6 +4,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from headgaze_v01.api.errors import ErrorCode, HeadGazeError
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 from headgaze_v01.preprocessing.config import ValidityFilterConfig
 from headgaze_v01.preprocessing.method_registry import resolve_handler
 
@@ -76,10 +78,105 @@ def apply_validity_filter(
         # Identity / pass-through: NULL or 1 is valid, everything else is not.
         raw_is_null, raw_equals_1, _ = _raw_valid_flags(batch)
         valid_mask = raw_is_null | raw_equals_1
-        return _assemble_validity_batch(batch, valid_mask, "gaze_invalid_raw"), []
+        result: pa.RecordBatch = _assemble_validity_batch(batch, valid_mask, "gaze_invalid_raw")
+        exclusions: list[dict[str, Any]] = []
+    else:
+        handler = resolve_handler("validity", config.method)
+        result, exclusions = handler(batch, config)
+    if config.exclude_blinks or config.exclude_out_of_frame:
+        return _exclude_samples(result, config, exclusions)
+    return result, exclusions
 
-    handler = resolve_handler("validity", config.method)
-    return handler(batch, config)
+
+def _near_blink(batch: pa.RecordBatch, padding_ms: int) -> Any:
+    """Mark device-labelled blink samples and samples within the padding."""
+    import numpy as np
+
+    labels = batch.column("vendor_event_type").cast(pa.string())
+    blink = np.asarray(
+        pc.equal(pc.utf8_lower(pc.utf8_trim_whitespace(labels)), "blink")
+        .fill_null(False)
+        .to_numpy(zero_copy_only=False),
+        dtype=bool,
+    )
+    if padding_ms <= 0 or not blink.any() or "t_session_us" not in batch.schema.names:
+        return blink
+    times = batch.column("t_session_us").cast(pa.float64()).to_numpy(zero_copy_only=False)
+    blink_times = np.sort(times[blink & np.isfinite(times)])
+    if len(blink_times) == 0:
+        return blink
+    after = np.searchsorted(blink_times, times)
+    previous = blink_times[np.clip(after - 1, 0, len(blink_times) - 1)]
+    following = blink_times[np.clip(after, 0, len(blink_times) - 1)]
+    distance = np.minimum(np.abs(times - previous), np.abs(times - following))
+    return blink | (distance <= padding_ms * 1000.0)
+
+
+def _exclude_samples(
+    batch: pa.RecordBatch,
+    config: ValidityFilterConfig,
+    exclusions: list[dict[str, Any]],
+) -> tuple[pa.RecordBatch, list[dict[str, Any]]]:
+    """Exclude blink and out-of-frame samples, recording a reason for each one."""
+    import numpy as np
+
+    names = batch.schema.names
+
+    def has_data(name: str) -> bool:
+        return name in names and (
+            batch.num_rows == 0 or batch.column(name).null_count < batch.num_rows
+        )
+
+    valid = np.array(batch.column("preprocess_valid").to_numpy(zero_copy_only=False)) == 1
+    reasons = np.array(batch.column("preprocess_reason").to_pylist(), dtype=object)
+    removed: list[tuple[int, str]] = []
+
+    def exclude(mask: Any, reason: str) -> None:
+        rows = np.flatnonzero(valid & mask)
+        valid[rows] = False
+        reasons[rows] = reason
+        removed.extend((int(row), reason) for row in rows)
+
+    if config.exclude_blinks:
+        if not has_data("vendor_event_type"):
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording has no device blink labels. Turn off blink removal and try again.")),
+                recoverable=True,
+            )
+        exclude(_near_blink(batch, config.blink_padding_ms), "device_blink")
+    if config.exclude_out_of_frame:
+        if not has_data("gaze_in_bounds"):
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording does not show which gaze points are outside the frame. Turn off their removal and try again.")),
+                recoverable=True,
+            )
+        in_frame = batch.column("gaze_in_bounds").cast(pa.bool_()).fill_null(True)
+        exclude(~np.asarray(in_frame.to_numpy(zero_copy_only=False), dtype=bool), "out_of_frame")
+    if not removed:
+        return batch, exclusions
+
+    rows = pa.array([row for row, _reason in removed], type=pa.int64())
+    ids = batch.column("sample_id").take(rows).to_pylist() if "sample_id" in names else rows.to_pylist()
+    times = (
+        batch.column("t_session_us").take(rows).to_pylist()
+        if "t_session_us" in names
+        else [0] * len(removed)
+    )
+    records = [
+        {"sample_id": sample_id, "t_session_us": t_us, "reason": reason, "original_gaze_valid": 1}
+        for sample_id, t_us, (_row, reason) in zip(ids, times, removed)
+    ]
+    replaced = {
+        "preprocess_valid": pa.array(valid.astype(np.int8), type=pa.int8()),
+        "preprocess_reason": pa.array(reasons.tolist(), type=pa.string()),
+    }
+    arrays = [replaced.get(name, batch.column(name)) for name in names]
+    return (
+        pa.RecordBatch.from_arrays(arrays, schema=batch.schema),
+        [*exclusions, *records],
+    )
 
 
 def handle_gaze_valid(

@@ -11,7 +11,11 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from hmet_analyzer.app.run_progress_text import parse_progress, progress_summary
+from hmet_analyzer.app.run_progress_text import (
+    RemainingTimeEstimator,
+    parse_progress,
+    progress_summary,
+)
 from hmet_analyzer.app.theme.palette import cool_categorical, cool_tone
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
@@ -82,6 +86,11 @@ def _aoi_kind_tag(aoi: Any) -> str:
     if "PHOTO" in source_type or "IMAGE" in source_type or "UPLOAD" in source_type:
         return QCoreApplication.translate("AoiDefineViewModel", "Photo")
     return QCoreApplication.translate("AoiDefineViewModel", "Frame") if source_type else QCoreApplication.translate("AoiDefineViewModel", "Similarity")
+
+
+# The photo window still expects the old page's data, so opening it fails.
+# Turn this on only after that connection is fixed and checked.
+_PHOTO_AOI_AVAILABLE = False
 
 
 class AoiDefineViewModel(PageViewModel):
@@ -195,6 +204,10 @@ class AoiDefineViewModel(PageViewModel):
         self._mapping_preparing = False
         self._mapping_progress = 0.0
         self._mapping_started_at: float | None = None
+        self._mapping_eta = RemainingTimeEstimator()
+        # Text shown by the last failed automatic input check, so a later
+        # successful check can clear it without hiding other errors.
+        self._preflight_error = ""
         self._mapping_percent_text = ""
         self._mapping_availability: Any = None
 
@@ -324,11 +337,15 @@ class AoiDefineViewModel(PageViewModel):
 
     def set_mapping_preflight_result(self, *_args: Any) -> None:
         self.set_busy(False)
+        if self._preflight_error and self._error == self._preflight_error:
+            self.set_error("")
+        self._preflight_error = ""
 
     def set_mapping_preflight_error(self, message: Any = None) -> None:
         self.set_busy(False)
         if message:
-            self.set_error(_error_text(message))
+            self._preflight_error = _error_text(message)
+            self.set_error(self._preflight_error)
 
     def set_mapping_plan_preflight(self, *_args: Any) -> None:
         pass
@@ -552,6 +569,10 @@ class AoiDefineViewModel(PageViewModel):
             return
         self._pending_source_overlay = None
         self._apply_source_overlay(target, gaze, event_rows)
+
+    def shows_source_gaze(self, source_id: str, samples: Any) -> bool:
+        """Whether these exact samples are already on screen."""
+        return self._overlay_source_id == source_id and self._overlay_gaze is samples
 
     def _apply_source_overlay(self, source_id: str, gaze: Any, events: Any) -> None:
         if source_id != self._overlay_source_id:
@@ -987,6 +1008,7 @@ class AoiDefineViewModel(PageViewModel):
         self._mapping_running = True
         if self._mapping_started_at is None:
             self._mapping_started_at = time.monotonic()
+        self._mapping_eta.reset()
         self._mapping_progress = 0.0
         self._mapping_percent_text = "0%"
         self._mapping_status_text = self.tr("Running AOI mapping…")
@@ -999,6 +1021,7 @@ class AoiDefineViewModel(PageViewModel):
         if not was_running or self._mapping_started_at is None:
             self._mapping_started_at = time.monotonic()
             if not was_running:
+                self._mapping_eta.reset()
                 self._mapping_progress = 0.0
         if isinstance(progress, (int, float)):
             pct: Any = progress
@@ -1012,7 +1035,7 @@ class AoiDefineViewModel(PageViewModel):
         if parsed.processed is not None and parsed.total:
             self._mapping_percent_text = f"{self._mapping_progress * 100:.1f}%"
             elapsed = max(0.0, time.monotonic() - self._mapping_started_at)
-            self._mapping_status_text = progress_summary(parsed, elapsed)
+            self._mapping_status_text = progress_summary(parsed, elapsed, self._mapping_eta)
         else:
             self._mapping_percent_text = f"{int(round(self._mapping_progress * 100))}%"
             if message:
@@ -1188,7 +1211,7 @@ class AoiDefineViewModel(PageViewModel):
                 self.tr("Define an AOI first"),
                 self.tr(
                     "Mapping needs at least one AOI in the AOI library. Define one on the "
-                    "video with Frame, Photo or YOLO first."
+                    "video with Frame or YOLO first."
                 ),
             )
         if key == "no_candidate":
@@ -1368,6 +1391,10 @@ class AoiDefineViewModel(PageViewModel):
     def adaptiveTier(self) -> str:
         return self._adaptive_tier
 
+    @Property(bool, constant=True)
+    def photoAoiAvailable(self) -> bool:
+        return _PHOTO_AOI_AVAILABLE
+
     @Property(bool, notify=capabilityChanged)
     def frameAoiDeemphasized(self) -> bool:
         return self._frame_aoi_deemphasized
@@ -1538,6 +1565,8 @@ class AoiDefineViewModel(PageViewModel):
 
     @Slot()
     def newPhotoAoi(self) -> None:
+        if not _PHOTO_AOI_AVAILABLE:
+            return
         self.new_photo_aoi_requested.emit()
 
     @Slot()

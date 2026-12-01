@@ -7,6 +7,8 @@ from enum import StrEnum
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from headgaze_v01.application.aoi.review_hint import ReviewHint
+
 
 # Recording-level pointer file written by the AOI Review "review complete"
 # step.  Consumers resolve the published mapping record through this single
@@ -941,6 +943,9 @@ class ReviewFixationView(BaseModel):
     # must not infer one from the score.
     automatic_confidence_class: str | None = None
     automatic_reason: str | None = None
+    # Derived from the saved run on read and left out of the snapshot hash.
+    # ``None``: the run has no saved cutoffs or evidence (see review_hint.py).
+    review_hint: ReviewHint | None = None
     effective_decision: str = "AUTO"
     effective_aoi_id: str | None = None
     effective_reason: str | None = None

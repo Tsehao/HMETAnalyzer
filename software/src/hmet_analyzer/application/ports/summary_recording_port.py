@@ -14,7 +14,7 @@ class SummaryRecordingPort(Protocol):
         self,
         project_id: str,
         *,
-        limit: int = 500,
+        limit: int | None = None,
         offset: int = 0,
     ) -> SummaryRecordingsView:
         """Return all Summary rows in one project-level request."""

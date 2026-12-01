@@ -5,6 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import (
     Any,
+    Literal,
     Optional,
 )
 from pydantic import BaseModel, ConfigDict, Field
@@ -78,16 +79,19 @@ class CompositeMappingConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    coverage_mode: str = "medium"  # slow (25%), medium (50%), fast (100%)
-    candidate_limit: int = 5
+    # These reach the V3 child runs (legacy_strategy_adapter.v3_child_config).
+    # The defaults match WeightedMappingV3Config, so a run without explicit
+    # settings gives the same result as before they were passed on.
+    coverage_mode: Literal["slow", "medium", "fast"] = "slow"  # 25 %, 50 %, 100 %
+    candidate_limit: int = Field(default=4, ge=1)
     # Applied by the composite on top of the V3 child run (see
     # legacy_strategy_adapter.apply_min_score_floor).  0.60 measured on
     # recording 790: Frame-AOI matches scoring 0.40-0.60 were almost all gazes
     # on the road / mirror / cluster, not on the reference object.
-    reference_min_score: float = 0.60
-    reference_lead_margin: float = 0.10
-    custom_min_score: float = 0.60
-    custom_lead_margin: float = 0.10
+    reference_min_score: float = Field(default=0.60, ge=0.0, le=1.0)
+    reference_lead_margin: float = Field(default=0.06, ge=0.0, le=1.0)
+    custom_min_score: float = Field(default=0.60, ge=0.0, le=1.0)
+    custom_lead_margin: float = Field(default=0.06, ge=0.0, le=1.0)
     pretrained_asset_id: str = "bdd100k_yolo26s_det"
     pretrained_revision: str = "main"
     pretrained_imgsz: int = 960

@@ -593,12 +593,6 @@ Item {
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fsCaption
                 }
-                ProgressBar {
-                    visible: root.vm.taskProgress >= 0
-                    width: parent.width
-                    value: root.vm.taskProgress
-                    indeterminate: root.vm.taskIndeterminate
-                }
                 Text {
                     width: parent.width
                     text: root.vm.activeStep === 1 ? root.vm.runScopeText : root.vm.mappingScopeText
@@ -632,6 +626,7 @@ Item {
                         blocked: root.vm.alignmentBlocked
                         runState: root.vm.alignmentRunning ? "running" : "idle"
                         progress: root.vm.taskProgress
+                        indeterminate: root.vm.taskIndeterminate
                         onClicked: root.vm.runAlignment()
                         onCancelRequested: root.vm.runAlignment()
                     }
@@ -664,13 +659,18 @@ Item {
                         onClicked: root.vm.runMapping()
                         onCancelRequested: root.vm.runMapping()
                     }
-                    Button {
+                    RunButton {
+                        objectName: "createSourceButton"
                         visible: root.vm.showCreateSource && !root.vm.mappingRunning
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
+                        size: "md"
                         text: root.vm.createSourceText
-                        variant: "primary"
-                        enabled: root.vm.canCreateSource
+                        // Building cannot be cancelled, so a click does nothing while it runs.
+                        runningText: root.vm.createSourceText
+                        enabled: root.vm.canCreateSource || root.vm.datasetSaving
+                        runState: root.vm.datasetSaving ? "running" : "idle"
+                        progress: root.vm.taskProgress
                         onClicked: root.vm.createFullExternalSource()
                     }
                 }

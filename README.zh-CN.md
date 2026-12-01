@@ -13,7 +13,7 @@ HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**�
 </p>
 
 > [!NOTE]
-> **Beta 测试版（`v0.1.5-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入 Rust 计算加速、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
+> **Beta 测试版（`v0.1.5-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入用于 AOI 掩码计算的可选 Rust 扩展、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
 >
 > 仅支持 Windows 10/11（64 位）。
 
@@ -28,7 +28,7 @@ HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**�
      <img src="docs/images/onboarding-guide.png" alt="交互式新手引导界面" width="760">
    </p>
 
-3. **部分计算迁移至 Rust 原生内核（`hmet_native`）。** 将 I-VT 空间与角速度事件分类、滑窗滤波统计、缺口插值，以及 AOI 掩码 RLE 编解码、包围盒面积与 IoU 等高频数值计算迁移到 Rust（PyO3）扩展中执行，显著提升处理效率；未编译扩展时自动回退至 NumPy 路径。
+3. **AOI 掩码计算可使用 Rust（`hmet_native`）。** AOI 掩码的 RLE 编解码、包围盒和面积，以及 IoU 计算可以使用 Rust（PyO3）扩展；没有编译扩展时使用 NumPy。事件检测和预处理使用 Python 和 NumPy。
 4. **新增数据管理链路树。** 在“概览 → 数据管理”抽屉中以因果树形态展示每条录制的派生关系（`录制 → 同步 → 事件 → AOI → Epoch → 统计`），支持按依赖关系查看并把不需要的结果移入 `.trash`，同时严格锁定原始录制与厂商原生事件以防误删。
 
    <p align="center">
@@ -47,7 +47,7 @@ HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**�
     <img src="docs/images/hmet-setup.jpg" alt="采集设备示例：头戴式眼动仪与佩戴在头带上的外部高清相机（Insta360 GO 3S）" width="760">
   </p>
 
-- **面向驾驶场景的 AOI 自动映射。** 支持在视频帧上点击分割、使用参考照片匹配或调用预训练驾驶目标检测模型，在整段录像上完成自动映射，随后可在审核页逐条确认与修正。
+- **面向驾驶场景的 AOI 自动映射。** 支持在视频帧上点击分割，或调用预训练驾驶目标检测模型（参考照片匹配暂时不可用），在整段录像上完成自动映射，随后可在审核页逐条确认与修正。
 
   <p align="center">
     <img src="docs/images/aoi-define.png" alt="AOI 定义页：视频画面标注、AOI 库与 V3 映射参数" width="760">
@@ -66,10 +66,10 @@ HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**�
 | 方式 | 定义方法 | 速度 | 适用场景 |
 | --- | --- | --- | --- |
 | **视频帧点选**（Frame AOI） | 暂停在任意视频帧上点击目标，由 SAM2 分割并在全视频中跟踪匹配。 | 较慢 | 研究专用物体（手机、仪表盘、特定路标），精度最高。 |
-| **参考照片匹配**（Photo AOI） | 导入目标物体照片（每个 AOI 最多 20 张），通过特征匹配在视频中定位。 | 中等 | 适合事先可单独拍照的目标。 |
+| **参考照片匹配**（Photo AOI，**暂时不可用**） | 导入目标物体照片（每个 AOI 最多 20 张），通过特征匹配在视频中定位。 | 中等 | 适合事先可单独拍照的目标。 |
 | **预训练 YOLO 模型**（语义 AOI） | 直接勾选车辆、交通标志等驾驶类别（基于 BDD100K 的 YOLO26s），在**设置 → 模型权重**中关联权重即可。 | 快 | 多条录像共有的常见交通要素。 |
 
-同一项目可混合使用三种方式。如果有多个结果同时命中同一个注视点，以高特异度的参考匹配为准，优先于通用目标检测。
+同一项目可以混合使用 Frame AOI 和 YOLO。**照片**按钮目前已禁用，不能新建 Photo AOI。如果有多个结果同时命中同一个注视点，以高特异度的参考匹配为准，优先于通用目标检测。
 
 ## 推荐硬件配置
 
@@ -83,7 +83,7 @@ HMET Analyzer（`v0.1.5-beta`）是一款离线运行的桌面软件，面向**�
 | 显卡 | NVIDIA GeForce RTX 3070 Ti，8 GB |
 | 磁盘空间 | 满足原始视频存储，并额外预留约 4–6 GB 存放模型权重（使用 `.exe` 安装包时另需约 3 GB 存放 PyTorch） |
 
-4 GB 显存显卡可运行 YOLO 与 Photo AOI；开启 Frame AOI（SAM2）需至少 3.6 GiB 空闲显存。事件检测、Epoch 标注和统计导出仅需 CPU 即可运行。显存分档详情见 [docs/INSTALL.zh-CN.md#硬件与显存分档](docs/INSTALL.zh-CN.md#硬件与显存分档)。
+4 GB 显存显卡可运行 YOLO（Photo AOI 暂时不可用）；开启 Frame AOI（SAM2）需至少 3.6 GiB 空闲显存。事件检测、Epoch 标注和统计导出仅需 CPU 即可运行。显存分档详情见 [docs/INSTALL.zh-CN.md#硬件与显存分档](docs/INSTALL.zh-CN.md#硬件与显存分档)。
 
 ## 快速开始
 
@@ -109,7 +109,7 @@ software\run_hmet.bat
 
 代码仓库和 Windows 安装包都不包含模型权重、`ffmpeg`、`ultralytics` 运行库以及第三方源码树（`SAM 2`、`DINOv2`、`LightGlue`、`Cutie`、`MASt3R/DUSt3R/CroCo`、`CoTracker`）。除了使用 `fetch_third_party.py`，也可以启动后在 **设置 → 模型权重** 中直接下载并校验。完整步骤见 **[docs/INSTALL.zh-CN.md](docs/INSTALL.zh-CN.md)**。
 
-**可选 Rust 加速扩展（`hmet_native`）。** 源码运行如需从本地构建 Rust 加速内核，可参考 [software/native/hmet_native/README.zh-CN.md](software/native/hmet_native/README.zh-CN.md)；未构建时程序自动使用 NumPy 实现。
+**可选 Rust 加速扩展（`hmet_native`）。** 用于 AOI 掩码计算，事件检测和预处理不使用它。从源码运行时如需编译，可参考 [software/native/hmet_native/README.zh-CN.md](software/native/hmet_native/README.zh-CN.md)；未构建时程序自动使用 NumPy 实现。
 
 ## 文档索引
 

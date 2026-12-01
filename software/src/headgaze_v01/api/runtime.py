@@ -63,20 +63,20 @@ def collect_core_about_metadata() -> dict[str, Any]:
                     "stage": str(m.stage),
                     "id": str(m.method_id),
                     "name": str(m.display_name),
-                    "version": "1.0.0" if m.available else "reserved",
+                    "version": str(m.version) if m.available else "reserved",
                     "status": "Active" if m.available else str(m.unavailable_reason or "Reserved"),
                 }
             )
     except Exception:
         prep_methods = [
             {"stage": "validity", "id": "gaze_valid", "name": "Gaze validity flag", "version": "1.0.0", "status": "Active"},
-            {"stage": "smoothing", "id": "moving_average", "name": "Moving average", "version": "1.0.0", "status": "Active"},
-            {"stage": "smoothing", "id": "median", "name": "Median", "version": "1.0.0", "status": "Active"},
-            {"stage": "smoothing", "id": "one_euro", "name": "One Euro filter", "version": "1.0.0", "status": "Active"},
-            {"stage": "smoothing", "id": "heuristic", "name": "Heuristic peak filter", "version": "1.0.0", "status": "Active"},
-            {"stage": "smoothing", "id": "savitzky_golay", "name": "Savitzky-Golay", "version": "reserved", "status": "not implemented in this version"},
-            {"stage": "interpolation", "id": "linear", "name": "Linear", "version": "1.0.0", "status": "Active"},
-            {"stage": "interpolation", "id": "cubic_spline", "name": "Cubic spline", "version": "1.0.0", "status": "Active"},
+            {"stage": "smoothing", "id": "moving_average", "name": "Moving average", "version": "2.0.0", "status": "Active"},
+            {"stage": "smoothing", "id": "median", "name": "Median", "version": "2.0.0", "status": "Active"},
+            {"stage": "smoothing", "id": "one_euro", "name": "One Euro filter", "version": "2.0.0", "status": "Active"},
+            {"stage": "smoothing", "id": "heuristic", "name": "Heuristic peak filter", "version": "2.0.0", "status": "Active"},
+            {"stage": "smoothing", "id": "savitzky_golay", "name": "Savitzky-Golay", "version": "1.0.0", "status": "Active"},
+            {"stage": "interpolation", "id": "linear", "name": "Linear", "version": "2.0.0", "status": "Active"},
+            {"stage": "interpolation", "id": "cubic_spline", "name": "Cubic spline", "version": "2.0.0", "status": "Active"},
         ]
 
     detectors: list[dict[str, str]] = []

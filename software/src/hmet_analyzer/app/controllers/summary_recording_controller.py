@@ -62,6 +62,10 @@ class SummaryRecordingController(QObject):
         self._generation = 0
         self._source_inventory_generation = 0
         self._handles: dict[str, TaskHandle] = {}
+        # Running preview reads by (project, recording, port object): the generation
+        # of the newest request that arrived meanwhile, or None.
+        self._preview_reads: dict[tuple[str, str, object], int | None] = {}
+        self._preview_handles: dict[tuple[str, str, object], TaskHandle] = {}
 
     def update_ports(
         self,
@@ -109,13 +113,42 @@ class SummaryRecordingController(QObject):
     refresh = load
 
     def load_deletion_preview(self, project_id: str, recording_id: str) -> TaskHandle:
+        """Read one preview; never run the same read twice at the same time.
+
+        A request that arrives during a read is answered by one more read that
+        starts afterwards. It reuses the index when nothing changed, and it
+        still notices files that changed during the first read. Reusing the
+        first result instead could leave the panel loading forever, because a
+        summary reload in between makes that result out of date.
+        """
         requested_project_id = str(project_id)
         requested_recording_id = str(recording_id)
         generation = self._generation
+        # The port is part of the key: another workspace never waits for this one.
+        port = self._management_port
+        key = (requested_project_id, requested_recording_id, port)
+        if key in self._preview_reads and key in self._preview_handles:
+            self._preview_reads[key] = generation
+            return self._preview_handles[key]
         task_id = f"summary_deletion_preview_{uuid4().hex}"
+
+        def read_again() -> bool:
+            """End this read; True when a newer request takes over."""
+            self._preview_handles.pop(key, None)
+            waiting = self._preview_reads.pop(key, None)
+            if waiting is None or waiting != self._generation or port is not self._management_port:
+                return False
+            self.load_deletion_preview(requested_project_id, requested_recording_id)
+            return True
+
+        def cancelled(tid: str) -> None:
+            self._finish(tid, TaskState.CANCELLED)
+            read_again()
 
         def succeeded(tid: str, result: RecordingDeletionPreviewView) -> None:
             self._finish(tid, TaskState.SUCCEEDED)
+            if read_again():
+                return
             if (
                 generation == self._generation
                 and result.project_id == requested_project_id
@@ -125,21 +158,29 @@ class SummaryRecordingController(QObject):
 
         def failed(tid: str, error: object) -> None:
             self._finish(tid, TaskState.FAILED)
-            if generation != self._generation:
+            if read_again() or generation != self._generation:
                 return
             self.operation_failed.emit(tid, error)
             self.error_occurred.emit(error)
 
         self.task_state_changed.emit(task_id, TaskState.RUNNING)
-        handle = self._runner.submit(
-            lambda: self._management_port.get_recording_deletion_preview(
-                requested_project_id, requested_recording_id
-            ),
-            task_id=task_id,
-            on_succeeded=succeeded,
-            on_failed=failed,
-        )
+        self._preview_reads[key] = None
+        try:
+            handle = self._runner.submit(
+                lambda: port.get_recording_deletion_preview(
+                    requested_project_id, requested_recording_id
+                ),
+                task_id=task_id,
+                on_succeeded=succeeded,
+                on_failed=failed,
+                on_cancelled=cancelled,
+            )
+        except Exception:
+            self._preview_reads.pop(key, None)
+            raise
         self._handles[task_id] = handle
+        if key in self._preview_reads:  # still running (a runner may finish at once)
+            self._preview_handles[key] = handle
         return handle
 
     def load_source_artifact_inventory(

@@ -123,6 +123,11 @@ def draw_semantic_annotations(
         painter.drawText(point + QPointF(8, -8), str(label))
 
 
+# A reviewer made these decisions, so the automatic match score no longer applies.
+_MANUAL_AOI_STATUSES = frozenset({"MANUAL", "MANUAL_AOI", "MANUAL_ASSIGNED"})
+_MANUAL_STATUSES = _MANUAL_AOI_STATUSES | {"MANUAL_UNASSIGNED", "NON_FIXATION", "MANUAL_NON_FIXATION"}
+
+
 def draw_mapping_result_annotations(
     painter: QPainter,
     annotations: Iterable[Any],
@@ -176,7 +181,9 @@ def draw_mapping_result_annotations(
                 confidence_value = None
             if confidence_value is not None:
                 confidence_label = f"{confidence_value:.0%}"
-        if status in {"MATCHED", "AUTO", "ASSIGNED"}:
+        if status in _MANUAL_STATUSES:
+            confidence_label = QCoreApplication.translate("FrameOverlayPainter", "Manually confirmed")
+        if status in {"MATCHED", "AUTO", "ASSIGNED"} or status in _MANUAL_AOI_STATUSES:
             accent = QColor("#22C55E")
         elif status in {"MATCHED_LOW", "AMBIGUOUS"}:
             accent = QColor("#F59E0B")

@@ -50,7 +50,7 @@ class V01SummaryRecordingAdapter(SummaryRecordingPort):
         self,
         project_id: str,
         *,
-        limit: int = 500,
+        limit: int | None = None,
         offset: int = 0,
     ) -> SummaryRecordingsView:
         try:

@@ -9,11 +9,11 @@ HMET Analyzer 的可选 Rust 计算加速内核（规划见 `docs/architecture/R
 
 | 算子 | Python 调用位置 | 阶段 |
 |---|---|---|
-| `ivt_spatial_classify` | `headgaze_v01/events/ivt_spatial.py` | R1 |
-| `ivt_angular_classify` | `headgaze_v01/events/ivt_angular.py` | R1 |
-| `windowed_statistics` | `headgaze_v01/preprocessing/smoothing.py`（`_windowed_statistics`，仅已排序 `all_t`） | R2 |
-| `gap_within_max_mask` | `headgaze_v01/preprocessing/interpolation.py`（`max_gap_ms` 过滤，仅已排序 `t_valid`） | R2 |
-| `match_sorted_exact` | `headgaze_v01/preprocessing/interpolation.py`（回写索引查找，仅已排序 int64 `t_session_us`） | R2 |
+| `ivt_spatial_classify` | 不再使用，事件检测改用 Python | R1 |
+| `ivt_angular_classify` | 不再使用，事件检测改用 Python | R1 |
+| `windowed_statistics` | 不再使用，预处理改用 Python | R2 |
+| `gap_within_max_mask` | 预处理流程 2.0 起不再使用，仅为兼容保留 | R2 |
+| `match_sorted_exact` | 预处理流程 2.0 起不再使用，仅为兼容保留 | R2 |
 | `rle_encode_mask` | `headgaze_v01/application/aoi/rle.py`（`encode_mask`，任意步长的二维 bool/uint8） | R4 |
 | `rle_decode_counts` | `headgaze_v01/application/aoi/rle.py`（`decode_mask` 计数段；超出标准格式或 i64 范围返回 `None` 交由 NumPy） | R4 |
 | `mask_bbox_area` | `headgaze_v01/application/aoi/geometry.py`（`mask_to_bbox`、`mask_area`；二维 bool/uint8） | R4 |
@@ -36,10 +36,10 @@ python -m maturin develop --release
 ## 等价性验证
 
 ```bat
-software\scripts\dev_env.bat pytest tests/unit/events tests/unit/test_native_loader.py -q
+software\scripts\dev_env.bat pytest tests/unit/aoi/test_aoi_native_equivalence.py tests/unit/test_native_loader.py -q
 ```
 
-所有数值等价测试都会同时覆盖 `python` 与 `native` 两条路径；未编译本扩展时，`native` 用例会自动跳过。
+这些测试会对比 AOI 计算的 Rust 和 NumPy 结果，并检查 Rust 无法使用时能否改用 NumPy。没有编译扩展时，需要它的测试会自动跳过。
 
 ## Windows 安装包集成
 

@@ -26,14 +26,25 @@ from headgaze_v01.application.asset_download_service import (
     DownloadProgress,
     DownloadResult,
     download_file,
+    local_disk_error_reason,
     probe_directory_writable,
 )
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 from headgaze_v01.application.asset_paths import (
     resolve_third_party_component_root,
     software_root,
 )
 
 logger = logging.getLogger(__name__)
+
+_GH = "https://github.com/"
+_LABEL_LICENSE = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "License text"))
+_LABEL_DUST3R = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "DUSt3R license"))
+_LABEL_CROCO = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "CroCo license"))
+_LABEL_CCTORCH = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "cctorch license"))
+_LABEL_PYTORCH = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "PyTorch license"))
+_LABEL_TORCHVISION = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "torchvision license"))
+_LABEL_NVIDIA = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "NVIDIA CUDA terms"))
 
 _CORE_FILE = "cutie/inference/inference_core.py"
 CUTIE_EDITS: tuple[tuple[str, str, str | None], ...] = (
@@ -115,6 +126,10 @@ class ThirdPartySourceEntry:
     # installed outside HMET (e.g. pip-installed ultralytics or ffmpeg on PATH).
     fallback_modules: tuple[str, ...] = ()
     fallback_executables: tuple[str, ...] = ()
+    # (label, https URL) pairs for the upstream licence pages.
+    license_links: tuple[tuple[str, str], ...] = ()
+    # How the bytes arrive: "source_archive" | "release_build" | "wheel".
+    delivery: str = "source_archive"
 
     @property
     def primary_download_url(self) -> str:
@@ -158,14 +173,19 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("sam2/build_sam.py", "setup.py"),
         license="Apache-2.0 / BSD-3-Clause",
         upstream_repo_url="https://github.com/facebookresearch/sam2",
-        license_summary=(
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
             "SAM 2 source is licensed under Apache-2.0 (bundled cctorch under "
-            "BSD-3-Clause); upstream LICENSE files are preserved."
-        ),
+            "BSD-3-Clause); upstream LICENSE files are preserved.",
+        )),
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=False,
         note="Interactive Frame & Photo AOI segmentation package.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE"),
+            (_LABEL_CCTORCH, _GH + "facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE_cctorch"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="dinov2",
@@ -183,14 +203,18 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("hubconf.py",),
         license="Apache-2.0 (source)",
         upstream_repo_url="https://github.com/facebookresearch/dinov2",
-        license_summary=(
-            "DINOv2 repository code is licensed under Apache-2.0; pretrained "
-            "weights remain governed by their upstream weights license."
-        ),
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
+            "Both the DINOv2 repository code and its pretrained weights are licensed "
+            "under Apache-2.0; upstream license and copyright notices are preserved.",
+        )),
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=False,
         note="Local torch.hub backbone source for AOI Mapping V3 & localization.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/LICENSE"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="lightglue",
@@ -207,11 +231,14 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("lightglue/__init__.py",),
         license="Apache-2.0",
         upstream_repo_url="https://github.com/cvg/LightGlue",
-        license_summary="Licensed under Apache-2.0; upstream LICENSE file is preserved.",
+        license_summary=CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; upstream LICENSE file is preserved.")),
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=False,
         note="Keypoint correspondence source module for AOI matching.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "cvg/LightGlue/blob/eb42fee2d71449efb0aa5c10549752b5d75384d8/LICENSE"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="cutie",
@@ -229,14 +256,18 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("cutie/inference/inference_core.py",),
         license="MIT",
         upstream_repo_url="https://github.com/hkchengrex/Cutie",
-        license_summary=(
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
             "Licensed under MIT; upstream LICENSE is preserved and HMET's "
-            "memory-reset inference patches are applied automatically."
-        ),
+            "memory-reset inference patches are applied automatically.",
+        )),
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=False,
         note="Dense video object segmentation & tracking source.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="mast3r",
@@ -266,15 +297,21 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("mast3r/model.py", "dust3r/dust3r/model.py"),
         license="CC BY-NC-SA 4.0",
         upstream_repo_url="https://github.com/naver/mast3r",
-        license_summary=(
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
             "MASt3R, DUSt3R, and CroCo are licensed under CC BY-NC-SA 4.0 "
-            "(non-commercial research only, attribution & share-alike required; "
-            "LICENSE/NOTICE files preserved)."
-        ),
+            "(non-commercial use only, attribution & share-alike required; "
+            "LICENSE/NOTICE files preserved).",
+        )),
         commercial_use_allowed=False,
         redistribution_allowed=True,
         require_explicit_consent=True,
         note="3D multi-view geometry source required for Video Sync MASt3R modes.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/LICENSE"),
+            (_LABEL_DUST3R, _GH + "naver/dust3r/blob/3cc8c88c413bb9e34c41db0e0eef99c2ee010b12/LICENSE"),
+            (_LABEL_CROCO, _GH + "naver/croco/blob/d7de0705845239092414480bd829228723bf20de/LICENSE"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="co-tracker",
@@ -291,14 +328,18 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("cotracker/__init__.py",),
         license="CC BY-NC 4.0",
         upstream_repo_url="https://github.com/facebookresearch/co-tracker",
-        license_summary=(
-            "CoTracker3 is licensed under CC BY-NC 4.0 (non-commercial research "
-            "only, attribution required; LICENSE.md preserved)."
-        ),
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
+            "CoTracker3 is licensed under CC BY-NC 4.0 (non-commercial use "
+            "only, attribution required; LICENSE.md preserved).",
+        )),
         commercial_use_allowed=False,
         redistribution_allowed=True,
         require_explicit_consent=True,
         note="Point tracking source for optical-flow gaze transfer.",
+        license_links=(
+            (_LABEL_LICENSE, _GH + "facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="ultralytics",
@@ -315,16 +356,20 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("ultralytics/__init__.py",),
         license="AGPL-3.0",
         upstream_repo_url="https://github.com/ultralytics/ultralytics",
-        license_summary=(
-            "Ultralytics YOLO is licensed under AGPL-3.0; commercial use requires an "
-            "Ultralytics Enterprise license. HMET does not ship it: it is downloaded "
-            "from the official repository when you click Download."
-        ),
-        commercial_use_allowed=False,
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
+            "Licensed under AGPL-3.0. The license does not forbid commercial use but "
+            "carries source-sharing obligations. Ultralytics requires an Enterprise "
+            "License if the whole project is not open-sourced.",
+        )),
+        commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=True,
         note="Runtime for YOLO instance segmentation in Frame & Photo AOI.",
         fallback_modules=("ultralytics",),
+        license_links=(
+            (_LABEL_LICENSE, _GH + "ultralytics/ultralytics/blob/0056e6ce142bac683f712284d6ab135b34193f03/LICENSE"),
+        ),
     ),
     ThirdPartySourceEntry(
         component_id="ffmpeg",
@@ -342,16 +387,19 @@ _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
         check_files=("bin/ffmpeg.exe", "bin/ffprobe.exe"),
         license="GPL-3.0",
         upstream_repo_url="https://www.gyan.dev/ffmpeg/builds/",
-        license_summary=(
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
             "FFmpeg 7.1.1 essentials build by gyan.dev, licensed under GPL-3.0 "
             "(includes x264/x265). HMET runs it as a separate program for video "
-            "decoding and does not ship it."
-        ),
+            "decoding and does not ship it.",
+        )),
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=True,
         note="Video decoding and probing tools (ffmpeg, ffprobe).",
         fallback_executables=("ffmpeg", "ffprobe"),
+        license_links=((_LABEL_LICENSE, "https://www.gnu.org/licenses/gpl-3.0.html"),),
+        delivery="release_build",
     ),
 )
 
@@ -386,11 +434,17 @@ _PYTORCH_BUILDS: dict[str, dict[str, object]] = {
     },
 }
 
-_PYTORCH_LICENSE_SUMMARY = (
+_PYTORCH_CUDA_SUMMARY = CoreText(QT_TRANSLATE_NOOP(
+    "HeadGazeCore",
     "PyTorch and torchvision are licensed under BSD-3-Clause. CUDA builds include "
     "NVIDIA CUDA and cuDNN runtime libraries under the NVIDIA license terms shipped "
-    "in the wheel."
-)
+    "in the wheel.",
+))
+_PYTORCH_CPU_SUMMARY = CoreText(QT_TRANSLATE_NOOP(
+    "HeadGazeCore",
+    "PyTorch and torchvision are licensed under BSD-3-Clause; upstream license "
+    "files are preserved.",
+))
 _PYTORCH_NOTE = (
     "Deep-learning runtime for AOI mapping, video sync and tracking. The build is "
     "chosen for this computer's GPU; restart HMET after the download."
@@ -459,6 +513,13 @@ def _pytorch_entry(variant: str) -> ThirdPartySourceEntry:
         "include": ("*",),
         "strip_top_dir": False,
     }
+    is_cuda = variant != "cpu"
+    links: list[tuple[str, str]] = [
+        (_LABEL_PYTORCH, "https://github.com/pytorch/pytorch/blob/v2.14.0/LICENSE"),
+        (_LABEL_TORCHVISION, "https://github.com/pytorch/vision/blob/v0.29.0/LICENSE"),
+    ]
+    if is_cuda:
+        links.append((_LABEL_NVIDIA, "https://docs.nvidia.com/cuda/eula/index.html"))
     return ThirdPartySourceEntry(
         component_id="pytorch",
         name=str(build["name"]),
@@ -482,14 +543,16 @@ def _pytorch_entry(variant: str) -> ThirdPartySourceEntry:
         ),
         relative_root="runtime/pytorch",
         check_files=("site-packages/torch/__init__.py", "site-packages/torchvision/__init__.py"),
-        license="BSD-3-Clause",
+        license="BSD-3-Clause / NVIDIA" if is_cuda else "BSD-3-Clause",
         upstream_repo_url="https://pytorch.org",
-        license_summary=_PYTORCH_LICENSE_SUMMARY,
+        license_summary=_PYTORCH_CUDA_SUMMARY if is_cuda else _PYTORCH_CPU_SUMMARY,
         commercial_use_allowed=True,
         redistribution_allowed=True,
         require_explicit_consent=True,
         note=_PYTORCH_NOTE,
         fallback_modules=("torch", "torchvision"),
+        license_links=tuple(links),
+        delivery="wheel",
     )
 
 
@@ -833,7 +896,7 @@ def download_third_party_source(
         return DownloadResult(
             ok=False,
             dest_path=None,
-            reason="network_error",
+            reason=local_disk_error_reason(error) or "network_error",
             message=f"Failed extracting {entry.name}: {error}",
         )
     finally:

@@ -26,6 +26,7 @@ from hmet_analyzer.application.dto.analysis import (
     PreprocessingRunSummaryView,
     ProvenanceView,
 )
+from hmet_analyzer.application.core_text import translate_core
 from hmet_analyzer.application.dto.common import CapabilityState, ProgressSink, ProgressView
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.application.ports.analysis_port import PreprocessingPort
@@ -65,6 +66,9 @@ def to_v01_preprocessing_config(view: PreprocessingConfigView) -> PreprocessingC
     validity = ValidityFilterConfig(
         enabled=view.validity_filter_enabled,
         method="gaze_valid" if view.validity_filter_enabled and view.validity_filter_method == "gaze_valid" else "none",
+        exclude_blinks=view.exclude_blinks,
+        blink_padding_ms=view.blink_padding_ms,
+        exclude_out_of_frame=view.exclude_out_of_frame,
     )
     smoothing_fields: dict[str, Any] = {
         "window_ms": view.smoothing_window_ms if view.smoothing_enabled else None,
@@ -113,6 +117,9 @@ def _from_v01_preprocessing_config(config: PreprocessingConfig) -> Preprocessing
         interpolation_params=(
             _config_fields_to_params(interpolation, _INTERPOLATION_PARAM_FIELDS) if interpolation.enabled else {}
         ),
+        exclude_blinks=validity.exclude_blinks,
+        blink_padding_ms=validity.blink_padding_ms,
+        exclude_out_of_frame=validity.exclude_out_of_frame,
     )
 
 
@@ -121,24 +128,24 @@ def _to_method_view(method: Any) -> PreprocessingMethodView:
     return PreprocessingMethodView(
         stage=str(method.stage),
         method_id=str(method.method_id),
-        display_name=str(method.display_name),
-        description=str(method.description or ""),
+        display_name=str(translate_core(method.display_name)),
+        description=str(translate_core(method.description) or ""),
         parameters=tuple(
             PreprocessingParameterView(
                 name=str(p.name),
-                label=str(p.label),
+                label=str(translate_core(p.label)),
                 kind=str(p.kind),
-                unit=p.unit,
+                unit=translate_core(p.unit),
                 default=p.default,
                 minimum=p.minimum,
                 maximum=p.maximum,
                 required=bool(p.required),
-                description=str(p.description or ""),
+                description=str(translate_core(p.description) or ""),
             )
             for p in method.parameters
         ),
         available=bool(method.available),
-        unavailable_reason=method.unavailable_reason,
+        unavailable_reason=translate_core(method.unavailable_reason),
     )
 
 
@@ -157,12 +164,16 @@ class V01PreprocessingAdapter(PreprocessingPort):
         issues: list[UserError] = []
         try:
             to_v01_preprocessing_config(config)
-        except (ValidationError, ValueError) as e:
+        except ValueError as e:  # includes pydantic's ValidationError
+            # Show the reason only, not pydantic's dump of the whole input.
+            reason = str(e)
+            if isinstance(e, ValidationError) and e.errors():
+                reason = str(e.errors()[0].get("msg") or reason).removeprefix("Value error, ")
             issues.append(
                 UserError(
                     code="INVALID_PREPROCESSING_CONFIG",
                     title=QCoreApplication.translate("V01PreprocessingAdapter", "Invalid preprocessing configuration"),
-                    message=str(e),
+                    message=QCoreApplication.translate("V01PreprocessingAdapter", "Check the preprocessing settings: {reason}").format(reason=reason),
                     retryable=True,
                 )
             )

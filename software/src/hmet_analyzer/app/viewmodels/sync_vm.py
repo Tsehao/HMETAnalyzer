@@ -119,6 +119,7 @@ class SyncViewModel(PageViewModel):
     mapping_requested = Signal()
     batch_mapping_requested = Signal(object)
     mapping_cancel_requested = Signal()
+    MAPPING_CANCEL_SLOW_MS = 10_000
     alignment_requested = Signal(object)
     alignment_cancel_requested = Signal()
     batch_alignment_requested = Signal(object, object)
@@ -151,6 +152,7 @@ class SyncViewModel(PageViewModel):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
+        self._errors: dict[str, str] = {"task": "", "video": "", "overlay": ""}
         self._scene_video_item: Any = None
         self._external_video_item: Any = None
         self._last_scene_presentation: Any = None
@@ -224,6 +226,10 @@ class SyncViewModel(PageViewModel):
 
         self._mapping_running = False
         self._mapping_cancelling = False
+        self._mapping_cancel_timer = QTimer(self)
+        self._mapping_cancel_timer.setSingleShot(True)
+        self._mapping_cancel_timer.setInterval(self.MAPPING_CANCEL_SLOW_MS)
+        self._mapping_cancel_timer.timeout.connect(self._on_mapping_cancel_slow)
         self._mapping_progress = 0.0
         self._has_mapping = False
         self._has_analysis_source = False
@@ -277,9 +283,46 @@ class SyncViewModel(PageViewModel):
     def eventFilter(self, *_args: Any) -> bool:  # noqa: N802
         return False
 
+    # --- Messages, kept per source: one success never hides another problem ---
+    def _set_source_error(self, source: str, message: Any) -> None:
+        self._errors[source] = _error_text(message) if message else ""
+        super().set_error(next((text for text in self._errors.values() if text), ""))
+
+    def set_error(self, message: Any) -> None:
+        """Set the alignment, mapping or dataset message; an empty one clears it."""
+        self._set_source_error("task", message)
+
+    def forget_sync_results(self, recording_id: str, *, alignment_deleted: bool) -> None:
+        """Drop deleted results; the controller reads what is left."""
+        rec_id = str(recording_id or "")
+        if alignment_deleted:
+            self._alignments_by_recording.pop(rec_id, None)
+            self._confirmed_alignments.pop(rec_id, None)
+        else:
+            self._auto_source_ids.discard(rec_id)
+            if rec_id in self._sync_statuses:
+                self._sync_statuses[rec_id] = {**self._sync_statuses[rec_id], "has_mapping": False}
+        if rec_id == self._selected_recording_id:
+            self.clear_error()
+            if not alignment_deleted and not self._mapping_running:
+                self._has_mapping = False
+                self._has_analysis_source = False
+                self._gaze_transfer_state = None
+                self._gaze_transfer_state_text = "Not run"
+                self._paint_external()
+            if not self._alignment_running:
+                self._render_active_alignment()
+                if self._alignment_state == "none":
+                    self._set_status(self.tr("Both videos are ready. Run time alignment."))
+        self._apply_sync_status_rows()
+        self._emit_run_scope_changed()
+
     def select_recording(self, recording_id: str | None) -> None:
         target = str(recording_id or "")
         if target:
+            if target != self._selected_recording_id:
+                for source in tuple(self._errors):
+                    self._set_source_error(source, "")
             self._selected_recording_id = target
             self._sync_selected_index()
             self._emit_run_scope_changed()
@@ -724,6 +767,7 @@ class SyncViewModel(PageViewModel):
         frame = getattr(presentation, "frame", None)
         if frame is None:
             return
+        self._set_source_error("video", "")
         self._last_external_presentation = presentation
         self._external_frame = max(0, int(getattr(frame, "frame_index", 0)))
         self._paint_external()
@@ -861,6 +905,7 @@ class SyncViewModel(PageViewModel):
 
     # --- Settings and task state ---------------------------------------
     def set_gaze_transfer_state(self, state: Any) -> None:
+        self._set_source_error("overlay", "")
         self._gaze_transfer_state = state
         if state is None:
             self._gaze_transfer_state_text = "Not run"
@@ -891,8 +936,9 @@ class SyncViewModel(PageViewModel):
         self.createFullExternalSource()
 
     def set_external_error(self, message: Any) -> None:
-        if message:
-            self.set_error(_error_text(message))
+        # A video frame that arrives later says nothing about the gaze overlay.
+        overlay = getattr(message, "code", "") == "EXTERNAL_GAZE_LOAD_FAILED"
+        self._set_source_error("overlay" if overlay else "video", message)
 
     def set_settings(self, settings: Any) -> None:
         if settings is None:
@@ -911,6 +957,7 @@ class SyncViewModel(PageViewModel):
         self.mappingChanged.emit()
 
     def set_mapping_started(self, *_args: Any) -> None:
+        self.clear_error()
         self._mapping_running = True
         self._mapping_cancelling = False
         self._mapping_progress = 0.0
@@ -939,8 +986,16 @@ class SyncViewModel(PageViewModel):
                 message, message or str(getattr(progress, "stage", "") or "Running…")
             )
         )
-        self._set_status(f"{prefix}{text} · {self._mapping_progress * 100.0:.0f}%")
+        if not self._mapping_cancelling:  # Late progress must not hide the cancel message.
+            self._set_status(f"{prefix}{text} · {self._mapping_progress * 100.0:.0f}%")
         self.mappingChanged.emit()
+
+    def _on_mapping_cancel_slow(self) -> None:
+        if self._mapping_running and self._mapping_cancelling:
+            self._set_status(self.tr(
+                "Still cancelling: the current step has not returned. Loading a model can take a minute; "
+                "a slow or disconnected drive can also cause this. You can keep waiting or close the app."
+            ))
 
     def set_mapping_finished(self, result: Any = None) -> None:
         self._mapping_running = False
@@ -954,6 +1009,7 @@ class SyncViewModel(PageViewModel):
             self.set_gaze_transfer_state(result)
         if status == "completed":
             if is_current:
+                self.clear_error()
                 self._has_mapping = True
                 self._gaze_transfer_state_text = "Completed"
             if rec_id in self._mapping_requested_ids:
@@ -1028,6 +1084,7 @@ class SyncViewModel(PageViewModel):
         self._task_progress = -1.0
         status = _val(result, "status")
         if status == "success" or (status is None and result is not None):
+            self.clear_error()
             self._has_analysis_source = True
             self._has_mapping = True
             self._dataset_materialized_text = str(
@@ -1111,6 +1168,7 @@ class SyncViewModel(PageViewModel):
             self._set_status(self.tr("Review the alignment, then confirm it{suffix}").format(suffix=suffix))
 
     def set_alignment_started(self, *_args: Any) -> None:
+        self.clear_error()
         self._alignment_running = True
         self._alignment_cancelling = False
         self._alignment_stage = "prepare"
@@ -1152,6 +1210,7 @@ class SyncViewModel(PageViewModel):
             if recording_id:
                 self._alignments_by_recording[recording_id] = result
             if not recording_id or recording_id == self._selected_recording_id:
+                self.clear_error()
                 self._show_alignment(result)
         elif self._alignment_state == "running":
             self._render_active_alignment()
@@ -1196,6 +1255,7 @@ class SyncViewModel(PageViewModel):
             self._apply_sync_status_rows()
             self.recordingsChanged.emit()
             if recording_id == self._selected_recording_id:
+                self.clear_error()
                 self._show_alignment(result)
                 self._rebuild_trust_segments()
                 self._paint_external()
@@ -1429,12 +1489,11 @@ class SyncViewModel(PageViewModel):
     @Property(str, notify=alignmentChanged)
     def alignmentStateText(self) -> str:
         return {
-            "none": "Not aligned",
-            "running": "Aligning",
-            "saving": "Saving",
-            "review": "Needs review",
-            "confirmed": "Confirmed",
-        }.get(self._alignment_state, "Not aligned")
+            "running": self.tr("Aligning"),
+            "saving": self.tr("Saving"),
+            "review": self.tr("Needs review"),
+            "confirmed": self.tr("Confirmed"),
+        }.get(self._alignment_state, self.tr("Not aligned"))
 
     @Property(str, notify=alignmentChanged)
     def alignmentStateTone(self) -> str:
@@ -1721,6 +1780,10 @@ class SyncViewModel(PageViewModel):
         if self._dataset_saving:
             return self.tr("Building…")
         return self.tr("Rebuild source") if self._has_analysis_source else self.tr("Create source")
+
+    @Property(bool, notify=mappingChanged)
+    def datasetSaving(self) -> bool:
+        return self._dataset_saving
 
     @Property(str, notify=mappingChanged)
     def gazeTransferStateText(self) -> str:
@@ -2184,6 +2247,7 @@ class SyncViewModel(PageViewModel):
         if alignment is None:
             return
         self._ensure_recording_checked_when_empty(alignment.recording_id)
+        self.clear_error()
         self._alignment_confirming = True
         self._alignment_state = "saving"
         self._set_status(self.tr("Saving the confirmed frame correspondence…"))
@@ -2239,6 +2303,7 @@ class SyncViewModel(PageViewModel):
             if not self._mapping_cancelling:
                 self._mapping_cancelling = True
                 self._set_status(self.tr("Cancelling after the current model step…"))
+                self._mapping_cancel_timer.start()
                 self.mappingChanged.emit()
                 self.mapping_cancel_requested.emit()
         elif not self.selected_recording_ids():
@@ -2280,7 +2345,9 @@ class SyncViewModel(PageViewModel):
     @Slot()
     def createFullExternalSource(self) -> None:
         if self.canCreateSource:
+            self.clear_error()
             self._dataset_saving = True
+            self._task_progress = 0.0
             self._set_status(self.tr("Building the external analysis source…"))
             self.mappingChanged.emit()
             self.save_dataset_requested.emit()
@@ -2291,5 +2358,5 @@ class SyncViewModel(PageViewModel):
 
     @Slot()
     def manageVersions(self) -> None:
-        """Open the data panel on the external-camera source, where sync results are stored."""
-        request_data_manager(self._selected_recording_id, (), "external")
+        """Open the data panel, which lists the time alignment and synced datasets."""
+        request_data_manager(self._selected_recording_id)

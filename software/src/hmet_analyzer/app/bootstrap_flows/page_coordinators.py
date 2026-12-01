@@ -738,15 +738,13 @@ class EventsCoordinator(PageCoordinator):
         controller.event_completed.connect(
             lambda _run: host._refresh_sync_preview_sources()
         )
-        controller.event_completed.connect(
-            lambda _run: host._refresh_overview() if callable(getattr(host, "_refresh_overview", None)) else None
-        )
         controller.progress_changed.connect(workspace.event_detection_page.set_progress)
         controller.task_state_changed.connect(
             workspace.event_detection_page.set_task_state
         )
-        controller.error_occurred.connect(
-            workspace.event_detection_page.set_error
+        # ``error_occurred`` also carries background errors of other pages.
+        controller.detection_failed.connect(
+            workspace.event_detection_page.set_detection_failed
         )
         controller.eligibility_loaded.connect(
             workspace.set_recordings
@@ -758,7 +756,7 @@ class EventsCoordinator(PageCoordinator):
         controller.group_qa_loaded.connect(
             lambda _summary: host._refresh_sync_preview_sources()
         )
-        controller.task_state_changed.connect(host._refresh_sync_after_analysis_task)
+        controller.task_state_changed.connect(host._refresh_after_detection_task)
         page = workspace.event_detection_page
         page.run_selected.connect(controller.select_event_run)
         page.run_selected.connect(host._load_event_playback_artifacts)

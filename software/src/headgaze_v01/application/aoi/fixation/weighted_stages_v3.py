@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import cv2
 import numpy as np
@@ -295,6 +295,12 @@ def build_phase2_rois_v3(
     return rois
 
 
+def _is_automatic_source(row: Mapping[str, Any]) -> bool:
+    """True for detector proposals; gaze prompts and saliency rings are built around the gaze."""
+    source = str(row["proposal_source"])
+    return "GAZE_CONDITIONED" not in source and source != "GAZE_SALIENCY"
+
+
 def spatial_shortlist_v3(
     phase4_results: Sequence[dict[str, Any]],
     config: WeightedMappingV3Config,
@@ -396,7 +402,7 @@ def spatial_shortlist_v3(
         automatic = [
             row
             for row in ranked
-            if "GAZE_CONDITIONED" not in str(row["proposal_source"])
+            if _is_automatic_source(row)
             and str(row["region_id"]) not in retained_ids
             and row["normalized_gaze_to_mask_distance"]
             <= config.automatic_source_max_normalized_distance
@@ -411,7 +417,7 @@ def spatial_shortlist_v3(
             if region_id in final_ids:
                 continue
             if (
-                "GAZE_CONDITIONED" not in str(row["proposal_source"])
+                _is_automatic_source(row)
                 and row["normalized_gaze_to_mask_distance"]
                 > config.automatic_source_max_normalized_distance
             ):

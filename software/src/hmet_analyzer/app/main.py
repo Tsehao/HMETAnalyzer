@@ -2,6 +2,7 @@
 
 import os
 import sys
+import threading
 from time import perf_counter
 
 from PySide6.QtCore import QEventLoop
@@ -61,6 +62,7 @@ def run() -> None:
     )
 
     exit_code = 1
+    force_exit = False
     # Sentinel so the failure path can abort the splash even when startup
     # failed before the splash was created.
     splash: HmetSplashScreen | None = None
@@ -150,6 +152,7 @@ def run() -> None:
         )
         exit_code = app.exec()
         log_event("application.event_loop_stopped", "Qt event loop stopped", level="INFO", exit_code=exit_code)
+        force_exit = not window.bootstrap.task_runner.wait_before_exit()
     except Exception as exc:
         log_event(
             "application.startup_failed",
@@ -161,8 +164,16 @@ def run() -> None:
             splash.abort()
         raise
     finally:
+        if force_exit:
+            # Closing the log files can hang on the same drive as the task.
+            watchdog = threading.Timer(10.0, os._exit, args=(exit_code,))
+            watchdog.daemon = True
+            watchdog.start()
         shutdown_logging()
 
+    if force_exit:
+        # A normal exit would wait for the stuck worker without a timeout.
+        os._exit(exit_code)
     sys.exit(exit_code)
 
 

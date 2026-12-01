@@ -156,6 +156,18 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
 
         return self._engine.recordings_signature(recs_dir, on_error=_on_scan_error)
 
+    def refresh_recording_choices(self, project_id: str) -> list[RecordingVideoChoiceView]:
+        """Read the choices again; the cache key does not cover sync results."""
+        with _CHOICES_LOCK:
+            flight_lock = _CHOICES_FLIGHT_LOCKS.setdefault(project_id, threading.Lock())
+        # Wait for a running read, so it cannot put its older answer back.
+        with flight_lock:
+            with _CHOICES_LOCK:
+                for old_key in tuple(_CHOICES_CACHE):
+                    if old_key[0] == project_id:
+                        _CHOICES_CACHE.pop(old_key, None)
+        return self.list_recording_choices(project_id)
+
     def list_recording_choices(self, project_id: str) -> list[RecordingVideoChoiceView]:
         recs_dir = self._engine.recordings_dir(project_id)
 

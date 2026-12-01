@@ -48,6 +48,7 @@ from PySide6.QtWidgets import (
 )
 
 from hmet_analyzer.app.application_icon import application_icon, install_application_icon
+from hmet_analyzer.app.controllers.download_queue_controller import DownloadQueueController
 from hmet_analyzer.app.i18n import AppLanguage, LanguageManager, normalize_language
 from hmet_analyzer.app.navigation.route_ids import PrimaryRoute
 from hmet_analyzer.app.navigation.router import Router
@@ -615,6 +616,95 @@ class _SandboxDataManager(QObject):
         self._vm.set_summary_recordings(self._recordings)
 
 
+class _SandboxDownloader(QObject):
+    """Simulated batch downloader: timers only, no network and no files.
+
+    Each item takes 1-4 s; an unknown size (0) reports a total of 0 while the
+    bytes still climb, then 600 ms of verifying and extracting.  With
+    ``HMET_SANDBOX_FAIL_ONCE=1`` the first item fails with ``network_error``
+    halfway, so retry can be tried.
+    """
+
+    bytes_changed = Signal(str, str, object, object)
+    result = Signal(str, bool, str, str)
+
+    _TICK_MS = 100
+    _UNKNOWN_SIZE_TARGET_BYTES = 60 * 1024 * 1024
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._fail_once = os.environ.get("HMET_SANDBOX_FAIL_ONCE", "").strip() == "1"
+        self._failed_once = False
+        self._key = ""
+        self._total = 0
+        self._target = 0
+        self._phase = ""
+        self._elapsed_ms = 0
+        self._download_ms = 1000
+        self._cancel = False
+        self._fail_now = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(self._TICK_MS)
+        self._timer.timeout.connect(self._tick)
+
+    def start(self, item: Any) -> bool:
+        if self._key:
+            return False
+        size = int(getattr(item, "size_bytes", 0) or 0)
+        self._key = str(item.key)
+        self._total = size
+        self._target = size if size > 0 else self._UNKNOWN_SIZE_TARGET_BYTES
+        self._phase = "downloading"
+        self._elapsed_ms = 0
+        self._cancel = False
+        # Fixed per key, so repeated runs look the same.
+        self._download_ms = 1000 + (sum(ord(ch) for ch in self._key) * 37) % 3000
+        self._fail_now = self._fail_once and not self._failed_once
+        if self._fail_now:
+            self._failed_once = True
+        self._timer.start()
+        self.bytes_changed.emit(self._key, "downloading", 0, self._total)
+        return True
+
+    def cancel(self) -> bool:
+        if not self._key:
+            return False
+        self._cancel = True
+        return True
+
+    def _tick(self) -> None:
+        self._elapsed_ms += self._TICK_MS
+        if self._cancel:
+            self._finish(False, "cancelled", "Download cancelled by user.")
+            return
+        if self._phase == "downloading":
+            fraction = min(1.0, self._elapsed_ms / float(self._download_ms))
+            if self._fail_now and fraction >= 0.5:
+                self._finish(False, "network_error", "Simulated network interruption (sandbox).")
+                return
+            self.bytes_changed.emit(self._key, "downloading", int(self._target * fraction), self._total)
+            if fraction >= 1.0:
+                self._phase = "verifying"
+                self._elapsed_ms = 0
+            return
+        if self._phase == "verifying" and self._elapsed_ms >= 300:
+            self._phase = "extracting"
+            self._elapsed_ms = 0
+        if self._phase == "verifying":
+            self.bytes_changed.emit(self._key, "verifying", self._target, self._total)
+            return
+        self.bytes_changed.emit(self._key, "extracting", self._target, self._total)
+        if self._elapsed_ms >= 300:
+            self._finish(True, "ok", "Downloaded and verified (sandbox).")
+
+    def _finish(self, ok: bool, reason: str, message: str) -> None:
+        key = self._key
+        self._timer.stop()
+        self._key = ""
+        self._phase = ""
+        self.result.emit(key, ok, reason, message)
+
+
 class SandboxBootstrap(QObject):
     """Pure-UI workspace assembly without Core engine or disk I/O."""
 
@@ -650,10 +740,24 @@ class SandboxBootstrap(QObject):
             StatisticsViewModel(),
         )
 
+        self.sandbox_downloader = _SandboxDownloader(self)
+        self.download_queue = DownloadQueueController(
+            start=self.sandbox_downloader.start,
+            cancel=self.sandbox_downloader.cancel,
+            parent=self,
+        )
+        self.sandbox_downloader.bytes_changed.connect(self.download_queue.on_bytes)
+        # Connected before the queue, so the link exists when the queue reports the state change.
+        self.sandbox_downloader.result.connect(self._on_sandbox_download_result)
+        self.sandbox_downloader.result.connect(self.download_queue.on_result)
+
         settings_vm = SettingsViewModel(
             self.language_manager,
             engine_storage_path="F:/HMET_Demo_Workspace/projects",
+            download_queue=self.download_queue,
+            consent_recorder=lambda record: None,
         )
+        self.settings_vm = settings_vm
         settings_vm.language = self.language_manager.language.value
         settings_vm._dirty = False
         settings_vm.set_demo_hardware_snapshot()
@@ -692,6 +796,25 @@ class SandboxBootstrap(QObject):
             self.router.register_route(route, self.stack.addWidget(page))
 
         self._populate_demo_state()
+
+    def _on_sandbox_download_result(self, key: str, ok: bool, _reason: str, _message: str) -> None:
+        """A simulated success leaves a fake link, so the row shows as ready."""
+        if not ok:
+            return
+        vm = self.settings_vm
+        if key.startswith("third_party:"):
+            component_id = key.split(":", 1)[1]
+            vm._third_party_links[component_id] = SimpleNamespace(
+                path=f"F:/HMET_Demo_Workspace/libraries/{component_id}",
+                revision="",
+                installed_at_utc="",
+            )
+            return
+        vm._model_links[key] = SimpleNamespace(
+            path=f"F:/HMET_Demo_Workspace/assets/{key.split(':', 1)[-1]}",
+            sha256_verified=True,
+            linked_at_utc="",
+        )
 
     def _populate_demo_state(self) -> None:
         now = datetime(2026, 11, 18, 9, 30, tzinfo=timezone.utc)
@@ -985,9 +1108,11 @@ class SandboxBootstrap(QObject):
                     "stage": "smoothing",
                     "method_id": "savitzky_golay",
                     "display_name": "Savitzky-Golay",
-                    "available": False,
-                    "unavailable_reason": "reserved",
-                    "parameters": (),
+                    "available": True,
+                    "parameters": (
+                        {"name": "window_ms", "label": "Window length", "kind": "int", "unit": "ms", "default": 60, "minimum": 1, "maximum": 1000, "required": True},
+                        {"name": "poly_order", "label": "Polynomial order", "kind": "int", "default": 2, "minimum": 1, "maximum": 5, "required": False},
+                    ),
                 },
                 {
                     "stage": "interpolation",
@@ -1742,6 +1867,8 @@ class UiSandboxWindow(QMainWindow):
             include_welcome=True,
             parent=self,
         )
+        self.shell_controller.set_download_queue(self.bootstrap.download_queue)
+        self.bootstrap.settings_vm.downloadLaunchRequested.connect(self.shell_controller.launchDownloads)
         self.guide_controller = GuideController(
             store=QSettingsOnboardingStore(QSettings("HMET_Sandbox", "UI_Sandbox")),
             parent=self,
@@ -1960,10 +2087,11 @@ class UiSandboxWindow(QMainWindow):
 
         # Analysis cross-page buttons
         evm = aw.event_detection_page.vm
-        evm.continue_to_preview_requested.connect(lambda: self.shell_controller.activate("aoi-define"))
+        evm.continue_to_preview_requested.connect(lambda: self.shell_controller.activate("sync"))
         evm.pipeline_requested.connect(
             lambda cmd: (
-                evm.set_task_state(TaskState.SUCCEEDED, "demo_evt"),
+                evm.set_task_state("demo_evt", TaskState.RUNNING),
+                evm.set_task_state("demo_evt", TaskState.SUCCEEDED),
                 self._notify(f"Demo event detection finished ({cmd.detector_id})"),
             )
         )
@@ -2016,7 +2144,13 @@ class UiSandboxWindow(QMainWindow):
             )
         )
         rvm.review_session_publish_requested.connect(
-            lambda _: self._notify("Published review version v3 (Sandbox)")
+            lambda _: rvm.apply_review_published(
+                {
+                    "published_version_id": rvm.review_display_version_id or "sandbox",
+                    "published_at_utc": "2026-01-01T09:00:00+00:00",
+                    "total_fixation_count": rvm.fixationCount,
+                }
+            )
         )
 
         rm_vm = aw.run_monitor_page.vm

@@ -37,6 +37,8 @@ import os
 import threading
 from typing import Any, Callable, Iterator, Literal, Mapping, Optional, Union
 
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP
+
 logger = logging.getLogger(__name__)
 
 Stage = Literal["validity", "smoothing", "interpolation"]
@@ -85,6 +87,8 @@ class PreprocessingMethod:
     handler: Optional[Callable[..., Any]]
     available: bool = True
     unavailable_reason: Optional[str] = None
+    # Raise this whenever the method's results change, so old runs are not reused.
+    version: str = "1.0.0"
 
 
 class PreprocessingMethodRegistrationError(ValueError):
@@ -175,117 +179,125 @@ def builtin_preprocessing_methods() -> list[PreprocessingMethod]:
 
     P = PreprocessingParameter
     window_ms = P(
-        name="window_ms", label="Window length", kind="int", unit="ms", default=20,
+        name="window_ms", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Window length"), kind="int", unit="ms", default=20,
         minimum=1, maximum=None, required=True,
-        description="Full time window centred on each sample.",
+        description=QT_TRANSLATE_NOOP("HeadGazeCore", "Full time window centred on each sample."),
     )
     return [
         PreprocessingMethod(
             stage="validity",
             method_id="gaze_valid",
-            display_name="Gaze validity flag",
-            description="Keep samples whose gaze_valid flag equals 1; exclude all others.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Gaze validity flag"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Keep samples whose gaze_valid flag equals 1; exclude all others."),
             parameters=(),
             handler=validity.handle_gaze_valid,
         ),
         PreprocessingMethod(
             stage="smoothing",
             method_id="moving_average",
-            display_name="Moving average",
-            description="Time-windowed mean of valid samples.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Moving average"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Time-windowed mean of valid samples."),
             parameters=(window_ms,),
             handler=smoothing.handle_moving_average,
+            version="2.0.0",
         ),
         PreprocessingMethod(
             stage="smoothing",
             method_id="median",
-            display_name="Median",
-            description="Time-windowed median of valid samples.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Median"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Time-windowed median of valid samples."),
             parameters=(window_ms,),
             handler=smoothing.handle_median,
+            version="2.0.0",
         ),
         PreprocessingMethod(
             stage="smoothing",
             method_id="savitzky_golay",
-            display_name="Savitzky-Golay",
-            description="Savitzky-Golay polynomial smoothing.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Savitzky-Golay"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Fits a short polynomial around each sample, using real sample times."),
             parameters=(
-                window_ms,
                 P(
-                    name="poly_order", label="Polynomial order", kind="int", unit=None,
-                    default=None, minimum=1, maximum=None, required=False,
-                    description="Optional polynomial order; must be a positive integer.",
+                    name="window_ms", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Window length"),
+                    kind="int", unit="ms", default=60, minimum=1, maximum=1000, required=True,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Converted to an odd number of samples for each recording."),
+                ),
+                P(
+                    name="poly_order", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Polynomial order"), kind="int", unit=None,
+                    default=smoothing.DEFAULT_POLY_ORDER, minimum=1, maximum=5, required=False,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "The window must cover at least this number plus 2 samples."),
                 ),
             ),
-            handler=None,
-            available=False,
-            unavailable_reason="not implemented in this version",
+            handler=smoothing.handle_savitzky_golay,
         ),
         PreprocessingMethod(
             stage="smoothing",
             method_id="heuristic",
-            display_name="Heuristic peak filter",
-            description="Look-ahead peak suppression on the x/y sequences.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Heuristic peak filter"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Removes short peaks without delaying the signal."),
             parameters=(
                 P(
-                    name="look_ahead", label="Look-ahead", kind="int", unit="samples",
-                    default=None, minimum=1, maximum=None, required=True,
-                    description="Number of samples to look ahead and behind.",
+                    name="look_ahead", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Look-ahead"), kind="int", unit=QT_TRANSLATE_NOOP("HeadGazeCore", "samples"),
+                    default=1, minimum=1, maximum=None, required=True,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Number of samples to look ahead and behind."),
                 ),
             ),
             handler=smoothing.handle_heuristic,
+            version="2.0.0",
         ),
         PreprocessingMethod(
             stage="smoothing",
             method_id="one_euro",
-            display_name="One Euro filter",
-            description="Adaptive low-pass filter (One Euro) applied per axis at 60 Hz.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "One Euro filter"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Adaptive low-pass filter that uses the real time between samples."),
             parameters=(
                 P(
-                    name="min_cutoff", label="Minimum cutoff", kind="float", unit="Hz",
-                    default=1.0, minimum=None, maximum=None, required=True,
-                    description="Cutoff frequency at zero speed.",
+                    name="min_cutoff", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Minimum cutoff"), kind="float", unit="Hz",
+                    default=1.0, minimum=0.001, maximum=None, required=True,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Cutoff frequency at zero speed."),
                 ),
                 P(
-                    name="beta_", label="Speed coefficient", kind="float", unit=None,
-                    default=0.007, minimum=None, maximum=None, required=True,
-                    description="Speed coefficient beta.",
+                    name="beta_", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Speed coefficient"), kind="float", unit=None,
+                    default=0.007, minimum=0.0, maximum=None, required=True,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Speed coefficient beta."),
                 ),
                 P(
-                    name="d_cutoff", label="Derivative cutoff", kind="float", unit="Hz",
-                    default=1.0, minimum=None, maximum=None, required=True,
-                    description="Cutoff frequency for the speed estimate.",
+                    name="d_cutoff", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Derivative cutoff"), kind="float", unit="Hz",
+                    default=1.0, minimum=0.001, maximum=None, required=True,
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Cutoff frequency for the speed estimate."),
                 ),
             ),
             handler=smoothing.handle_one_euro,
+            version="2.0.0",
         ),
         PreprocessingMethod(
             stage="interpolation",
             method_id="linear",
-            display_name="Linear",
-            description="Linear interpolation across short invalid gaps.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Linear"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Fills short gaps with a straight line. Longer gaps stay empty."),
             parameters=(
                 P(
-                    name="max_gap_ms", label="Maximum gap", kind="int", unit="ms", default=100,
+                    name="max_gap_ms", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Maximum gap"), kind="int", unit="ms", default=100,
                     minimum=1, maximum=None, required=True,
-                    description="Longest invalid gap that may be reconstructed.",
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Time between the valid samples on both sides of the gap."),
                 ),
             ),
             handler=interpolation.handle_linear,
+            version="2.0.0",
         ),
         PreprocessingMethod(
             stage="interpolation",
             method_id="cubic_spline",
-            display_name="Cubic spline",
-            description="Cubic spline interpolation across short invalid gaps.",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "Cubic spline"),
+            description=QT_TRANSLATE_NOOP("HeadGazeCore", "Fills short gaps with a smooth curve. A straight line is used if nearby data are too few or the curve strays too far."),
             parameters=(
                 P(
-                    name="max_gap_ms", label="Maximum gap", kind="int", unit="ms", default=100,
+                    name="max_gap_ms", label=QT_TRANSLATE_NOOP("HeadGazeCore", "Maximum gap"), kind="int", unit="ms", default=100,
                     minimum=1, maximum=None, required=True,
-                    description="Longest invalid gap that may be reconstructed.",
+                    description=QT_TRANSLATE_NOOP("HeadGazeCore", "Time between the valid samples on both sides of the gap."),
                 ),
             ),
             handler=interpolation.handle_cubic_spline,
+            version="2.0.0",
         ),
     ]
 
@@ -468,8 +480,36 @@ def validate_parameters(stage: str, method_id: str, values: Mapping[str, Any]) -
             )
 
 
+# Covers results that no single method owns: the whole recording is processed
+# at once, and recorded 3D directions follow smoothing and gap filling.
+PIPELINE_VERSION = "2.0.0"
+
+
+def algorithm_versions(config: Any) -> dict[str, str]:
+    """Name the pipeline and each active method with its version.
+
+    ``config`` is a ``PreprocessingConfig``.  A finished run is reused only if
+    this matches as well as its input and settings.
+    """
+    registry = default_preprocessing_registry()
+    versions = {"pipeline": PIPELINE_VERSION}
+    for stage in STAGES:
+        settings = getattr(config, stage)
+        if not settings.enabled or settings.method == NONE_METHOD_ID:
+            continue
+        method = registry.get(stage, settings.method)
+        if method is None:
+            continue
+        source = registry.source_of(stage, settings.method)
+        prefix = "" if source == BUILTIN_SOURCE else f"{source}/"
+        versions[stage] = f"{prefix}{method.method_id}@{method.version}"
+    return versions
+
+
 __all__ = [
     "BUILTIN_SOURCE",
+    "PIPELINE_VERSION",
+    "algorithm_versions",
     "DISABLE_PLUGINS_ENV",
     "DuplicatePreprocessingMethodError",
     "ENTRY_POINT_GROUP",

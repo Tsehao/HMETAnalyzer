@@ -20,6 +20,7 @@ from headgaze_v01.application.aoi.models import (
     ReviewFixationView,
     ReviewSourceSnapshot,
 )
+from headgaze_v01.application.aoi.review_hint import build_review_hint, match_cutoffs
 from headgaze_v01.application.aoi.source_artifact_paths import source_aoi_path
 from headgaze_v01.application.aoi.v3_review_artifacts import (
     V3ReviewArtifactError,
@@ -287,6 +288,14 @@ class LegacyAssignmentReadMixin:
             else:
                 raise ReviewRevisionValidationError("Composite fixation_results.json and fixation_aoi_labels.csv are missing")
 
+        # The cutoffs this run used; runs without them get no review hints.
+        cutoffs: dict[str, float] = {}
+        try:
+            plan = json.loads((bundle_dir / "plan_snapshot.json").read_text(encoding="utf-8"))
+            cutoffs = match_cutoffs(plan["config"])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+
         # Load optional fixation inventory for timing & mapped frames
         inventory_path = bundle_dir / "fixation_inventory.json"
         inventory_by_id: dict[str, dict[str, Any]] = {}
@@ -385,6 +394,7 @@ class LegacyAssignmentReadMixin:
                     automatic_confidence=confidence,
                     automatic_confidence_class=confidence_class,
                     automatic_reason=reason,
+                    review_hint=build_review_hint(d, cutoffs),
                     effective_decision="AUTO",
                     effective_aoi_id=aoi_id,
                     effective_reason=reason,

@@ -54,6 +54,17 @@ Item {
         return -1
     }
 
+    // Applying a value rebuilds the parameter fields, so the field being edited
+    // gets the focus back. Keys are "stage/name".
+    property string focusedParam: ""
+    property string restoreParam: ""
+
+    function commitParam() {
+        root.restoreParam = root.focusedParam
+        root.vm.commitPreprocessingParam()
+        root.restoreParam = ""
+    }
+
     Shortcut { sequence: "Space"; enabled: root.vm.pageVisible; onActivated: root.vm.togglePlayPause() }
     Shortcut { sequence: "Left"; enabled: root.vm.pageVisible; onActivated: root.vm.stepFrames(-1) }
     Shortcut { sequence: "Right"; enabled: root.vm.pageVisible; onActivated: root.vm.stepFrames(1) }
@@ -86,10 +97,10 @@ Item {
                 }
             },
             Button {
-                text: qsTr("Next: AOI →")
+                text: qsTr("Next: Sync →")
                 variant: "secondary"
                 size: "sm"
-                onClicked: root.vm.continueToAoi()
+                onClicked: root.vm.continueToSync()
             }
         ]
 
@@ -249,13 +260,21 @@ Item {
                             spacing: 4
                             Text { text: qsTr("Velocity threshold"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                             Stepper {
+                                id: velocityStepper
+                                objectName: "velocityStepper"
                                 width: parent.width
-                                from: 100
-                                to: 20000
-                                stepSize: 100
-                                suffix: " px/s"
-                                value: root.vm.velocityThreshold
+                                from: root.vm.velocityMinimum
+                                to: root.vm.velocityMaximum
+                                stepSize: root.vm.velocityStep
+                                suffix: " " + root.vm.velocityUnit
                                 onValueModified: (v) => root.vm.setVelocityThreshold(v)
+                            }
+                            // Stepper writes its own value, which would end a plain binding
+                            // and keep the old detector's number after a switch.
+                            Binding {
+                                target: velocityStepper
+                                property: "value"
+                                value: root.vm.velocityThreshold
                             }
                         }
                         Column {
@@ -278,6 +297,8 @@ Item {
 
                 CollapsibleSection {
                     id: preprocessingSection
+                    // Device-native events never go through preprocessing.
+                    visible: root.vm.sourceModeIndex === 1
                     width: parent.width
                     title: qsTr("Preprocessing")
                     hint: qsTr("validity · smoothing · gaps")
@@ -316,7 +337,19 @@ Item {
                             readonly property var methodOptions: root.preprocessingOptions(modelData.methods)
                             readonly property int methodIndex: root.indexOfMethod(modelData.methods, modelData.methodId)
 
+                            Text {
+                                visible: !stageCol.modelData.toggleable
+                                width: parent.width
+                                text: stageCol.modelData.title
+                                elide: Text.ElideRight
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsLabel
+                                font.weight: Font.DemiBold
+                            }
+
                             Switch {
+                                visible: stageCol.modelData.toggleable
                                 text: stageCol.modelData.title
                                 checked: stageCol.modelData.enabled
                                 enabled: root.vm.preprocessingEditable
@@ -324,6 +357,8 @@ Item {
                             }
 
                             Select {
+                                // The validity stage has one built-in method; plugins may add more.
+                                visible: stageCol.modelData.toggleable || stageCol.methodOptions.length > 1
                                 width: parent.width
                                 enabled: root.vm.preprocessingEditable && stageCol.methodOptions.length > 0
                                 model: stageCol.methodOptions
@@ -333,6 +368,30 @@ Item {
                                     const opts = stageCol.modelData.methods
                                     if (idx >= 0 && idx < opts.length)
                                         root.vm.setPreprocessingMethod(stageCol.modelData.stage, opts[idx].value)
+                                }
+                            }
+
+                            Text {
+                                visible: text !== ""
+                                width: parent.width
+                                text: stageCol.modelData.description
+                                wrapMode: Text.WordWrap
+                                opacity: stageCol.modelData.enabled ? 1 : 0.5
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsCaption
+                            }
+
+                            Repeater {
+                                model: stageCol.modelData.options
+
+                                delegate: Switch {
+                                    required property var modelData
+                                    objectName: "preprocessingOption_" + modelData.name
+                                    text: modelData.text
+                                    checked: modelData.checked
+                                    enabled: root.vm.preprocessingEditable
+                                    onToggled: (on) => root.vm.setPreprocessingOption(modelData.name, on)
                                 }
                             }
 
@@ -350,9 +409,10 @@ Item {
                                     Text {
                                         width: parent.width
                                         elide: Text.ElideRight
-                                        text: paramCol.modelData.unit !== ""
-                                              ? qsTr("%1 (%2)").arg(paramCol.modelData.label).arg(paramCol.modelData.unit)
-                                              : paramCol.modelData.label
+                                        text: (paramCol.modelData.unit !== ""
+                                               ? qsTr("%1 (%2)").arg(paramCol.modelData.label).arg(paramCol.modelData.unit)
+                                               : paramCol.modelData.label)
+                                              + (paramCol.modelData.range !== "" ? " · " + paramCol.modelData.range : "")
                                         color: Theme.textSecondary
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fsCaption
@@ -362,20 +422,38 @@ Item {
                                         id: paramInput
                                         width: parent.width
                                         enabled: root.vm.preprocessingEditable
-                                        text: paramCol.modelData.value === null ? "" : String(paramCol.modelData.value)
+                                        objectName: "preprocessingParam_" + paramCol.modelData.name
+                                        text: paramCol.modelData.text
                                         placeholderText: paramCol.modelData.required ? qsTr("required") : ""
+                                        errorText: paramCol.modelData.error
 
-                                        function commit() {
-                                            if (text.trim() === "")
-                                                return
-                                            const v = Number(text)
-                                            if (v === paramCol.modelData.value)
-                                                return
-                                            root.vm.setPreprocessingParam(stageCol.modelData.stage, paramCol.modelData.name, v)
+                                        // Buttons do not take the focus when clicked, so every
+                                        // edit is passed on and applied before the next action.
+                                        onEdited: (typed) => root.vm.draftPreprocessingParam(
+                                            stageCol.modelData.stage, paramCol.modelData.name, typed)
+                                        readonly property string key: stageCol.modelData.stage + "/" + paramCol.modelData.name
+                                        onAccepted: root.commitParam()
+                                        onFocusedChanged: {
+                                            if (focused) {
+                                                root.focusedParam = key
+                                            } else {
+                                                if (root.focusedParam === key)
+                                                    root.focusedParam = ""
+                                                // Later: the next field has the focus by then.
+                                                Qt.callLater(root.commitParam)
+                                            }
                                         }
+                                        Component.onCompleted: if (root.restoreParam === key) focusField()
+                                    }
 
-                                        onAccepted: commit()
-                                        onFocusedChanged: if (!focused) commit()
+                                    Text {
+                                        visible: text !== "" && paramCol.modelData.error === ""
+                                        width: parent.width
+                                        text: paramCol.modelData.description
+                                        wrapMode: Text.WordWrap
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
                                     }
                                 }
                             }
@@ -406,8 +484,19 @@ Item {
                     }
                     Badge {
                         text: root.vm.taskStatusText
-                        tone: root.vm.taskRunning ? "primary" : (root.vm.fixationCount > 0 ? "success" : "neutral")
+                        tone: root.vm.taskTone
                     }
+                }
+
+                Text {
+                    objectName: "preprocessingResult"
+                    visible: text !== ""
+                    width: parent.width
+                    text: root.vm.preprocessingResult
+                    wrapMode: Text.WordWrap
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsCaption
                 }
 
                 Column {
@@ -511,7 +600,13 @@ Item {
 
                 Text {
                     width: parent.width
-                    text: root.vm.error !== "" ? root.vm.error : qsTr("Parameters and inputs validated")
+                    objectName: "eventsStatusText"
+                    text: root.vm.error !== "" ? root.vm.error
+                          : (root.vm.taskCancelling ? root.vm.taskStatusText
+                          : root.vm.taskRunning ? qsTr("Detecting events…")
+                                                 : qsTr("Settings are checked when detection starts"))
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 4
                     elide: Text.ElideRight
                     color: root.vm.error !== "" ? Theme.danger : Theme.textSecondary
                     font.family: Theme.fontFamily
@@ -527,7 +622,8 @@ Item {
                           : (root.vm.checkedIndexes.length > 0
                              ? qsTr("Detect events · %1 recording(s)").arg(root.vm.checkedIndexes.length)
                              : qsTr("Detect events"))
-                    runningText: qsTr("Cancel detection")
+                    runningText: root.vm.taskCancelling ? root.vm.taskStatusText : qsTr("Cancel detection · %1%")
+                    enabled: !root.vm.taskCancelling
                     variant: root.vm.taskRunning ? "secondary" : "primary"
                     runState: root.vm.taskRunning ? "running" : "idle"
                     progress: root.vm.taskProgress

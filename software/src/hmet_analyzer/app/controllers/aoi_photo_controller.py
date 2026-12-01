@@ -35,6 +35,7 @@ from hmet_analyzer.application.aoi_photo_models import (
     load_checkpoint,
     list_checkpoints,
     match_mode_rules,
+    PHOTO_YOLO_AVAILABLE,
     new_draft_id,
     new_reference_draft_id,
     save_checkpoint,
@@ -1004,7 +1005,11 @@ class AoiPhotoController(QObject):
             self.error_occurred.emit(UserError(
                 code="PHOTO_MATCH_MODE_INVALID",
                 title=self.tr("Cannot select YOLO mode"),
-                message=self.tr("With only one confirmed image the existing single-reference matching is kept; single-image training is not added in this round."),
+                message=(
+                    self.tr("With only one confirmed image the existing single-reference matching is kept; single-image training is not added in this round.")
+                    if PHOTO_YOLO_AVAILABLE
+                    else self.tr("Training a YOLO model from photos is not available yet. Choose existing matching and a main photo.")
+                ),
                 retryable=False,
             ))
             return
@@ -1151,25 +1156,28 @@ class AoiPhotoController(QObject):
         confirmed = list(session.photos)
         if not confirmed:
             raise ValueError(self.tr("Add at least one confirmed photo."))
-        matching_mode = session.match_mode or (
-            PhotoMatchMode.EXISTING_REFERENCE
-            if len(confirmed) == 1
-            else PhotoMatchMode.YOLO_MODEL
-        )
+        matching_mode = session.match_mode or PhotoMatchMode.EXISTING_REFERENCE
+        primary_id = session.primary_reference_id
+        if session.match_mode is None and primary_id is None:
+            primary_id = confirmed[0].reference_draft_id
         rules = match_mode_rules(len(confirmed))
         if matching_mode is PhotoMatchMode.YOLO_MODEL and not rules["allow_yolo_training"]:
-            raise ValueError(self.tr("YOLO mode needs at least two confirmed photos."))
+            raise ValueError(
+                self.tr("YOLO mode needs at least two confirmed photos.")
+                if PHOTO_YOLO_AVAILABLE
+                else self.tr("Training a YOLO model from photos is not available yet. Choose existing matching and a main photo.")
+            )
         if (
             matching_mode is PhotoMatchMode.EXISTING_REFERENCE
             and rules["existing_requires_primary"]
-            and session.primary_reference_id not in {
+            and primary_id not in {
                 item.reference_draft_id for item in confirmed
             }
         ):
             raise ValueError(self.tr("Select one confirmed photo as the standard reference."))
 
         canonical_id = (
-            session.primary_reference_id
+            primary_id
             if matching_mode is PhotoMatchMode.EXISTING_REFERENCE
             and rules["existing_requires_primary"]
             else confirmed[0].reference_draft_id

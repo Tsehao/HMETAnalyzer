@@ -188,6 +188,9 @@ class RecordingStatisticsSourceView:
     # only: an unverified mapping never overwrites the primary readiness code;
     # the GUI decides how to render that non-blocking hint.
     aoi_ready: bool = True
+    # Another source of this recording that holds the published AOI review,
+    # set only when the active source has none.
+    aoi_reviewed_source_id: str = ""
 
 
 @dataclass(frozen=True)

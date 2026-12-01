@@ -211,6 +211,9 @@ class PreprocessingConfigView:
     interpolation_max_gap_ms: int = 100
     smoothing_params: dict[str, float | int] = field(default_factory=dict)
     interpolation_params: dict[str, float | int] = field(default_factory=dict)
+    exclude_blinks: bool = False
+    blink_padding_ms: int = 0
+    exclude_out_of_frame: bool = False
 
     def __hash__(self) -> int:
         # The frozen dataclass hash would fail on the dict fields; hash the
@@ -226,6 +229,9 @@ class PreprocessingConfigView:
             self.interpolation_max_gap_ms,
             tuple(sorted(self.smoothing_params.items())),
             tuple(sorted(self.interpolation_params.items())),
+            self.exclude_blinks,
+            self.blink_padding_ms,
+            self.exclude_out_of_frame,
         ))
 
 
@@ -406,6 +412,8 @@ class EventQASummaryView:
     saccade_amplitude_unit: str | None = None
     saccade_peak_velocities: tuple[float, ...] = ()
     saccade_peak_velocity_unit: str | None = None
+    # Keys: excluded, interpolated and, for newer runs, smoothed.
+    preprocessing_counts: dict[str, int] | None = None
 
 
 @dataclass(frozen=True)

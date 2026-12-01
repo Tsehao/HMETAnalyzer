@@ -204,6 +204,16 @@ class MappingAssignmentView:
 
 
 @dataclass(frozen=True)
+class ReviewHintView:
+    """Distance of a fixation from its match cutoff (kind ``NONE``: nothing to check)."""
+
+    kind: str = "NONE"
+    gap: float | None = None
+    score: float | None = None
+    aoi_id: str | None = None
+
+
+@dataclass(frozen=True)
 class ReviewFixationView:
     """Complete fixation membership for the Review frame selector."""
 
@@ -226,6 +236,8 @@ class ReviewFixationView:
     # frames, margin and geometric evidence.
     automatic_confidence_class: str | None = None
     automatic_reason: str | None = None
+    # None: the run has no saved cutoffs or evidence to judge the distance.
+    review_hint: ReviewHintView | None = None
     effective_decision: str = "AUTO"
     effective_aoi_id: str | None = None
     effective_reason: str | None = None

@@ -55,7 +55,6 @@ SyncTrustBar 1.0 SyncTrustBar.qml
 SyncStepSection 1.0 SyncStepSection.qml
 OptionCard 1.0 OptionCard.qml
 PerformanceWarningOverlay 1.0 PerformanceWarningOverlay.qml
-AssetDownloadConfirmOverlay 1.0 AssetDownloadConfirmOverlay.qml
 # Onboarding tour and guard hints (spotlight)
 SpotlightMask 1.0 SpotlightMask.qml
 SpringArrow 1.0 SpringArrow.qml
@@ -68,3 +67,11 @@ InlineDeleteButton 1.0 InlineDeleteButton.qml
 DeleteBurst 1.0 DeleteBurst.qml
 MorphCheckLoader 1.0 MorphCheckLoader.qml
 DataLineageTree 1.0 DataLineageTree.qml
+# Batch download (settings > Model checkpoints)
+ScatterBurst 1.0 ScatterBurst.qml
+DownloadFlipCard 1.0 DownloadFlipCard.qml
+DownloadTermCard 1.0 DownloadTermCard.qml
+DownloadAgreeCard 1.0 DownloadAgreeCard.qml
+DownloadBatchDialog 1.0 DownloadBatchDialog.qml
+# AOI Review: next low-confidence fixation and its range
+RangeActionButton 1.0 RangeActionButton.qml

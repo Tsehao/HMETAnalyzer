@@ -709,12 +709,12 @@ class WeightedMappingV3SettingsView:
 class AoiCompositeMappingSettingsView:
     """Application boundary view for composite AOI mapping settings snapshot."""
 
-    coverage_mode: str = "medium"
-    candidate_limit: int = 5
+    coverage_mode: str = "slow"
+    candidate_limit: int = 4
     reference_min_score: float = 0.60
-    reference_lead_margin: float = 0.10
+    reference_lead_margin: float = 0.06
     custom_min_score: float = 0.60
-    custom_lead_margin: float = 0.10
+    custom_lead_margin: float = 0.06
     pretrained_asset_id: str = "bdd100k_yolo26s_det"
     pretrained_revision: str = "main"
     pretrained_imgsz: int = 960

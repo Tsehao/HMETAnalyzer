@@ -20,6 +20,8 @@ Rectangle {
     property bool showRecords: true
     property int recordsWidth: Theme.recordsW
     property int inspectorWidth: Theme.inspectorW
+    // Height the inspector sections can use before the inspector scrolls.
+    readonly property real inspectorAvailableHeight: Math.max(0, inspectorFlick.height - 2 * Theme.sp4)
 
     color: Theme.bgCanvas
 
@@ -151,6 +153,7 @@ Rectangle {
                     spacing: 0
 
                     Flickable {
+                        id: inspectorFlick
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true

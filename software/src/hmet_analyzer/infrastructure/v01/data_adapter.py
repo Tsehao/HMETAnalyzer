@@ -33,7 +33,7 @@ class V01DataAdapter(DataPort):
     def list_recordings(
         self,
         project_id: str,
-        limit: int = 50,
+        limit: int | None = None,
         offset: int = 0,
     ) -> list[RecordingDetailView]:
         try:
@@ -65,7 +65,7 @@ class V01DataAdapter(DataPort):
     def list_recordings_lightweight(
         self,
         project_id: str,
-        limit: int = 50,
+        limit: int | None = None,
         offset: int = 0,
     ) -> list[RecordingDetailView]:
         """Fast manifest-only listing for project activation without source scanning."""

@@ -12,7 +12,7 @@ The interface supports both **English** and **Simplified Chinese (简体中文)*
 2. **Inspect overview & lineage** in **Project → Overview**, or manage derived artifacts with the **Manage data…** causal tree drawer.
 3. **Sync** (optional): align the eye tracker's scene video with a high-definition external camera and project gaze samples onto it.
 4. **Events**: compute fixations, saccades, and blinks (accelerated by Rust kernels when available) or inspect vendor native events.
-5. **AOI**: define areas of interest (Frame, Photo, or YOLO), run batch mapping, and verify or adjust decisions fixation by fixation in Review.
+5. **AOI**: define areas of interest (Frame or YOLO), run batch mapping, and verify or adjust decisions fixation by fixation in Review.
 6. **Epoch / GPS Epoch**: define experiment factors/levels and label time intervals directly on the timeline or via offline map geofences.
 7. **Results → Statistics & Export**: select conditions and metrics, run pre-export checks, and export CSV/Parquet tables with a data dictionary and SPSS syntax.
 
@@ -75,7 +75,8 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 - View KPI progress cards, per-recording pipeline status (`Import → Events → Sync → AOI → Epoch`), gaze validity distribution, and recent activity.
 - Click **Manage data…** in the top header to open the **Data management** drawer. It visualises each recording's causal lineage (`Recording → Sync → Events → AOI → Epochs`) as an interactive draggable tree:
   - **Protected assets** (`Original scene`, `Vendor native events`, `Vendor native markers`) are locked and cannot be deleted.
-  - **Derived branches** (synced videos, computed event runs, AOI V3 mappings, AOI review revisions, Epoch runs, and per-recording statistics) can be trashed individually or cascaded cleanly into `.trash`.
+  - **Derived branches** (time alignments, synced videos, computed event runs, AOI V3 mappings, AOI review revisions, Epoch runs, and per-recording statistics) can be trashed individually or cascaded cleanly into `.trash`.
+  - **Time alignment** covers the recording's automatic and confirmed results, so they are deleted together. Synced datasets that have their own copy of the alignment stay usable. **Sync leftovers** are files of datasets that were already deleted.
   - Use **Exclude from project** to detach a recording from project analysis without deleting original camera files.
 
 ### Events
@@ -83,7 +84,7 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 <img src="images/event-detection.png" alt="Events page" width="760">
 
 - Preview scene video with **Gaze** and **Gaze trail** overlays and switch between **Device native** events and **Recompute** runs.
-- Configure **2D Spatial Velocity I-VT** or angular I-VT thresholds, preprocessing filters (smoothing and max-gap interpolation), and batch-run across checked recordings.
+- Set the **angular-velocity I-VT** threshold in deg/s (100 deg/s by default), choose preprocessing (remove blinks or gaze outside the frame, smooth the data, and fill short gaps), and batch-run across checked recordings.
 - Inspect the fixation duration histogram, saccade main sequence plot, and multi-lane timeline (`Fixation`, `Blink`, `Saccade`).
 
 ### Sync
@@ -98,7 +99,7 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 
 <img src="images/aoi-define.png" alt="AOI Define page" width="760">
 
-- **AOI Define:** create AOIs using **Frame** (SAM2 click segmentation), **Photo** (up to 20 reference images), or **YOLO** (BDD100K driving categories), tune coverage/candidate/score thresholds, and run V3 propagation across selected recordings.
+- **AOI Define:** create AOIs using **Frame** (SAM2 click segmentation), or **YOLO** (BDD100K driving categories; **Photo** is not available yet), tune coverage/candidate/score thresholds, and run V3 propagation across selected recordings.
 - **AOI Review:** step fixation by fixation to accept, reassign, or reject automated AOI matches; every edit is stored as a non-destructive revision while keeping original model predictions intact.
 
 ### Epoch (Labels & GPS Epoch)

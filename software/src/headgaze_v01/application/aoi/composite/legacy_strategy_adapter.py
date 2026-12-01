@@ -10,9 +10,12 @@ from typing import Any, Mapping, Optional, Sequence
 from headgaze_v01.application.aoi.composite.contracts import (
     AoiExecutionPlan,
     AoiStrategyKind,
+    CompositeMappingConfig,
     StrategyFixationEvidence,
 )
+from headgaze_v01.application.aoi.fixation.contracts import WeightedMappingV3Config
 from headgaze_v01.application.aoi.fixation.weighted_service_v3 import WeightedMappingV3Service
+from headgaze_v01.application.aoi.review_hint import SCORE_FLOOR_REASON_PREFIX
 
 
 @dataclass(frozen=True)
@@ -135,9 +138,6 @@ def to_strategy_evidence(
     )
 
 
-SCORE_FLOOR_REASON_PREFIX = "below_min_score"
-
-
 def apply_min_score_floor(
     evidence: StrategyFixationEvidence,
     min_score: Optional[float],
@@ -145,8 +145,8 @@ def apply_min_score_floor(
     """Demote a MATCHED/AMBIGUOUS V3 evidence whose score is below ``min_score``.
 
     The V3 child run decides MATCHED with its own internal threshold
-    (``WeightedMappingV3Config.matched_score_minimum``, 0.40).  The composite
-    plan's ``reference_min_score`` / ``custom_min_score`` (the mapping page's
+    (``WeightedMappingV3Config.matched_score_minimum``, at most 0.40; see
+    ``v3_child_config``).  The composite plan's ``reference_min_score`` / ``custom_min_score`` (the mapping page's
     "minimum match score") is applied here on top of it, so the operator's
     setting is honoured and a stored run can be re-merged without re-running
     V3.  The AOI id and score are kept for audit; only the status changes, so
@@ -167,6 +167,26 @@ def apply_min_score_floor(
                 f"was {evidence.native_status}){previous}"
             ),
         }
+    )
+
+
+def v3_child_config(
+    config: CompositeMappingConfig,
+    *,
+    min_score: float,
+    lead_margin: float,
+) -> WeightedMappingV3Config:
+    """V3 settings for one child run, taken from the composite plan.
+
+    ``min_score`` may only lower V3's own score threshold. Higher values are
+    applied afterwards by ``apply_min_score_floor``, so stored child runs can
+    still be re-merged with another minimum of 0.40 or more.
+    """
+    return WeightedMappingV3Config(
+        coverage_mode=config.coverage_mode,
+        spatial_shortlist_max_per_frame=config.candidate_limit,
+        matched_score_minimum=min(WeightedMappingV3Config.matched_score_minimum, min_score),
+        matched_margin_minimum=lead_margin,
     )
 
 
@@ -221,6 +241,11 @@ def run_reference_strategy(
         recording_id=recording_id,
         analysis_source_id=plan.analysis_source_id,
         event_run_id=plan.event_run_id,
+        config=v3_child_config(
+            plan.config,
+            min_score=plan.config.reference_min_score,
+            lead_margin=plan.config.reference_lead_margin,
+        ),
         aoi_ids=aoi_ids,
         fixation_ids=effective_fixation_ids if effective_fixation_ids else None,
         cancellation=cancellation,
@@ -307,6 +332,11 @@ def run_custom_strategy(
         recording_id=recording_id,
         analysis_source_id=plan.analysis_source_id,
         event_run_id=plan.event_run_id,
+        config=v3_child_config(
+            plan.config,
+            min_score=plan.config.custom_min_score,
+            lead_margin=plan.config.custom_lead_margin,
+        ),
         aoi_ids=aoi_ids,
         fixation_ids=effective_fixation_ids if effective_fixation_ids else None,
         cancellation=cancellation,

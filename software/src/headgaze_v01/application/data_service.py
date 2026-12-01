@@ -248,7 +248,8 @@ class DataService:
         recordings.sort(key=lambda x: x.created_at_utc, reverse=True)
         
         total_count = len(recordings)
-        paginated_list = recordings[request.offset : request.offset + request.limit]
+        end = None if request.limit is None else request.offset + request.limit
+        paginated_list = recordings[request.offset : end]
         
         return RecordingListResponse(recordings=paginated_list, total_count=total_count)
 

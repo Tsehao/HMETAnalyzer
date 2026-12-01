@@ -103,7 +103,7 @@ class V01EventAdapter(EventPort):
             return [
                 DetectorDescriptorView(
                     algorithm_id=d.algorithm_id,
-                    display_name=d.display_name,
+                    display_name=translate_core(d.display_name),
                     version=d.version,
                     supported_event_types=tuple(d.supported_event_types),
                     enabled=d.enabled,
@@ -355,6 +355,7 @@ class V01EventAdapter(EventPort):
                 saccade_amplitude_unit=res.saccade_amplitude_unit,
                 saccade_peak_velocities=tuple(res.saccade_peak_velocities),
                 saccade_peak_velocity_unit=res.saccade_peak_velocity_unit,
+                preprocessing_counts=res.preprocessing_counts,
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e

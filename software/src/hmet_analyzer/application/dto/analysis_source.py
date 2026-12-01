@@ -39,6 +39,9 @@ class AnalysisSourceView:
     provenance: dict[str, Any] = field(default_factory=dict)
     selected: bool = False
     video_identity_key: Optional[str] = None
+    # Set on a transfer source: the full source built from the same Sync run.
+    full_source_id: Optional[str] = None
+    selectable: bool = True
 
 
 @dataclass(frozen=True)

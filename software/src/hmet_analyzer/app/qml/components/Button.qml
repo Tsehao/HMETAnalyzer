@@ -15,6 +15,7 @@ Item {
     property string text: ""
     property string icon: ""
     property bool block: false
+    property int fixedHeight: 0      // > 0 replaces the size height, for example for a label on two lines
     property bool loading: false
     property bool blocked: false
 
@@ -31,7 +32,7 @@ Item {
     readonly property bool down: enabled && (tap.pressed || forcePressed)
     readonly property bool hot: enabled && (hover.hovered || forceHover)
     readonly property bool windowLive: Window.window ? Window.window.visibility !== Window.Minimized : true
-    readonly property int controlHeight: size === "sm" ? 30 : (size === "lg" ? 44 : 36)
+    readonly property int controlHeight: fixedHeight > 0 ? fixedHeight : size === "sm" ? 30 : (size === "lg" ? 44 : 36)
     readonly property int padX: size === "sm" ? 10 : 14
     readonly property int radius: size === "sm" ? Theme.rSm : Theme.rMd
     // Per-variant feel (sheet L1/L2/L3): primary lifts 1 px on hover and presses to 0.97 with a spring release;
@@ -179,6 +180,7 @@ Item {
             visible: root.text !== ""
             height: root.controlHeight
             verticalAlignment: Text.AlignVCenter
+            horizontalAlignment: Text.AlignHCenter
             text: root.text
             font.family: Theme.fontFamily
             font.pixelSize: root.size === "sm" ? Theme.fsControlSm : (root.size === "lg" ? Theme.fsBody : Theme.fsControl)

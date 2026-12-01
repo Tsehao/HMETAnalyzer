@@ -190,7 +190,7 @@ Field-level AIS `events.csv` mapping is detailed in [AIS_EVENTS_CSV_MAPPING.md](
 
 ## 9. Additional data tables
 
-- **Preprocessed samples (`gaze_samples_processed.parquet`):** Appends `gaze_x_processed_px`, `gaze_y_processed_px`, `preprocess_valid`, `preprocess_reason`, and `interpolated` without overwriting canonical `gaze_samples.parquet`.
+- **Preprocessed samples (`gaze_samples_processed.parquet`):** Appends `gaze_x_processed_px`, `gaze_y_processed_px`, `preprocess_valid`, `preprocess_reason`, and `interpolated` without overwriting canonical `gaze_samples.parquet`. `preprocess_reason` can be `gaze_invalid`, `gaze_invalid_raw`, `device_blink`, `out_of_frame`, or `interpolated`. If smoothing or gap filling is on and left-eye 3D directions are available, it also adds unit vectors in `left_gaze_direction_{x,y,z}_processed` and their validity in `left_gaze_direction_valid_processed`. `run.json` records `algorithm_versions`, the smoothed and filled sample counts, and the interpolation method actually used.
 - **AdHawk MindLink adapter:** Losslessly merges segmented session MP4 files into `session_merged.mp4` (`source/sceneview.mp4`), maps `Image_X/Y` into pixel coordinates, converts 3D gaze (`m`) to `mm`, reads millimeter pupil diameters and blink CSVs, and maps `gps.csv` into `t_session_us` for GPS Epoch.
 - **Derived artifacts:** Sync transforms, AOI mappings/reviews, Epochs, Statistics, and `derived/data_management_index.json` are versioned outputs tracked by the Data Management lineage tree.
 

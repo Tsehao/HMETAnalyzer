@@ -1135,12 +1135,13 @@ class AoiReviewFlowMixin:
             or not mapping_run_id
             or not head_version_id
         ):
-            review_page.set_review_publishing(False)
-            review_page.set_review_revision_status(
-                QCoreApplication.translate("AoiReviewFlowMixin", "Cannot publish review results"),
+            review_page.set_review_publish_failed(
+                recording_id,
                 QCoreApplication.translate("AoiReviewFlowMixin", "Load the mapping version history of this recording first and try again."),
             )
             return
+        # The result carries no recording ID, and the user can switch recordings while it saves.
+        self._page7_publishing_recording_id = recording_id
         review_page.set_review_publishing(True)
         review_page.set_review_revision_status(
             QCoreApplication.translate("AoiReviewFlowMixin", "Publishing review results"),
@@ -1227,6 +1228,7 @@ class AoiReviewFlowMixin:
             # The staged decision lives in the draft store and is overlaid by
             # the head's fixation view; refreshing the lane is enough.
             self._load_page7_review_fixations(recording_id)
+            self._load_page7_review_session_summary()
             return
         # The manual result only exists in the committed child version.  Follow
         # that new head before the history/fixation reloads below so the
@@ -1242,23 +1244,35 @@ class AoiReviewFlowMixin:
         self._page7_review_version_history_by_recording.pop(recording_id, None)
         self._load_page7_review_version_history(recording_id)
 
+    def _on_page7_review_publish_failed(self, error: object) -> None:
+        """Show why one recording's review was not saved, whatever the error code."""
+        self.analysis_workspace.aoi_review_page.set_review_publish_failed(
+            self.__dict__.pop("_page7_publishing_recording_id", ""),
+            str(getattr(error, "message", "") or error),
+        )
+
     def _on_page7_review_published(self, result: object) -> None:
         """Refresh the Review surfaces after the mapping record changed."""
         self.__dict__.get("_published_review_target_cache", {}).clear()
         review_page = self.analysis_workspace.aoi_review_page
-        review_page.set_review_publishing(False)
-        review_page.set_review_revision_status(
-            QCoreApplication.translate("AoiReviewFlowMixin", "Published as a new mapping record"),
-            QCoreApplication.translate("AoiReviewFlowMixin", "Epoch, statistics and default loading will use this version from now on."),
-        )
-        recording_id = str(
+        current_recording_id = str(
             getattr(review_page, "_page6_current_recording_id", "") or ""
         ).strip()
+        recording_id = (
+            self.__dict__.pop("_page7_publishing_recording_id", "") or current_recording_id
+        )
+        is_current = recording_id == current_recording_id
+        if is_current:
+            # Staged edits live only in the new version. Staying on its parent
+            # would hide them and start the next edit on a second branch.
+            review_page.apply_review_published(result)
+        review_page.set_review_publishing(False)
         if recording_id:
             # The published pointer moved, so the cached lineage must be
             # re-read instead of serving the pre-publish graph.
             self._page7_review_version_history_by_recording.pop(recording_id, None)
-            self._load_page7_review_version_history(recording_id)
+            if is_current:
+                self._load_page7_review_version_history(recording_id)
             for page_name in ("aoi_page", "aoi_review_page", "epoch_labeling_page", "gps_epoch_page", "epoch_review_page"):
                 page = getattr(self.analysis_workspace, page_name, None)
                 marker = getattr(page, "mark_recording_mapping_published", None)
@@ -1535,6 +1549,7 @@ class AoiReviewFlowMixin:
         review_page.set_review_revision_status(
             QCoreApplication.translate("AoiReviewFlowMixin", "Ready for review"),
             "",
+            ready=True,
         )
         self._load_page7_review_fixations(recording_id)
         self._load_aoi_review_frame_data()

@@ -70,7 +70,38 @@ def remaining_seconds(fraction: float, elapsed_s: float) -> float | None:
     return elapsed_s * (1.0 - fraction) / fraction
 
 
-def progress_summary(progress: RunProgress, elapsed_s: float) -> str:
+class RemainingTimeEstimator:
+    """Estimate time left from the first finished work, not from the click.
+
+    Loading the models takes many seconds before any fixation is done. Counting
+    it as work makes early estimates far too long.
+    """
+
+    def __init__(self) -> None:
+        self._first: tuple[float, float] | None = None
+
+    def reset(self) -> None:
+        self._first = None
+
+    def remaining(self, fraction: float, elapsed_s: float) -> float | None:
+        if fraction <= 0.0:
+            self._first = None
+            return None
+        if self._first is None or fraction < self._first[0]:
+            self._first = (fraction, elapsed_s)
+        first_fraction, first_elapsed = self._first
+        done = fraction - first_fraction
+        spent = elapsed_s - first_elapsed
+        if done < _MIN_FRACTION_FOR_ETA or spent < _MIN_ELAPSED_FOR_ETA_S or fraction >= 1.0:
+            return None
+        return spent * (1.0 - fraction) / done
+
+
+def progress_summary(
+    progress: RunProgress,
+    elapsed_s: float,
+    estimator: RemainingTimeEstimator | None = None,
+) -> str:
     """One line: counts, percent, elapsed, estimated remaining."""
     parts: list[str] = []
     if progress.recording_count and progress.recording_count > 1:
@@ -91,7 +122,11 @@ def progress_summary(progress: RunProgress, elapsed_s: float) -> str:
             elapsed=format_duration(elapsed_s)
         )
     )
-    eta = remaining_seconds(progress.fraction, elapsed_s)
+    eta = (
+        estimator.remaining(progress.fraction, elapsed_s)
+        if estimator is not None
+        else remaining_seconds(progress.fraction, elapsed_s)
+    )
     parts.append(
         QCoreApplication.translate("RunProgressText", "About {eta} left").format(eta=format_duration(eta))
         if eta is not None

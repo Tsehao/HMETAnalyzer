@@ -11,7 +11,7 @@ Item {
 
     required property var vm
     // The review can be finished: "Confirm review complete" becomes the screen's one primary.
-    readonly property bool reviewReadyToFinish: vm.canPublishReview && !vm.publishReviewBlocked
+    readonly property bool reviewReadyToFinish: vm.canPublishReview && !vm.publishReviewBlocked && vm.reviewState !== "complete"
 
     function formatSeconds(sec) {
         const s = Math.max(0, Number(sec) || 0)
@@ -96,7 +96,9 @@ Item {
                 spacing: Theme.sp2
 
                 Select {
-                    width: 200
+                    // Narrower on small windows, so the toolbar stays on one row and the video keeps the height.
+                    width: Math.max(120, Math.min(200, reviewToolbar.width - gazeChip.width - trailChip.width - masksChip.width
+                                                       - prevButton.width - nextButton.width - 5 * reviewToolbar.spacing))
                     model: root.vm.analysisSourceOptions
                     currentIndex: root.indexOfOption(root.vm.analysisSourceOptions, root.vm.selectedAnalysisSourceId)
                     placeholderText: qsTr("Video source")
@@ -108,23 +110,27 @@ Item {
                 }
 
                 Chip {
+                    id: gazeChip
                     text: qsTr("Gaze")
                     icon: "target"
                     checked: root.vm.showGaze
                     onToggled: root.vm.toggleGaze()
                 }
                 Chip {
+                    id: trailChip
                     text: qsTr("Gaze trail")
                     checked: root.vm.showGazeTrail
                     onToggled: root.vm.toggleGazeTrail()
                 }
                 Chip {
+                    id: masksChip
                     text: qsTr("Mapping masks")
                     checked: root.vm.showMappingMasks
                     onToggled: root.vm.toggleMappingMasks()
                 }
 
                 Button {
+                    id: prevButton
                     text: qsTr("‹ Prev")
                     variant: "secondary"
                     size: "sm"
@@ -132,18 +138,12 @@ Item {
                     onClicked: root.vm.prevFixation()
                 }
                 Button {
+                    id: nextButton
                     text: qsTr("Next ›")
                     variant: "secondary"
                     size: "sm"
                     enabled: root.vm.selectedFixationIndex >= 0 && root.vm.selectedFixationIndex + 1 < root.vm.fixationCount
                     onClicked: root.vm.nextFixation()
-                }
-                Button {
-                    text: qsTr("Next low-conf")
-                    variant: "secondary"
-                    size: "sm"
-                    enabled: root.vm.lowConfidenceCount > 0
-                    onClicked: root.vm.nextLowConfidenceFixation()
                 }
             }
 
@@ -199,12 +199,14 @@ Item {
         // Right inspector: 1) AOI Library, 2) Mapping Version, 3) Fixation Review Controls
         inspector: [
             // Section 1: AOI library (selectable cards, matching AOI Define)
+            // The list takes the free height, so the version and review sections sit at the bottom.
             Column {
                 id: aoiLibrarySection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp2
 
                 RowLayout {
+                    id: aoiLibraryHeader
                     width: parent.width
                     spacing: Theme.sp2
                     Text {
@@ -226,6 +228,7 @@ Item {
                 }
 
                 Text {
+                    id: noAoisText
                     visible: root.vm.aois.length === 0
                     width: parent.width
                     text: qsTr("No AOIs defined for this project.")
@@ -235,9 +238,14 @@ Item {
                 }
 
                 Flickable {
-                    visible: root.vm.aois.length > 0
+                    objectName: "reviewAoiList"
+                    // Height left by the other sections: two 1 px rules and four gaps between five items.
+                    readonly property real freeHeight: wb.inspectorAvailableHeight
+                        - aoiLibraryHeader.height - aoiLibrarySection.spacing
+                        - (noAoisText.visible ? noAoisText.height + aoiLibrarySection.spacing : 0)
+                        - versionSection.height - reviewControlsSection.height - 2 - 4 * Theme.sp4
                     width: parent.width
-                    height: Math.min(aoiListCol.implicitHeight, 166)
+                    height: Math.max(Math.min(aoiListCol.implicitHeight, 166), freeHeight)
                     contentWidth: width
                     contentHeight: aoiListCol.implicitHeight
                     clip: true
@@ -333,6 +341,7 @@ Item {
 
             // Section 2: Compact Mapping version switcher
             Column {
+                id: versionSection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp2
 
@@ -350,7 +359,7 @@ Item {
                     Badge {
                         visible: root.vm.versionStatusText !== ""
                         text: root.vm.versionStatusText
-                        tone: root.vm.versionStatusText.toLowerCase() === "published" ? "success" : "neutral"
+                        tone: root.vm.showsCompletedVersion ? "success" : "neutral"
                     }
                 }
 
@@ -416,23 +425,68 @@ Item {
 
                 RowLayout {
                     width: parent.width
+                    spacing: Theme.sp2
                     Text {
-                        Layout.fillWidth: true
                         text: qsTr("AOI review")
                         color: Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsSection
                         font.weight: Font.DemiBold
                     }
+                    // Why this fixation needs a check; hover for the full text.
+                    Text {
+                        id: reviewReasonText
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: root.vm.currentFixation.reviewReason
+                        elide: Text.ElideRight
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                        HoverHandler { id: reviewReasonHover }
+                        Tooltip {
+                            target: reviewReasonText
+                            text: reviewReasonText.text
+                            shown: reviewReasonHover.hovered && reviewReasonText.truncated
+                            fitBounds: reviewControlsSection
+                        }
+                    }
                     Badge {
                         text: !root.vm.hasCurrentFixation ? qsTr("None")
                               : root.vm.currentFixation.manual ? qsTr("Manual")
                               : root.vm.currentFixation.needsReview ? qsTr("Needs review")
+                              : !root.vm.currentFixation.matched ? qsTr("Unmapped")
                               : qsTr("OK")
                         tone: !root.vm.hasCurrentFixation ? "neutral"
                               : root.vm.currentFixation.manual ? "info"
                               : root.vm.currentFixation.needsReview ? "warning"
+                              : !root.vm.currentFixation.matched ? "neutral"
                               : "success"
+                    }
+                }
+
+                // Compact staged indicator (visible only when pending drafts exist).
+                // Above the card, so the buttons at the bottom keep their place when it appears.
+                RowLayout {
+                    visible: root.vm.stagedCount > 0
+                    width: parent.width
+                    spacing: Theme.sp2
+
+                    StatusDot { status: "ready" }
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Staged %1 changes").arg(root.vm.stagedCount)
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                        font.features: { "tnum": 1 }
+                    }
+                    Button {
+                        visible: root.vm.stagedDrafts.length > 0
+                        text: qsTr("Apply")
+                        variant: "ghost"
+                        size: "sm"
+                        onClicked: root.vm.applyCorrections()
                     }
                 }
 
@@ -573,51 +627,29 @@ Item {
                     width: parent.width
                     spacing: Theme.sp2
 
-                    Button {
+                    RangeActionButton {
+                        id: lowConfControl
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumWidth: 0
-                        text: qsTr("Non-fixation")
-                        variant: "secondary"
-                        size: "sm"
-                        enabled: root.vm.canReviewAction
-                        blocked: root.vm.reviewActionBlocked
-                        onClicked: root.vm.markNotFixation()
+                        // The count shows at once what a new range changes.
+                        text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
+                        tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
+                        value: root.vm.reviewRange
+                        from: root.vm.reviewRangeMin
+                        to: root.vm.reviewRangeMax
+                        rangeEnabled: root.vm.reviewRangeAvailable
+                        actionEnabled: root.vm.lowConfidenceCount > 0
+                        onValueModified: (v) => root.vm.setReviewRange(v)
+                        onClicked: root.vm.nextLowConfidenceFixation()
                     }
                     Button {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        Layout.minimumWidth: 0
-                        text: qsTr("Restore auto")
+                        Layout.preferredWidth: 96
+                        text: qsTr("Restore\nauto")
                         variant: "secondary"
                         size: "sm"
+                        fixedHeight: lowConfControl.height
                         enabled: root.vm.canReviewAction
                         blocked: root.vm.reviewActionBlocked
                         onClicked: root.vm.restoreAuto()
-                    }
-                }
-
-                // Compact staged indicator (visible only when pending drafts exist)
-                RowLayout {
-                    visible: root.vm.stagedCount > 0
-                    width: parent.width
-                    spacing: Theme.sp2
-
-                    StatusDot { status: "ready" }
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Staged %1 changes").arg(root.vm.stagedCount)
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsCaption
-                        font.features: { "tnum": 1 }
-                    }
-                    Button {
-                        visible: root.vm.stagedDrafts.length > 0
-                        text: qsTr("Apply")
-                        variant: "ghost"
-                        size: "sm"
-                        onClicked: root.vm.applyCorrections()
                     }
                 }
             }
@@ -634,26 +666,87 @@ Item {
                 width: parent.width - 2 * Theme.sp4
                 spacing: Theme.sp2
 
-                Button {
+                Item {
                     id: publishReviewButton
                     width: parent.width
-                    text: qsTr("Confirm review complete")
-                    variant: root.reviewReadyToFinish ? "primary" : "secondary"
-                    enabled: root.vm.canPublishReview
-                    blocked: root.vm.publishReviewBlocked
-                    onClicked: root.vm.confirmReviewComplete()
+                    height: finishButton.height
+
+                    Button {
+                        id: finishButton
+                        objectName: "finishReviewButton"
+                        width: parent.width
+                        visible: root.vm.reviewState !== "complete"
+                        text: root.vm.reviewState === "saving" ? qsTr("Saving review…")
+                            : root.vm.reviewState === "changed" ? qsTr("Confirm new edits")
+                            : qsTr("Confirm review complete")
+                        variant: root.reviewReadyToFinish || loading ? "primary" : "secondary"
+                        loading: root.vm.reviewState === "saving"
+                        enabled: root.vm.canPublishReview || loading
+                        blocked: root.vm.publishReviewBlocked
+                        onClicked: root.vm.confirmReviewComplete()
+                    }
+
+                    // Finished: a status in place of the button, because there is nothing left to save.
+                    Rectangle {
+                        objectName: "reviewCompleteStatus"
+                        anchors.fill: parent
+                        visible: root.vm.reviewState === "complete"
+                        radius: Theme.rMd
+                        color: Theme.successSubtle
+                        border.width: 1
+                        border.color: Theme.success
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: reviewCompleteText.text
+
+                        Row {
+                            anchors.centerIn: parent
+                            spacing: Theme.sp2
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "check"
+                                size: 16
+                                color: Theme.success
+                            }
+                            Text {
+                                id: reviewCompleteText
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Review complete")
+                                color: Theme.success
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsControl
+                                font.weight: Theme.weightSemibold
+                            }
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    wrapMode: Text.WordWrap
+                    text: root.vm.publishErrorText === "" ? "" : qsTr("Review was not completed: %1").arg(root.vm.publishErrorText)
+                    textFormat: Text.PlainText
+                    color: Theme.danger
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsCaption
                 }
                 Text {
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: root.vm.stagedCount > 0
-                          ? qsTr("%1 staged · unedited fixations keep auto mapping").arg(root.vm.stagedCount)
-                          : qsTr("Unedited fixations keep automatic AOI mapping")
+                    text: root.vm.publishHintText
                     color: Theme.textMuted
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fsCaption
                 }
             }
+        }
+    }
+
+    // A press anywhere else ends typing in the range field, so the number keys assign AOIs again.
+    Item {
+        anchors.fill: parent
+        z: 30
+        PointHandler {
+            onActiveChanged: if (active) lowConfControl.releaseOutside(point.scenePosition)
         }
     }
 

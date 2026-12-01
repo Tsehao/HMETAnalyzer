@@ -1,6 +1,6 @@
 import hashlib
 import json
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -27,19 +27,11 @@ class EventBatchService:
         self.pipeline_service = pipeline_service
 
     def _hash_command(self, cmd: EventExtractionCommand) -> str:
-        try:
-            prep = {
-                "validity": vars(cmd.preprocessing_config.validity) if cmd.preprocessing_config.validity else {},
-                "smoothing": vars(cmd.preprocessing_config.smoothing) if cmd.preprocessing_config.smoothing else {},
-                "interpolation": vars(cmd.preprocessing_config.interpolation) if cmd.preprocessing_config.interpolation else {},
-            }
-        except Exception:
-            prep = {}
         data = {
             "detector_id": cmd.detector_id,
             "parameters": cmd.parameters,
             "source_mode": cmd.source_mode,
-            "preprocessing": prep,
+            "preprocessing": asdict(cmd.preprocessing_config),
         }
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
@@ -130,16 +122,20 @@ class EventBatchService:
                         error_code="UNKNOWN", error_message=QCoreApplication.translate("EventBatchService", "No event run id returned")
                     )
                     failures += 1
-            except UserError as ue:
+            except Exception as exc:
+                # Stopping the current recording is not a failure of that recording.
+                if cancellation and cancellation.is_cancel_requested():
+                    self.batch_port.record_item_result(
+                        project_id, batch_run_id, r_id, status="CANCELLED"
+                    )
+                    continue
+                if isinstance(exc, UserError):
+                    code, message = exc.code, exc.message
+                else:
+                    code, message = "INTERNAL_ERROR", str(exc)
                 self.batch_port.record_item_result(
                     project_id, batch_run_id, r_id, status="FAILED",
-                    error_code=ue.code, error_message=ue.message
-                )
-                failures += 1
-            except Exception as e:
-                self.batch_port.record_item_result(
-                    project_id, batch_run_id, r_id, status="FAILED",
-                    error_code="INTERNAL_ERROR", error_message=str(e)
+                    error_code=code, error_message=message
                 )
                 failures += 1
 

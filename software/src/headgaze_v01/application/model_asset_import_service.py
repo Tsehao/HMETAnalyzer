@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 
 from headgaze_v01.application.asset_paths import software_root
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +134,48 @@ _UPSTREAM_REPOS: dict[str, str] = {
     ASSET_KEY_COTRACKER: "https://github.com/facebookresearch/co-tracker",
 }
 
+_GH = "https://github.com/"
+_LABEL_LICENSE = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "License text"))
+_LABEL_ADDITIONAL = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Additional terms"))
+_LABEL_MODEL_PAGE = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Model page and terms"))
+
+# Upstream licence pages at pinned revisions (every downloadable entry has https links).
+_LICENSE_LINKS: dict[str, tuple[tuple[str, str], ...]] = {
+    ASSET_KEY_DINOV2_CHECKPOINT: (
+        (_LABEL_LICENSE, _GH + "facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/LICENSE"),
+    ),
+    ASSET_KEY_SAM2_CHECKPOINT: (
+        (_LABEL_LICENSE, _GH + "facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE"),
+    ),
+    ASSET_KEY_YOLO_CHECKPOINT: (
+        (_LABEL_LICENSE, _GH + "ultralytics/ultralytics/blob/0056e6ce142bac683f712284d6ab135b34193f03/LICENSE"),
+    ),
+    ASSET_KEY_BDD100K_YOLO: (
+        (_LABEL_MODEL_PAGE, "https://huggingface.co/dronefreak/bdd100k-yolo26s"),
+    ),
+    ASSET_KEY_SUPERPOINT_LIGHTGLUE: (
+        (_LABEL_LICENSE, _GH + "cvg/LightGlue/blob/eb42fee2d71449efb0aa5c10549752b5d75384d8/LICENSE"),
+    ),
+    ASSET_KEY_SUPERPOINT_V1: (
+        (_LABEL_LICENSE, _GH + "magicleap/SuperPointPretrainedNetwork/blob/master/LICENSE"),
+    ),
+    ASSET_KEY_CUTIE_BASE: (
+        (_LABEL_LICENSE, _GH + "hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+    ),
+    ASSET_KEY_CUTIE_SMALL: (
+        (_LABEL_LICENSE, _GH + "hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+    ),
+    ASSET_KEY_MAST3R: (
+        (_LABEL_LICENSE, _GH + "naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/LICENSE"),
+        (_LABEL_ADDITIONAL, _GH + "naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/CHECKPOINTS_NOTICE"),
+    ),
+    ASSET_KEY_COTRACKER: (
+        (_LABEL_LICENSE, _GH + "facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md"),
+    ),
+}
+
 _LICENSES: dict[str, str] = {
-    ASSET_KEY_DINOV2_CHECKPOINT: "CC BY-NC 4.0 (weights)",
+    ASSET_KEY_DINOV2_CHECKPOINT: "Apache-2.0",
     ASSET_KEY_SAM2_CHECKPOINT: "Apache-2.0",
     ASSET_KEY_YOLO_CHECKPOINT: "AGPL-3.0",
     ASSET_KEY_BDD100K_YOLO: "AGPL-3.0 / BDD100K (Non-commercial)",
@@ -150,7 +191,7 @@ _LICENSES: dict[str, str] = {
 _NOTES: dict[str, str] = {
     ASSET_KEY_YOLO_CHECKPOINT: (
         "Ultralytics YOLO26n-seg instance segmentation weights; "
-        "commercial use requires an Ultralytics license."
+        "AGPL-3.0 source-sharing obligations apply."
     ),
     ASSET_KEY_BDD100K_YOLO: (
         "BDD100K 10-class driving detection model (research, educational & "
@@ -170,12 +211,12 @@ _NOTES: dict[str, str] = {
 # (commercial_use_allowed, redistribution_allowed, require_explicit_consent, downloadable, optional, license_summary)
 _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
     ASSET_KEY_DINOV2_CHECKPOINT: (
+        True,
+        True,
         False,
         True,
-        True,
-        True,
         False,
-        "Pretrained weights licensed under CC BY-NC 4.0 (non-commercial research only, attribution required).",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license and copyright notices.")),
     ),
     ASSET_KEY_SAM2_CHECKPOINT: (
         True,
@@ -183,15 +224,15 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         False,
         True,
         False,
-        "Licensed under Apache-2.0; retain upstream license and copyright notices.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license and copyright notices.")),
     ),
     ASSET_KEY_YOLO_CHECKPOINT: (
+        True,
+        True,
+        True,
+        True,
         False,
-        True,
-        True,
-        True,
-        False,
-        "Licensed under AGPL-3.0; commercial deployment requires a commercial license from Ultralytics.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under AGPL-3.0. The license does not forbid commercial use but carries source-sharing obligations. Ultralytics requires an Enterprise License if the whole project is not open-sourced.")),
     ),
     ASSET_KEY_BDD100K_YOLO: (
         False,
@@ -199,7 +240,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         True,
         True,
         False,
-        "Model card specifies AGPL-3.0; BDD100K dataset terms restrict use to research, educational, and non-profit purposes.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Fine-tuned and published by a third party; not official BDD100K weights. The model is licensed under AGPL-3.0; the training data is limited to research, educational and non-profit use.")),
     ),
     ASSET_KEY_SUPERPOINT_LIGHTGLUE: (
         True,
@@ -207,7 +248,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         False,
         True,
         False,
-        "Licensed under Apache-2.0; retain upstream license notice.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license notice.")),
     ),
     ASSET_KEY_SUPERPOINT_V1: (
         False,
@@ -215,7 +256,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         True,
         True,
         False,
-        "Magic Leap Non-Commercial Research License: non-transferable, no redistribution, downloaded directly from Magic Leap by the end user.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "For your own non-commercial internal research only; no transfer or redistribution. Downloading means you accept the license.")),
     ),
     ASSET_KEY_CUTIE_BASE: (
         True,
@@ -223,7 +264,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         False,
         True,
         False,
-        "Licensed under MIT; retain copyright and permission notices.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under MIT; retain copyright and permission notices.")),
     ),
     ASSET_KEY_CUTIE_SMALL: (
         True,
@@ -231,7 +272,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         False,
         True,
         False,
-        "Licensed under MIT; retain copyright and permission notices.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under MIT; retain copyright and permission notices.")),
     ),
     ASSET_KEY_XMEM: (
         False,
@@ -239,7 +280,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         True,
         False,
         True,
-        "Optional placeholder only: XMem inference source is absent and license status is pending confirmation.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Optional placeholder only: XMem inference source is absent and license status is pending confirmation.")),
     ),
     ASSET_KEY_MAST3R: (
         False,
@@ -247,7 +288,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         True,
         True,
         False,
-        "Licensed under CC BY-NC-SA 4.0 plus CHECKPOINTS_NOTICE training-data terms; non-commercial use with attribution & share-alike only.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Non-commercial use only, with attribution; share adaptations under the same license. The weights also carry additional terms from several training datasets.")),
     ),
     ASSET_KEY_COTRACKER: (
         False,
@@ -255,7 +296,7 @@ _COMPLIANCE_POLICIES: dict[str, tuple[bool, bool, bool, bool, bool, str]] = {
         True,
         True,
         False,
-        "Licensed under CC BY-NC 4.0; non-commercial use with attribution required.",
+        CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Non-commercial use only, with attribution.")),
     ),
 }
 
@@ -293,6 +334,8 @@ class ModelAssetEntry:
     license_summary: str = ""
     downloadable: bool = True
     optional: bool = False
+    # (label, https URL) pairs for the upstream licence pages.
+    license_links: tuple[tuple[str, str], ...] = ()
 
     @property
     def default_path(self) -> Path:
@@ -359,6 +402,7 @@ def _build_entry(
         license_summary=summary,
         downloadable=downloadable,
         optional=optional,
+        license_links=_LICENSE_LINKS.get(key, ()),
     )
 
 

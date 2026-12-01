@@ -227,7 +227,7 @@ AIS `events.csv` 的 26 个源字段通过原文件哈希和行号完整保留�
 
 | 数据 | 说明 |
 | --- | --- |
-| 预处理采样 | `gaze_samples_processed.parquet` 在保留源身份的基础上追加 `gaze_x_processed_px`、`gaze_y_processed_px`（float64, px）、`preprocess_valid`（int8，1 有效、0 无效）、`preprocess_reason`（string，无异常为 `NULL`）、`interpolated`（bool）。不覆盖规范表；未运行预处理时这些列不存在。 |
+| 预处理采样 | `gaze_samples_processed.parquet` 在保留源身份的基础上追加 `gaze_x_processed_px`、`gaze_y_processed_px`（float64, px）、`preprocess_valid`（int8，1 有效、0 无效）、`preprocess_reason`（string，无异常为 `NULL`）、`interpolated`（bool）。`preprocess_reason` 可能为 `gaze_invalid`、`gaze_invalid_raw`、`device_blink`、`out_of_frame` 或 `interpolated`。启用平滑或缺口插值，且有左眼 3D 方向时，还会增加单位向量 `left_gaze_direction_{x,y,z}_processed` 及其有效标记 `left_gaze_direction_valid_processed`。`run.json` 会记录 `algorithm_versions`、平滑和补上的样本数，以及实际使用的插值方法。不覆盖规范表；未运行预处理时这些列不存在。 |
 | AIS 瞳孔（像素） | `pupil.csv` 的中心、长短轴、面积等保留在源文件中，通过眼帧身份关联；无标定时规范表的毫米瞳孔列为 `NULL`。 |
 | AIS 角度、深度与 filtered_scene 坐标 | 保留在源 CSV 中；规范 2D 注视使用原始场景归一化坐标，不用它们填充规范表的 3D 列或处理后坐标。 |
 | AIS GPS、IMU、clock_sync、index | 保留源文件，尚不属于统一注视表。GPS 的 elapsedRealtime 时钟需另行验证；IMU 空表不补出运动数据；LSL 锚为空时不视为已同步。 |

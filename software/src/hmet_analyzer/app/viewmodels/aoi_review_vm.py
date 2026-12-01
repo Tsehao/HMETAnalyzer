@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import is_dataclass, replace
+from types import SimpleNamespace
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Qt, Signal, Slot
@@ -13,6 +14,7 @@ from hmet_analyzer.app.pages.analysis.review_fixation_index import (
     fixation_identity,
     select_fixation_for_frame,
 )
+from hmet_analyzer.app.viewmodels._local_time import local_time_text
 from hmet_analyzer.app.viewmodels.aoi_define_vm import (
     AoiDefineViewModel,
     MappingAvailabilityState,
@@ -40,6 +42,13 @@ _CONFIDENCE_LABELS = {
     "low": QT_TRANSLATE_NOOP("AoiReviewViewModel", "Low"),
 }
 _CLEARED_DECISIONS = frozenset({"UNASSIGNED", "MANUAL_UNASSIGNED", "NON_FIXATION", "MANUAL_NON_FIXATION"})
+# Review range: how far a score may be from its method's match cutoff.
+_DEFAULT_REVIEW_RANGE = 0.05
+_REVIEW_RANGE_LIMITS = (0.01, 0.50)
+_NON_FIXATION_DECISIONS = frozenset({"NON_FIXATION", "MANUAL_NON_FIXATION"})
+_UNMATCHED_STATUSES = frozenset({"UNMATCHED", "UNMAPPED", "NOT_MATCHED", "NO_MATCH"})
+# Source-data placeholders, never compared with translated display text.
+_PLACEHOLDER_AOI_NAMES = frozenset({"", "unmapped", "unmatched", "unassigned", "not a fixation", "—"})
 
 
 def _val(item: Any, key: str, default: Any = None) -> Any:
@@ -59,13 +68,6 @@ def _confidence_block_label(level: str, *, manual: bool, cleared: bool) -> str:
     if manual and level not in _CONFIDENCE_LABELS:
         return "M"
     return {"high": "H", "medium": "M", "low": "L"}.get(level, "")
-
-
-def _is_matched_fixation_row(row: Mapping[str, Any]) -> bool:
-    if row.get("manualCleared"):
-        return False
-    aoi_name = str(row.get("aoiName") or "").strip().lower()
-    return aoi_name not in {"", "unmapped", "unassigned", "not a fixation", "—"}
 
 
 class AoiReviewViewModel(AoiDefineViewModel):
@@ -107,6 +109,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
     reviewOverlayChanged = Signal()
     currentAoiChanged = Signal()
     reviewTimelineChanged = Signal()
+    reviewRangeChanged = Signal()
     # Re-evaluates the workflow gates (Confirm, review actions, publish); see __init__.
     reviewGateChanged = Signal()
 
@@ -121,6 +124,11 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._review_publish_available = False
         self._fixation_commit_available = False
         self._review_publishing = False
+        # Set by an edit until the refreshed summary arrives, so the page never
+        # claims a finished review that the edit has just reopened.
+        self._review_summary_stale = False
+        # Failed "Confirm review complete" reasons by recording.
+        self._review_publish_errors: dict[str, str] = {}
 
         self._review_mapping_source_id = ""
         self._mapped_source_ids_by_recording: dict[str, Any] = {}
@@ -135,6 +143,9 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._review_is_paused = True
 
         self._fixations: list[dict[str, Any]] = []
+        self._fixation_rows_by_id: dict[str, dict[str, Any]] = {}
+        self._review_range = _DEFAULT_REVIEW_RANGE
+        self._review_range_available = False
         self._raw_fixations: tuple[Any, ...] = ()
         self._selected_fixation_index = -1
         self._selected_fixation_id = ""
@@ -142,6 +153,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._pending_draft_count = 0
         self._review_batch_running = False
         self._review_revision_status = ""
+        self._review_status_ready = False
         self._mapping_frame_data: Any = None
         self._selected_frame_range: tuple[int, int] = (0, 0)
         self._review_thumbnail_frames: list[Any] = []
@@ -248,12 +260,41 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     def set_review_session_summary(self, summary: Any) -> None:
         self._settlement_summary = summary
+        self._review_summary_stale = False
         self.versionsChanged.emit()
         self.stagedChanged.emit()
 
     def set_review_publishing(self, publishing: bool) -> None:
         self._review_publishing = bool(publishing)
+        if publishing:
+            self._review_publish_errors.pop(str(self._page6_current_recording_id or ""), None)
         self.versionsChanged.emit()
+
+    def set_review_publish_failed(self, recording_id: str, message: str) -> None:
+        """Keep the reason with its recording; the user may have switched meanwhile."""
+        self._review_publishing = False
+        self._review_publish_errors[str(recording_id or "")] = str(message or "")
+        self.versionsChanged.emit()
+
+    def apply_review_published(self, result: Any) -> None:
+        """Follow the saved version: only it contains the edits that were staged on its parent."""
+        version_id = str(_val(result, "published_version_id") or "")
+        if not version_id:
+            return
+        if self._review_display_version_id != version_id:
+            self._clear_review_mapping_data()
+        self._review_display_version_id = version_id
+        self._review_head_version_id = version_id
+        self.set_review_session_summary(
+            SimpleNamespace(
+                head_version_id=version_id,
+                published_version_id=version_id,
+                published_at_utc=_val(result, "published_at_utc"),
+                total_fixations=int(_val(result, "total_fixation_count", 0) or 0),
+                confirmed_fixations=int(_val(result, "confirmed_fixation_count", 0) or 0),
+                staged_fixation_count=0,
+            )
+        )
 
     def set_review_publish_available(self, available: bool) -> None:
         self._review_publish_available = bool(available)
@@ -261,8 +302,10 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     def apply_fixation_review_result(self, *_args: Any) -> None:
         self._fixation_saving = False
+        self._review_summary_stale = True
         self.fixationsChanged.emit()
         self.stagedChanged.emit()
+        self.versionsChanged.emit()
 
     def clear_fixation_review_saving(self) -> None:
         self._fixation_saving = False
@@ -318,6 +361,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         if history is None:
             self._review_version_history = []
             self._review_display_version_id = ""
+            self._settlement_summary = None
             self._clear_review_mapping_data()
             self.versionsChanged.emit()
             return True
@@ -464,8 +508,10 @@ class AoiReviewViewModel(AoiDefineViewModel):
     def set_review_batch_progress(self, *_args: Any) -> None:
         pass
 
-    def set_review_revision_status(self, status: Any, *_args: Any) -> None:
+    def set_review_revision_status(self, status: Any, *_args: Any, ready: bool = False) -> None:
+        """``ready``: the status only says that review can start, so "Completed" may replace it."""
         self._review_revision_status = str(status or "")
+        self._review_status_ready = ready
         self.versionsChanged.emit()
 
     def set_mapping_frame_data(self, data: Any) -> None:
@@ -491,12 +537,48 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._mapping_frame_data = data
         masks = tuple(getattr(data, "masks", ()) or ())
         self._mapping_mask_image = self._mask_renderer(masks) if self._mask_renderer and masks else None
-        self._mapping_annotations = self._named_annotations(
-            tuple(getattr(data, "annotations", ()) or ()),
-            tuple(getattr(data, "aoi_summaries", ()) or ()),
-        )
-        self._apply_video_overlays()
+        self._refresh_mapping_annotations()
         self.reviewOverlayChanged.emit()
+
+    def _refresh_mapping_annotations(self) -> None:
+        """Rebuild the video result cards from the frame data and the current decisions."""
+        data = self._mapping_frame_data
+        if data is None or (
+            self._current_frame_obj is not None
+            and int(getattr(data, "frame_index", -1)) != self._review_frame_index
+        ):
+            self._mapping_annotations = ()
+        else:
+            named = self._named_annotations(
+                tuple(getattr(data, "annotations", ()) or ()),
+                tuple(getattr(data, "aoi_summaries", ()) or ()),
+            )
+            self._mapping_annotations = tuple(self._with_current_decision(item) for item in named)
+        self._apply_video_overlays()
+
+    def _with_current_decision(self, annotation: Any) -> Any:
+        """Show the decision of the fixation list, which includes staged edits.
+
+        Frame data is cached per version and has no staged decisions, so its own
+        AOI is out of date once a fixation is edited or restored.
+        """
+        row = self._fixation_rows_by_id.get(str(_val(annotation, "fixation_id") or ""))
+        if row is None or not is_dataclass(annotation):
+            return annotation
+        if row["manualCleared"]:
+            status = "NON_FIXATION" if row["effectiveDecision"] in _NON_FIXATION_DECISIONS else "MANUAL_UNASSIGNED"
+        elif row["manual"]:
+            status = "MANUAL_AOI"
+        else:
+            status = row["automaticStatus"] or _val(annotation, "aoi_status")
+        if not row["matched"]:
+            return replace(annotation, aoi_id=None, aoi_name=None, aoi_status=status)
+        return replace(
+            annotation,
+            aoi_id=row["aoiId"] or None,
+            aoi_name=row["aoiName"],
+            aoi_status=status,
+        )
 
     def _named_annotations(
         self,
@@ -542,6 +624,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._review_fixation_index = None
         self._rebuild_fixation_rows()
         self._rebuild_review_timeline()
+        self._refresh_mapping_annotations()
         self.fixationsChanged.emit()
 
     def _fixation_row(
@@ -564,13 +647,16 @@ class AoiReviewViewModel(AoiDefineViewModel):
         )
         if manual_cleared:
             aoi_id = ""
+        source_name = str(_val(fixation, "aoi_name") or "").strip()
+        if source_name.lower() in _PLACEHOLDER_AOI_NAMES:
+            source_name = ""
         aoi_name = (
             self.tr("Not a fixation")
-            if decision in {"NON_FIXATION", "MANUAL_NON_FIXATION"}
+            if decision in _NON_FIXATION_DECISIONS
             else (
                 self.tr("Unassigned")
                 if manual_cleared
-                else names.get(aoi_id) or str(_val(fixation, "aoi_name") or aoi_id or self.tr("Unmapped"))
+                else names.get(aoi_id) or source_name or aoi_id or self.tr("Unmapped")
             )
         )
         status_raw = str(
@@ -578,12 +664,13 @@ class AoiReviewViewModel(AoiDefineViewModel):
         ).upper()
         score = _val(fixation, "automatic_confidence", _val(fixation, "match_confidence"))
         confidence_class = str(_val(fixation, "automatic_confidence_class") or "").strip().upper()
-        matched_aoi = (not manual_cleared) and aoi_name.strip().lower() not in {
-            "",
-            "unmapped",
-            "unassigned",
-            "not a fixation",
-        } and "UNMATCH" not in status_raw
+        # Decided from the data, not from ``aoi_name``, which is translated.
+        # A manual assignment wins over an automatic "unmatched" status.
+        matched_aoi = (
+            not manual_cleared
+            and bool(aoi_id or source_name)
+            and (manual or status_raw.strip() not in _UNMATCHED_STATUSES)
+        )
         if confidence_class in {"HIGH", "MEDIUM", "LOW"}:
             confidence_level = confidence_class.lower()
         elif score is not None and matched_aoi:
@@ -603,12 +690,24 @@ class AoiReviewViewModel(AoiDefineViewModel):
         else:
             confidence_label = self.tr(_CONFIDENCE_LABELS.get(confidence_level, "—"))
 
-        low = not manual and (
-            not matched_aoi
-            or any(word in status_raw for word in ("LOW", "AMBIG", "UNMATCH", "UNMAPPED", "NO_"))
-            or confidence_class == "LOW"
-            or (score is not None and not confidence_class and float(score) < 0.65)
-        )
+        hint = _val(fixation, "review_hint")
+        if hint is not None:
+            gap = _val(hint, "gap")
+            low = not manual and gap is not None and float(gap) <= self._review_range + 1e-9
+        else:
+            # Runs without saved cutoffs: nothing tells which unmatched fixations were close.
+            low = not manual and (
+                "AMBIG" in status_raw
+                or (
+                    matched_aoi
+                    and (
+                        "LOW" in status_raw
+                        or confidence_class == "LOW"
+                        or (score is not None and not confidence_class and float(score) < 0.65)
+                    )
+                )
+            )
+        review_reason = self._review_reason(hint, names) if low else ""
         onset, offset = _val(fixation, "onset_us"), _val(fixation, "offset_us")
         if onset is not None:
             start_s = float(onset) / 1_000_000.0
@@ -654,13 +753,33 @@ class AoiReviewViewModel(AoiDefineViewModel):
             "endSeconds": end_s,
             "frameRangeText": frame_range_text,
             "aoiId": aoi_id,
+            "matched": matched_aoi,
+            "automaticStatus": status_raw.strip(),
             "effectiveDecision": decision,
             "manual": manual,
             "manualCleared": manual_cleared,
             "confidenceLevel": confidence_level,
             "confidenceLabel": confidence_label,
             "needsReview": low,
+            "reviewReason": review_reason,
         }
+
+    def _review_reason(self, hint: Any, names: Mapping[str, str]) -> str:
+        """Short text that says why the fixation is worth a check."""
+        kind = str(_val(hint, "kind") or "")
+        if kind == "AMBIGUOUS":
+            return self.tr("AOI scores too close")
+        gap = f"{float(_val(hint, 'gap') or 0.0):.3f}"
+        score = f"{float(_val(hint, 'score') or 0.0):.2f}"
+        if kind == "ABOVE_CUTOFF":
+            return self.tr("{gap} above cutoff").format(gap=gap)
+        text = {
+            "BELOW_CUTOFF": self.tr("{gap} below cutoff").format(gap=gap),
+            "OTHER_RULE": self.tr("Score {score}, another rule not met").format(score=score),
+            "OTHER_OBJECT": self.tr("Another object scored higher"),
+        }.get(kind, "")
+        aoi_id = str(_val(hint, "aoi_id") or "")
+        return f"{names.get(aoi_id, aoi_id)} · {text}" if text and aoi_id else text
 
     def _rebuild_fixation_rows(self) -> None:
         names = {row["id"]: row["name"] for row in self._aoi_rows}
@@ -672,6 +791,11 @@ class AoiReviewViewModel(AoiDefineViewModel):
         ]
         rows.sort(key=lambda row: (row["startSeconds"], row["startFrame"]))
         self._fixations = rows
+        self._fixation_rows_by_id = {row["id"]: row for row in rows}
+        available = any(_val(fixation, "review_hint") is not None for fixation in self._raw_fixations)
+        if available != self._review_range_available:
+            self._review_range_available = available
+            self.reviewRangeChanged.emit()
         selected = next(
             (i for i, row in enumerate(rows) if row["id"] == self._selected_fixation_id),
             -1,
@@ -692,6 +816,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         if self._raw_fixations:
             self._rebuild_fixation_rows()
             self._rebuild_review_timeline()
+            self._refresh_mapping_annotations()
             self.fixationsChanged.emit()
 
     def _refresh_recording_statuses(self) -> None:
@@ -908,7 +1033,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
                 selected = row["id"] == self._selected_fixation_id
                 fixation_blocks.append({"start": start, "end": end, "selected": selected})
 
-                matched = _is_matched_fixation_row(row)
+                matched = bool(row["matched"])
                 if matched:
                     label = str(row["aoiName"])
                     color = str(row.get("aoiColor") or AOI_DEFAULT)
@@ -993,6 +1118,39 @@ class AoiReviewViewModel(AoiDefineViewModel):
     def lowConfidenceCount(self) -> int:
         return sum(1 for row in self._fixations if row.get("needsReview"))
 
+    @Property(float, notify=reviewRangeChanged)
+    def reviewRange(self) -> float:
+        """Distance from the match cutoff that still counts as low confidence."""
+        return self._review_range
+
+    @Property(float, constant=True)
+    def reviewRangeMin(self) -> float:
+        return _REVIEW_RANGE_LIMITS[0]
+
+    @Property(float, constant=True)
+    def reviewRangeMax(self) -> float:
+        return _REVIEW_RANGE_LIMITS[1]
+
+    @Property(bool, notify=reviewRangeChanged)
+    def reviewRangeAvailable(self) -> bool:
+        """False when the run has no saved cutoffs, so the range has no effect."""
+        return self._review_range_available
+
+    @Slot(float)
+    def setReviewRange(self, value: float) -> None:
+        """Change which fixations need a check; the mapping result stays the same."""
+        low, high = _REVIEW_RANGE_LIMITS
+        value = float(value)
+        if not low <= value <= high:  # Also rejects NaN.
+            return
+        value = round(value, 2)
+        if value == self._review_range:
+            return
+        self._review_range = value
+        self._rebuild_fixation_rows()
+        self.reviewRangeChanged.emit()
+        self.fixationsChanged.emit()
+
     @Property(bool, notify=stagedChanged)
     def fixationSaving(self) -> bool:
         return self._fixation_saving
@@ -1022,6 +1180,8 @@ class AoiReviewViewModel(AoiDefineViewModel):
             "confidenceLevel": "missing",
             "confidenceLabel": "—",
             "needsReview": False,
+            "reviewReason": "",
+            "matched": False,
         }
 
     @Property("QVariantList", notify=reviewTimelineChanged)
@@ -1061,7 +1221,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
                 "id": str(_val(v, "version_id") or ""),
                 "label": str(
                     _val(v, "label")
-                    or f"v{index + 1} · {str(_val(v, 'created_at_utc') or '')[:19].replace('T', ' ')}".rstrip(" ·")
+                    or f"v{index + 1} · {local_time_text(_val(v, 'created_at_utc'))}".rstrip(" ·")
                 ),
                 "status": str(_val(v, "status") or ""),
                 "current": str(_val(v, "version_id") or "") == self._review_display_version_id,
@@ -1080,8 +1240,18 @@ class AoiReviewViewModel(AoiDefineViewModel):
             return versions.index(self._review_display_version_id)
         return 0 if versions else -1
 
-    @Property(str, notify=versionsChanged)
+    @Property(bool, notify=reviewGateChanged)
+    def showsCompletedVersion(self) -> bool:
+        return (
+            (self._review_status_ready or not self._review_revision_status)
+            and self._review_display_version_id == self._review_head_version_id
+            and self.reviewState == "complete"
+        )
+
+    @Property(str, notify=reviewGateChanged)
     def versionStatusText(self) -> str:
+        if self.showsCompletedVersion:
+            return self.tr("Completed")
         if self._review_revision_status:
             return self._review_revision_status
         idx = self.selectedVersionIndex
@@ -1099,10 +1269,50 @@ class AoiReviewViewModel(AoiDefineViewModel):
     def canDeleteSelectedVersion(self) -> bool:
         return len(self._review_version_history) > 1 and bool(self._review_display_version_id)
 
-    @Property(str, notify=versionsChanged)
+    def _head_is_published(self) -> bool:
+        summary = self._settlement_summary
+        head = str(_val(summary, "head_version_id") or "") if summary is not None else ""
+        # The head must match too: a summary can belong to the recording shown before.
+        return bool(
+            head
+            and head == self._review_head_version_id
+            and head == str(_val(summary, "published_version_id") or "")
+            and _val(summary, "published_at_utc")
+        )
+
+    @Property(str, notify=reviewGateChanged)
+    def reviewState(self) -> str:
+        """"open" | "saving" | "complete" | "changed" (edited after it was completed)."""
+        if self._review_publishing:
+            return "saving"
+        if not self._head_is_published():
+            return "open"
+        return "changed" if self._review_summary_stale or self.stagedCount > 0 else "complete"
+
+    @Property(str, notify=reviewGateChanged)
+    def publishErrorText(self) -> str:
+        return self._review_publish_errors.get(str(self._page6_current_recording_id or ""), "")
+
+    @Property(str, notify=reviewGateChanged)
     def publishHintText(self) -> str:
-        if self._pending_draft_count > 0:
-            return self.tr("{pending_draft_count} staged · unedited fixations keep auto mapping").format(pending_draft_count=self._pending_draft_count)
+        state = self.reviewState
+        if state == "saving":
+            return self.tr("Saving the review result of this recording")
+        if state in {"complete", "changed"}:
+            summary = self._settlement_summary
+            versions = [str(_val(v, "version_id") or "") for v in self._review_version_history]
+            head = self._review_head_version_id
+            version = f"v{versions.index(head) + 1} · " if head in versions else ""
+            saved_at = version + local_time_text(_val(summary, "published_at_utc"))
+            if state == "changed":
+                return self.tr("New edits are not in the completed result yet. Last completed: {saved_at}").format(saved_at=saved_at)
+            manual = int(_val(summary, "confirmed_fixations", 0) or 0)
+            automatic = max(0, int(_val(summary, "total_fixations", 0) or 0) - manual)
+            return self.tr("Saved: {saved_at}\n{manual} manual · {automatic} automatic results kept").format(
+                saved_at=saved_at, manual=manual, automatic=automatic
+            )
+        if self.stagedCount > 0:
+            return self.tr("{pending_draft_count} staged · unedited fixations keep auto mapping").format(pending_draft_count=self.stagedCount)
         return self.tr("Unedited fixations keep automatic AOI mapping")
 
     # Workflow gates. A blocked button stays clickable (muted, lock icon) and its
@@ -1144,7 +1354,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     @Property(bool, notify=reviewGateChanged)
     def canReviewAction(self) -> bool:
-        """Delete AOI, Non-fixation and Restore auto."""
+        """Delete AOI and Restore auto."""
         if self._review_busy():
             return False
         return self.hasCurrentFixation or bool(self._fixation_block_reason())
@@ -1411,7 +1621,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         if reason := self._publish_block_reason():
             self._show_guard(reason)
             return
-        if self.canPublishReview:
+        if self.canPublishReview and self.reviewState != "complete":
             self.review_session_publish_requested.emit(True)
 
     @Slot()

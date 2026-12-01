@@ -59,6 +59,12 @@ class SettingsController(QObject):
     asset_download_started = Signal(str)
     asset_download_progress = Signal(str, float, str)  # key, ratio (0..1 or -1), text
     asset_download_finished = Signal(str, bool, str)   # key, ok, message
+    # Byte-level progress for the download queue: key, phase, done, total.
+    # ``object`` because batch sizes can exceed 32-bit int.
+    asset_download_bytes = Signal(str, str, object, object)
+    # Exactly one per started download, emitted right after asset_download_finished
+    # (the link is saved first and the busy flag is already cleared).
+    asset_download_result = Signal(str, bool, str, str)  # key, ok, reason, message
     # Emitted after isolated model_import persistence writeback succeeds.
     model_links_persisted = Signal(object)  # AppPreferences committed
 
@@ -81,6 +87,7 @@ class SettingsController(QObject):
         self._model_import_busy = False
         self._active_download_key = ""
         self._download_cancel_event: threading.Event | None = None
+        self._download_seq = 0
 
     def rebind_service(
         self, service: AppSettingsService, committed: AppPreferences
@@ -515,6 +522,10 @@ class SettingsController(QObject):
         on_verified: Callable[[Any], None],
     ) -> bool:
         cancel_ev = threading.Event()
+        # TaskRunner frees a task id only after its success handler returns, so
+        # every download needs its own id.
+        self._download_seq += 1
+        task_id = f"{_DOWNLOAD_TASK_ID}.{self._download_seq}"
         self._model_import_busy = True
         self._active_download_key = item_key
         self._download_cancel_event = cancel_ev
@@ -545,6 +556,7 @@ class SettingsController(QObject):
                     done=done / (1024.0 * 1024.0),
                 )
             self.asset_download_progress.emit(item_key, float(ratio), text)
+            self.asset_download_bytes.emit(item_key, phase, done, total)
             self.model_import_status.emit(text)
 
         def run_work() -> Any:
@@ -563,9 +575,12 @@ class SettingsController(QObject):
                     self.tr("Ready: {name}").format(name=display_name)
                 )
                 self.asset_download_finished.emit(item_key, True, message)
+                self.asset_download_result.emit(item_key, True, "ok", message)
             else:
+                reason = str(getattr(result, "reason", "") or "") or "error"
                 self.model_import_status.emit(message or self.tr("Download failed."))
                 self.asset_download_finished.emit(item_key, False, message)
+                self.asset_download_result.emit(item_key, False, reason, message)
 
         def failed(_task_id: str, error: Any) -> None:
             self._model_import_busy = False
@@ -577,11 +592,12 @@ class SettingsController(QObject):
                 self.tr("Download failed: {message}").format(message=message)
             )
             self.asset_download_finished.emit(item_key, False, message)
+            self.asset_download_result.emit(item_key, False, "error", message)
 
         try:
             self._task_runner.submit(
                 run_work,
-                task_id=_DOWNLOAD_TASK_ID,
+                task_id=task_id,
                 on_succeeded=succeeded,
                 on_failed=failed,
             )

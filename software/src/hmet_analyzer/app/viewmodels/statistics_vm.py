@@ -9,6 +9,7 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from hmet_analyzer.app.analysis_source_display import analysis_source_display_name
 from hmet_analyzer.app.qml.table_model import SimpleTableModel
 from hmet_analyzer.app.viewmodels._base import PageViewModel
 
@@ -350,7 +351,9 @@ class StatisticsViewModel(PageViewModel):
         readiness_code = str(_val(src, "readiness_code", "") or "")
         readiness_reason = str(_val(src, "readiness_reason", "") or "")
         source_kind = str(_val(src, "active_analysis_source_kind", "original_scene") or "original_scene")
-        source_ok = readiness_code not in {"SOURCE_UNAVAILABLE", "SOURCE_INCOMPATIBLE"} and (
+        source_ok = readiness_code not in {
+            "SOURCE_UNAVAILABLE", "SOURCE_INCOMPATIBLE", "SOURCE_NO_EVENTS"
+        } and (
             events_ok or default_snap is not None or ready
         )
         source_label = self.tr("Synced external") if source_kind == "synced_external" else self.tr("Vendor video")
@@ -364,6 +367,7 @@ class StatisticsViewModel(PageViewModel):
             aoi_ok = bool(_val(src, "aoi_ready", True)) and (aoi_status == "VERIFIED" or aoi_approved)
         else:
             aoi_ok = False
+        reviewed_id = "" if aoi_ok else str(_val(src, "aoi_reviewed_source_id", "") or "")
 
         epoch_v2 = _val(src, "epoch_v2", None)
         epoch_status = str(_val(epoch_v2, "status", "") or "").upper() if epoch_v2 is not None else ""
@@ -395,6 +399,19 @@ class StatisticsViewModel(PageViewModel):
                     reason = self.tr("Epoch labelling and review are not published yet")
                 else:
                     reason = self.tr("The current data source does not meet the statistics requirements")
+        elif reviewed_id:
+            blocking_stage = "aoi"
+            reviewed_source = next(
+                (
+                    item
+                    for item in tuple(_val(src, "analysis_sources", ()) or ())
+                    if str(_val(item, "source_id") or "") == reviewed_id
+                ),
+                None,
+            )
+            reason = self.tr("Base metrics ready; the reviewed AOI mapping belongs to another source: {source}. AOI metrics need a review on the current source").format(
+                source=analysis_source_display_name(reviewed_source, source_id=reviewed_id)
+            )
         elif not aoi_ok:
             blocking_stage = "aoi"
             reason = self.tr("Base metrics ready; AOI mapping is not reviewed and published (affects AOI metrics only)")
@@ -422,7 +439,15 @@ class StatisticsViewModel(PageViewModel):
             "sourceStageLabel": source_label if source_ok else self.tr("Source issue"),
             "aoiOk": aoi_ok,
             "aoiState": "ok" if aoi_ok else "warn",
-            "aoiLabel": self.tr("Reviewed") if aoi_ok else (self.tr("To review") if aoi_mapping is not None else self.tr("Not mapped")),
+            "aoiLabel": (
+                self.tr("Reviewed")
+                if aoi_ok
+                else self.tr("Other source")
+                if reviewed_id
+                else self.tr("To review")
+                if aoi_mapping is not None
+                else self.tr("Not mapped")
+            ),
             "epochOk": epoch_ok,
             "epochState": "ok" if epoch_ok else ("warn" if epoch_status == "DRAFT" else "missing"),
             "epochLabel": (

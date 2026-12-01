@@ -50,6 +50,10 @@ from headgaze_v01.infrastructure.media_probe import (
     probe_media_file,
     probe_video_frame_pts_us,
 )
+from headgaze_v01.infrastructure.sync_source_lineage import (
+    FullSourceLineage,
+    read_full_source_lineage,
+)
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 _SCHEMA_VERSION = "analysis-source/v1"
@@ -315,15 +319,21 @@ class AnalysisSourceService:
                         ),
                     )
                 )
+        values = self._link_full_sources(request.project_id, values)
+        replaced = {
+            (source.recording_id, source.source_id): source.full_source_id
+            for source in values
+            if not source.selectable
+        }
         selections = self._read_selections(request.project_id)
         selected_by_recording = {
-            recording_id: source_id
+            recording_id: replaced.get((recording_id, source_id), source_id)
             for recording_id, source_id in selections.items()
             if isinstance(recording_id, str) and isinstance(source_id, str)
         }
         available_by_recording: dict[str, set[str]] = {}
         for source in values:
-            if source.available:
+            if source.available and source.selectable:
                 available_by_recording.setdefault(source.recording_id, set()).add(
                     source.source_id
                 )
@@ -337,6 +347,7 @@ class AnalysisSourceService:
                     if s.recording_id == source.recording_id
                     and s.kind == "synced_external"
                     and s.available
+                    and s.selectable
                 ),
                 None,
             )
@@ -357,6 +368,105 @@ class AnalysisSourceService:
             recording_id=request.recording_id,
             sources=decorated,
         )
+
+    def _link_full_sources(
+        self, project_id: str, values: list[AnalysisSourceDTO]
+    ) -> list[AnalysisSourceDTO]:
+        """Link each transfer source to the full source of the same Sync run.
+
+        Only one of the two is offered, so AOI, Epoch and Statistics cannot be
+        saved on different ones.  The transfer source stays selectable while it
+        holds work that the full source cannot read.
+        """
+
+        # ``values`` lists each recording's newest source first.
+        full_by_transfer: dict[tuple[str, str], AnalysisSourceDTO] = {}
+        for source in values:
+            if (
+                source.kind == "synced_external"
+                and source.available
+                and source.transfer_run_id
+                and source.provenance.get("immutable_source")
+            ):
+                full_by_transfer.setdefault(
+                    (source.recording_id, f"sync:{source.transfer_run_id}"), source
+                )
+        linked: list[AnalysisSourceDTO] = []
+        for source in values:
+            full = full_by_transfer.get((source.recording_id, source.source_id))
+            recording_dir = (
+                self._recording_dir(project_id, source.recording_id)
+                if full is not None and full.source_id != source.source_id
+                else None
+            )
+            lineage = (
+                read_full_source_lineage(
+                    recording_dir, project_id, source.recording_id, full.source_id
+                )
+                if recording_dir is not None
+                else None
+            )
+            if (
+                lineage is not None
+                and lineage.transfer_source_id == source.source_id
+                and lineage.alignment_id == source.alignment_id
+                and lineage.video_sha256 == source.video_sha256
+                and lineage.total_frames == source.total_frames
+                and full.frame_index_base == source.frame_index_base
+            ):
+                source = source.model_copy(update={
+                    "full_source_id": full.source_id,
+                    "selectable": self._holds_unshared_work(
+                        project_id, recording_dir, lineage
+                    ),
+                })
+            linked.append(source)
+        return linked
+
+    def _holds_unshared_work(
+        self, project_id: str, recording_dir: Path, lineage: FullSourceLineage
+    ) -> bool:
+        """Whether hiding the transfer source would hide AOI, marker or Epoch work.
+
+        A file that cannot be read counts as work.
+        """
+
+        # Imported here: the AOI package imports this module.
+        from headgaze_v01.application.aoi.source_artifact_paths import source_aoi_dirs
+
+        source_id = lineage.transfer_source_id
+        needle = json.dumps(source_id).encode("utf-8")
+        derived = recording_dir / "derived"
+        aoi_dir = derived / "aoi"
+        try:
+            for root in source_aoi_dirs(recording_dir, source_id):
+                if root.is_dir() and any(
+                    item.name != "source_namespace.json" for item in root.iterdir()
+                ):
+                    return True
+            for path in (
+                aoi_dir / "anchors.json",
+                aoi_dir / "published_mapping.json",
+                *sorted((aoi_dir / "review").glob("*.json")),
+                derived / "mk" / "active.json",
+                self._store.project_path(project_id) / "derived" / "aoi_library" / "library.json",
+            ):
+                if path.is_file() and needle in path.read_bytes():
+                    return True
+            active_path = derived / "e2" / "active.json"
+            if active_path.is_file():
+                active = json.loads(active_path.read_text(encoding="utf-8"))
+                revision_id = str((active.get("by_source") or {}).get(source_id) or "")
+                if revision_id:
+                    manifest = json.loads(
+                        (derived / "e2" / "r" / revision_id / "manifest.json").read_text(
+                            encoding="utf-8"
+                        )
+                    )
+                    return not lineage.matches_epoch(manifest)
+        except (AttributeError, OSError, ValueError):
+            return True
+        return False
 
     def get_source(self, request: GetAnalysisSourceRequest) -> AnalysisSourceDTO:
         source = self._find_source(request.project_id, request.recording_id, request.source_id)
@@ -452,13 +562,16 @@ class AnalysisSourceService:
                 ErrorCode.INVALID_ARGUMENT,
                 source.unavailable_reason or "The requested analysis source is not ready.",
             )
+        source_id = request.source_id
+        if not source.selectable and source.full_source_id:
+            source_id = source.full_source_id
         selections = self._read_selections(request.project_id)
-        selections[request.recording_id] = request.source_id
+        selections[request.recording_id] = source_id
         self._write_selections(request.project_id, selections)
         return AnalysisSourceSelectionDTO(
             project_id=request.project_id,
             recording_id=request.recording_id,
-            active_source_id=request.source_id,
+            active_source_id=source_id,
             source_kind=source.kind,
             source_status=source.status,
             updated_at_utc=_utc_now(),

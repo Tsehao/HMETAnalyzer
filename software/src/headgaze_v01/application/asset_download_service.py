@@ -270,6 +270,28 @@ def _unlink_quiet(path: Path) -> None:
         pass
 
 
+_ENOSPC = 28
+# ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39) on Windows.
+_WINDOWS_DISK_FULL_CODES = frozenset({112, 39})
+
+
+def local_disk_error_reason(error: BaseException) -> str | None:
+    """Map a local file-system error to a fatal reason, or None for anything else.
+
+    Only the error's own ``errno`` / ``winerror`` counts: a ``URLError`` wraps a
+    network reason that is never inspected, so it stays a network problem.
+    """
+    if isinstance(error, PermissionError):
+        return "permission_error"
+    if not isinstance(error, OSError):
+        return None
+    if error.errno == _ENOSPC:
+        return "disk_full"
+    if getattr(error, "winerror", None) in _WINDOWS_DISK_FULL_CODES:
+        return "disk_full"
+    return None
+
+
 def download_file(
     url: str,
     dest_path: str | Path,
@@ -464,6 +486,16 @@ def download_file(
                 _unlink_quiet(part_path)
             last_error = error
         except (OSError, urllib.error.URLError) as error:
+            local_reason = local_disk_error_reason(error)
+            if local_reason is not None:
+                # Local disk trouble does not heal by retrying the network.
+                return DownloadResult(
+                    ok=False,
+                    dest_path=None,
+                    reason=local_reason,
+                    message=f"Could not write {target.name}: {error}",
+                    bytes_downloaded=part_path.stat().st_size if part_path.is_file() else 0,
+                )
             last_error = error
 
         if attempt < max_retries:
@@ -535,7 +567,7 @@ def download_file(
         return DownloadResult(
             ok=False,
             dest_path=None,
-            reason="permission_error",
+            reason=local_disk_error_reason(error) or "permission_error",
             message=f"Could not place verified file {target}: {error}",
             bytes_downloaded=actual_size,
             sha256=actual_sha256,

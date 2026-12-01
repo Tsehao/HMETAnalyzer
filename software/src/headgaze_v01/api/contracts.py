@@ -213,7 +213,8 @@ class RecordingDetail(BaseDTO):
 
 class ListRecordingsRequest(BaseDTO):
     project_id: str
-    limit: int = Field(50, ge=1, le=500)
+    # ``None`` returns every recording in one scan; each page scans them all again.
+    limit: Optional[int] = Field(50, ge=1, le=5000)
     offset: int = Field(0, ge=0)
 
 class RecordingListResponse(BaseDTO):
@@ -645,6 +646,8 @@ class EventRunQASummary(BaseDTO):
     saccade_amplitude_unit: Optional[str] = None
     saccade_peak_velocities: list[float] = Field(default_factory=list)
     saccade_peak_velocity_unit: Optional[str] = None
+    # Samples excluded, smoothed and interpolated before detection, if it was preprocessed.
+    preprocessing_counts: Optional[dict[str, int]] = None
 
 class GetEventRunQASummaryRequest(BaseDTO):
     project_id: str
@@ -1220,6 +1223,11 @@ class AnalysisSourceDTO(BaseDTO):
     provenance: dict[str, Any] = Field(default_factory=dict)
     selected: bool = False
     video_identity_key: Optional[str] = None
+    # A transfer source names the full source built from the same Sync run.
+    # ``selectable`` is False when that full source replaces it in the menus;
+    # the transfer source itself stays readable by its ID.
+    full_source_id: Optional[str] = None
+    selectable: bool = True
 
 
 class AnalysisSourceListResponse(BaseDTO):
@@ -1246,7 +1254,8 @@ class ListSummaryRecordingsRequest(BaseDTO):
     """Return one project-level, source-aware Summary read model."""
 
     project_id: str
-    limit: int = Field(500, ge=1, le=5000)
+    # ``None`` returns every recording.
+    limit: Optional[int] = Field(500, ge=1, le=5000)
     offset: int = Field(0, ge=0)
 
 

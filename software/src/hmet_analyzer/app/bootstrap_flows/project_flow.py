@@ -66,6 +66,11 @@ from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
 from PySide6.QtCore import QCoreApplication
 
 
+# Data-manager result kinds whose deletion changes a recording's AOI mapping.
+_SYNC_RESULT_KINDS = frozenset({"sync_alignment", "sync_leftover"})
+_AOI_RESULT_KINDS = frozenset({"aoi_composite_run", "aoi_tracking_run", "mapping_version"})
+
+
 class ProjectFlowMixin:
     """Project lifecycle: create/edit/open/switch projects, batch import, backend rebinding,
     recording list updates and summary recording management."""
@@ -728,6 +733,7 @@ class ProjectFlowMixin:
         callback = self._pending_project_open_callback
         self._clear_pending_project_open()
         self._finish_project_open(seq, True)
+        self._schedule_visible_gaze()
         if callback is not None:
             callback()
 
@@ -868,6 +874,9 @@ class ProjectFlowMixin:
         self._analysis_source_overlay_loaded_key = None
         self._analysis_source_overlay_inflight = None
         self._analysis_source_gaze_samples.clear()
+        self._analysis_gaze_batches.clear()
+        self._analysis_gaze_prepared = None
+        self._analysis_gaze_preparing = None
         self._analysis_source_selection_generation += 1
         self._analysis_source_selection_by_recording.clear()
         self._analysis_recording_choices = ()
@@ -1401,6 +1410,16 @@ class ProjectFlowMixin:
         context = self.project_context.current_context
         if context is None:
             return
+        kinds = {str(item).split(":", 1)[0] for item in (artifact_ids or ())}
+        if kinds & _SYNC_RESULT_KINDS and self.sync_preview_controller.sync_task_running():
+            self.analysis_workspace.summary_page.set_management_operation_failed(
+                "",
+                QCoreApplication.translate(
+                    "ProjectFlowMixin",
+                    "A sync task is running. Wait for it to finish or cancel it, then delete again.",
+                ),
+            )
+            return
         self.summary_recording_controller.delete_source_artifacts(
             context.project_id,
             recording_id,
@@ -1456,6 +1475,7 @@ class ProjectFlowMixin:
         context = self.project_context.current_context
         if context is None or str(receipt.project_id) != str(context.project_id):
             return
+        self._refresh_pages_after_result_delete(receipt)
         if str(task_id).startswith("summary_delete_recording_"):
             # Keep in-memory routing consistent with the backend-cleared
             # project pointer after whole-recording deletion.
@@ -1471,6 +1491,27 @@ class ProjectFlowMixin:
                 )
             )
             self.project_controller.refresh_recordings(context.project_id)
+
+    def _refresh_pages_after_result_delete(self, receipt) -> None:
+        """Drop deleted results from the run lists other pages keep in memory."""
+        kinds = {
+            str(artifact_id).split(":", 1)[0]
+            for artifact_id in getattr(receipt, "deleted_artifact_ids", ()) or ()
+        }
+        source_deleted = bool(getattr(receipt, "deleted_source_ids", ()))
+        if source_deleted or "sync_alignment" in kinds:
+            recording_id = str(receipt.recording_id)
+            self.analysis_workspace.sync_preview_page.forget_sync_results(
+                recording_id, alignment_deleted="sync_alignment" in kinds
+            )
+            self.sync_preview_controller.forget_sync_results(recording_id)
+            self._refresh_sync_preview_sources(force=True)
+        if source_deleted or "event_run" in kinds:
+            project_id, recording_id = str(receipt.project_id), str(receipt.recording_id)
+            self.analysis_controller.load_visual_event_runs(project_id, recording_id)
+            self.analysis_controller.load_aoi_event_runs(project_id, recording_id)
+        if source_deleted or kinds & _AOI_RESULT_KINDS:
+            self._refresh_aoi_review_mapping_availability()
 
     def _select_recording(self, recording_id: str) -> None:
         context = self.project_context.current_context

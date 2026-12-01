@@ -53,6 +53,16 @@ class TaskWorker(QRunnable):
         self.signals = TaskSignals()
         self.setAutoDelete(True)
         self._terminal_emitted = False
+        self._started = False
+
+    @property
+    def started(self) -> bool:
+        """Whether a pool thread picked this worker up (queued work has not)."""
+        return self._started
+
+    @property
+    def cancel_requested(self) -> bool:
+        return _check_cancelled(self._cancellation)
 
     @property
     def terminal_emitted(self) -> bool:
@@ -67,6 +77,7 @@ class TaskWorker(QRunnable):
 
     def run(self) -> None:
         """Execute the callable. Called by QThreadPool — never call directly."""
+        self._started = True
         context = dict(self._diagnostic_context)
         context["task_id"] = self.task_id
         context["operation_id"] = self._operation_id

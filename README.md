@@ -13,7 +13,7 @@ HMET Analyzer (`v0.1.5-beta`) is an offline desktop application for analysing **
 </p>
 
 > [!NOTE]
-> **Beta release (`v0.1.5-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, Rust compute acceleration, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
+> **Beta release (`v0.1.5-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
 >
 > Windows 10/11 (64-bit) only.
 
@@ -28,7 +28,7 @@ HMET Analyzer (`v0.1.5-beta`) is an offline desktop application for analysing **
      <img src="docs/images/onboarding-guide.png" alt="Interactive spotlight onboarding guide" width="760">
    </p>
 
-3. **Rust native acceleration (`hmet_native`).** Performance-critical numeric kernels—I-VT spatial and angular classification, windowed smoothing, gap interpolation, and AOI mask RLE/bounding-box/IoU operations—are now implemented in Rust via PyO3, with transparent fallback to NumPy when the compiled extension is not present.
+3. **Rust native acceleration (`hmet_native`).** AOI mask operations (RLE, bounding box/area and IoU) can run in Rust via PyO3 and use NumPy when the compiled extension is not present. Event detection and preprocessing run in Python with NumPy.
 4. **Data management lineage tree.** Inspect each recording's processing graph (`Recording → Sync → Events → AOI → Epochs → Statistics`) in the Overview drawer, trace how downstream versions depend on upstream sources, and safely trash obsolete runs while keeping raw recordings and vendor native events protected.
 
    <p align="center">
@@ -47,7 +47,7 @@ Previous release notes from `v0.1.4-alpha` (initial AIS/Sol import, I-VT event d
     <img src="docs/images/hmet-setup.jpg" alt="Recording setup: a head-mounted eye tracker and an external high-definition camera (Insta360 GO 3S) worn on a headband" width="760">
   </p>
 
-- **Automatic AOI mapping for driving scenes.** Define areas of interest directly on a video frame, from reference photos, or via pretrained driving classes, map them across every fixation, and verify or adjust results fixation by fixation.
+- **Automatic AOI mapping for driving scenes.** Define areas of interest directly on a video frame or via pretrained driving classes (reference photos are temporarily unavailable), map them across every fixation, and verify or adjust results fixation by fixation.
 
   <p align="center">
     <img src="docs/images/aoi-define.png" alt="AOI Define page: areas of interest on a scene frame, AOI library, and V3 mapping parameters" width="760">
@@ -66,10 +66,10 @@ Previous release notes from `v0.1.4-alpha` (initial AIS/Sol import, I-VT event d
 | Approach | How you define the AOI | Speed | Best for |
 | --- | --- | --- | --- |
 | **Select it on the video** (Frame AOI) | Pause on any frame and click the object. SAM2 segments it, and HMET tracks and matches it through the whole recording. | Slower | Study-specific objects (a phone, dashboard cluster, particular sign). Highest precision. |
-| **Match a reference photo** (Photo AOI) | Provide photos of the object (up to 20 per AOI). HMET locates the object across frames via feature matching. | Medium | Objects you can photograph beforehand. |
+| **Match a reference photo** (Photo AOI, **temporarily unavailable**) | Provide photos of the object (up to 20 per AOI). HMET locates the object across frames via feature matching. | Medium | Objects you can photograph beforehand. |
 | **Use a pretrained YOLO model** (semantic AOI) | Pick driving categories such as vehicles or traffic signs (YOLO26s trained on BDD100K). Download once in **Settings → Model checkpoints**. | Fast | Common road categories across many recordings. |
 
-All three approaches can run together in one project; when multiple matches hit the same fixation, reference-based AOIs take priority over generic class detections.
+Frame AOI and YOLO can run together in one project. The **Photo** button is disabled for now, so new Photo AOIs cannot be created. When multiple matches hit the same fixation, reference-based AOIs take priority over generic class detections.
 
 ## Recommended configuration
 
@@ -83,7 +83,7 @@ Video synchronisation and AOI mapping require an **NVIDIA GPU**. Below is the re
 | GPU | NVIDIA GeForce RTX 3070 Ti, 8 GB |
 | Disk | Space for your original videos plus ~4–6 GB of model weights (and ~3 GB for PyTorch with the `.exe` installer) |
 
-A GPU with 4 GB VRAM runs YOLO and Photo AOI; Frame AOI needs at least 3.6 GiB free VRAM. Event detection, epoch labelling, and statistical export run on CPU without a GPU. See [docs/INSTALL.md#hardware-tiers](docs/INSTALL.md#hardware-tiers) for details.
+A GPU with 4 GB VRAM runs YOLO (Photo AOI is temporarily unavailable); Frame AOI needs at least 3.6 GiB free VRAM. Event detection, epoch labelling, and statistical export run on CPU without a GPU. See [docs/INSTALL.md#hardware-tiers](docs/INSTALL.md#hardware-tiers) for details.
 
 ## Quick start
 
@@ -109,7 +109,7 @@ software\run_hmet.bat
 
 Neither the repository nor the Windows installer bundles model weights, `ffmpeg`, the `ultralytics` library, or third-party source trees (`SAM 2`, `DINOv2`, `LightGlue`, `Cutie`, `MASt3R/DUSt3R/CroCo`, `CoTracker`). You can fetch upstream components either via `fetch_third_party.py` or inside **Settings → Model checkpoints**. Step-by-step instructions are in **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-**Optional Rust kernels (`hmet_native`).** Building the Rust extension speeds up event detection and mask geometry calculations, while NumPy fallbacks remain active if it is not built. See [software/native/hmet_native/README.md](software/native/hmet_native/README.md).
+**Optional Rust kernels (`hmet_native`).** Building the Rust extension enables Rust versions of AOI mask operations; NumPy is used if it is not built. Event detection and preprocessing do not use it. See [software/native/hmet_native/README.md](software/native/hmet_native/README.md).
 
 ## Documentation
 

@@ -44,6 +44,23 @@ _EVENT_ALIASES: dict[str, str] = {
 }
 _NATIVE_EVENT_ALGORITHMS = frozenset({"vendor", "vendor_events"})
 _COMPLETED_RUN_STATES = frozenset({"completed", "succeeded"})
+_NATIVE_DETECTOR_KIND = "device_native_converter"
+_VELOCITY_PARAMETER_PREFIX = "velocity_threshold_"
+# Used until the Core detector list arrives; its parameter names take priority.
+_DEFAULT_DETECTOR_ID = "ivt_angular"
+# Wearable scene gaze carries more noise and head motion than screen data: on
+# real AIS data 30 deg/s left almost no fixations. Core keeps its own default.
+_DEFAULT_ANGULAR_THRESHOLD = 100.0
+_FALLBACK_VELOCITY_PARAMETER = (
+    "velocity_threshold_deg_per_sec",
+    "deg/s",
+    _DEFAULT_ANGULAR_THRESHOLD,
+)
+# Every recording uses a deg/s threshold. Old pixel-based runs can still be
+# viewed, but the page no longer starts new ones.
+_PIXEL_DETECTOR_IDS = frozenset({"ivt_spatial"})
+# Stepper range in deg/s: minimum, maximum, step.
+_VELOCITY_RANGE = (5.0, 1000.0, 5.0)
 
 PREPROCESSING_STAGES: tuple[str, ...] = ("validity", "smoothing", "interpolation")
 _PREPROCESSING_TITLES: dict[str, str] = {
@@ -51,13 +68,22 @@ _PREPROCESSING_TITLES: dict[str, str] = {
     "smoothing": QT_TRANSLATE_NOOP("EventsViewModel", "Smoothing"),
     "interpolation": QT_TRANSLATE_NOOP("EventsViewModel", "Gap interpolation"),
 }
+# Extra exclusions of the validity stage, shown as switches in this order.
+_EXCLUSION_OPTIONS: dict[str, str] = {
+    "exclude_out_of_frame": QT_TRANSLATE_NOOP("EventsViewModel", "Remove gaze outside the frame"),
+    # Last, so the blink margin appears right below its switch.
+    "exclude_blinks": QT_TRANSLATE_NOOP("EventsViewModel", "Remove device-labelled blinks"),
+}
+_EXCLUSION_SUMMARIES: dict[str, str] = {
+    "exclude_blinks": QT_TRANSLATE_NOOP("EventsViewModel", "blinks removed"),
+    "exclude_out_of_frame": QT_TRANSLATE_NOOP("EventsViewModel", "outside frame removed"),
+}
+_BLINK_PADDING = "blink_padding_ms"
 _PREPROCESSING_OFF_TEXT: dict[str, str] = {
-    "validity": QT_TRANSLATE_NOOP("EventsViewModel", "Validity off"),
     "smoothing": QT_TRANSLATE_NOOP("EventsViewModel", "Smoothing off"),
     "interpolation": QT_TRANSLATE_NOOP("EventsViewModel", "Gap interpolation off"),
 }
 _PREPROCESSING_ENABLED_FIELDS: dict[str, str] = {
-    "validity": "validity_filter_enabled",
     "smoothing": "smoothing_enabled",
     "interpolation": "interpolation_enabled",
 }
@@ -66,6 +92,12 @@ _PREPROCESSING_METHOD_FIELDS: dict[str, str] = {
     "smoothing": "smoothing_filter",
     "interpolation": "interpolation_method",
 }
+
+
+# Each message has a source, so one success never hides another problem.
+# The first source with a message is the one shown.
+_RECORDING_ERRORS = ("video", "sources", "events", "gaze", "qa")
+_ERROR_ORDER = ("settings", "run", *_RECORDING_ERRORS)
 
 
 def _val(item: Any, key: str, default: Any = None) -> Any:
@@ -176,13 +208,18 @@ class EventsViewModel(PageViewModel):
 
         self._detectors: list[Any] = []
         self._source_mode_index = 1  # 0=device_native, 1=recompute
-        self._selected_detector_id = "ivt_spatial"
-        self._velocity_threshold = 3000.0
+        self._selected_detector_id = _DEFAULT_DETECTOR_ID
+        # One threshold per detector: their units differ, so values never carry over.
+        self._velocity_thresholds: dict[str, float] = {}
         self._min_fixation_ms = 60.0
-        self._angular_threshold = 30.0
         self._preprocessing_config = PreprocessingConfigView()
         self._preprocessing_methods: list[Any] = []
-        self._preprocessing_error = ""
+        # (stage, parameter name, message) of the last refused value.
+        self._param_error: tuple[str, str, str] | None = None
+        self._param_error_text = ""
+        # (stage, parameter name, text) typed but not yet applied.
+        self._param_draft: tuple[str, str, str] | None = None
+        self._errors: dict[str, str] = {}
 
         self._runs_cache: list[Any] = []
         self._visual_runs_by_recording: dict[str, tuple[Any, ...]] = {}
@@ -215,7 +252,7 @@ class EventsViewModel(PageViewModel):
         self._active_task_id: str | None = None
         self._task_running = False
         self._task_progress = 0.0
-        self._task_status_text = self.tr("Ready")
+        self._task_state = ""
         self._qa_summary: Any = None
         self._run_note = ""
         self._artifact_availability: Any = None
@@ -227,6 +264,43 @@ class EventsViewModel(PageViewModel):
         if item is not None and self._last_frame is not None:
             item.set_frame(self._last_frame)
             self._refresh_video_overlays()
+
+    # ------------------------------------------------------------------
+    # Messages, kept per source
+    # ------------------------------------------------------------------
+    def _set_source_error(self, source: str, message: object | None) -> None:
+        self._errors[source] = str(getattr(message, "message", message) or "")
+        shown = next((self._errors[s] for s in _ERROR_ORDER if self._errors.get(s)), "")
+        super().set_error(shown)
+
+    def _clear_errors(self, sources: Iterable[str]) -> None:
+        for source in sources:
+            self._set_source_error(source, "")
+
+    def set_error(self, message: object | None) -> None:
+        """Set the detection message; an empty one clears it."""
+        self._set_source_error("run", message)
+
+    def set_detection_failed(self, error: Any, recording_ids: Iterable[str] = ()) -> None:
+        """Show why detection did not start or which recordings failed."""
+        text = str(getattr(error, "message", error) or "")
+        ids = [str(item) for item in recording_ids or ()]
+        names = {
+            row["id"]: str(row.get("name") or row["id"]) for row in self._recordings if row["id"]
+        }
+        # The list shows names, so messages should not show internal ids. Longer ids
+        # go first, because one id can be the start of another.
+        for rec_id in sorted(names, key=len, reverse=True):
+            text = text.replace(rec_id, names[rec_id])
+        if ids and ids != [self._visual_recording_id or self._current_recording_id]:
+            shown = self.tr(", ").join(names.get(item, item) for item in ids[:3])
+            if len(ids) > 3:
+                shown += "…"
+            text = f"{shown}: {text}"
+        self.set_error(text)
+        if self._task_state == "succeeded":
+            self._task_state = "issues"
+            self.taskChanged.emit()
 
     @property
     def current_frame_time_ms(self) -> float | None:
@@ -255,6 +329,7 @@ class EventsViewModel(PageViewModel):
         rec_id = str(recording_id or "")
         if rec_id:
             if rec_id != self._visual_recording_id:
+                self._clear_errors(_RECORDING_ERRORS)
                 # Each recording restores its own source, defaulting to native.
                 self._visual_event_run_id = self._preferred_visual_run_id(rec_id)
             self._current_recording_id = rec_id
@@ -320,6 +395,7 @@ class EventsViewModel(PageViewModel):
         # Results from the previous source must not stay on the new timeline.
         self._events = ()
         self._qa_summary = None
+        self._clear_errors(("events", "gaze", "qa"))
         self._recompute_event_stats_and_lanes()
         self.set_busy(True)
         self.recordingsChanged.emit()
@@ -327,22 +403,28 @@ class EventsViewModel(PageViewModel):
 
     def set_event_playback_failed(
         self,
-        *args: Any,
-        message: str | None = None,
+        _project_id: str,
+        _recording_id: str,
+        _event_run_id: str,
+        *,
+        kind: str = "events",
+        error: Any = None,
     ) -> None:
+        """Report that the ``events`` or ``gaze`` of the shown source did not load."""
         self.set_busy(False)
-        resolved = message
-        if resolved is None and len(args) == 1 and args[0]:
-            resolved = str(args[0])
-        elif resolved is None and len(args) >= 3:
-            resolved = self.tr("Failed to load event playback artifacts for {value} ({value2}).").format(value=args[1], value2=args[2])
-        if resolved:
-            self.set_error(resolved)
+        reason = str(getattr(error, "message", error) or "")
+        text = (
+            self.tr("Gaze could not be loaded.")
+            if kind == "gaze"
+            else self.tr("Events could not be loaded.")
+        )
+        self._set_source_error("gaze" if kind == "gaze" else "events", f"{text} {reason}".strip())
 
     def set_scene_frame_presentation(self, presentation: Any) -> None:
         frame = getattr(presentation, "frame", None)
         if frame is None:
             return
+        self._clear_errors(("video",))
         self._last_frame = frame
         self._last_presentation = presentation
         frame_index = max(0, int(getattr(frame, "frame_index", 0)))
@@ -369,8 +451,7 @@ class EventsViewModel(PageViewModel):
         self.playbackChanged.emit()
 
     def set_scene_video_error(self, message: str | None) -> None:
-        if message:
-            self.set_error(message)
+        self._set_source_error("video", message)
 
     def set_playback_rate(self, rate: float) -> None:
         self._playback_rate = float(rate)
@@ -416,6 +497,8 @@ class EventsViewModel(PageViewModel):
         *,
         has_gaze_data: bool | None = None,
     ) -> None:
+        if samples:
+            self._clear_errors(("gaze",))
         timed: list[tuple[float, Any]] = []
         for s in samples or ():
             t_ms = self._sample_time_ms(s)
@@ -484,19 +567,52 @@ class EventsViewModel(PageViewModel):
 
     def set_events(self, events: Iterable[Any], **_kwargs: Any) -> None:
         self.set_busy(False)
+        self._clear_errors(("events",))
         self._events = tuple(events or ())
         self._recompute_event_stats_and_lanes()
 
     def set_detectors(self, detectors: Iterable[Any]) -> None:
         self._detectors = list(detectors or ())
-        if self._detectors and not any(
-            str(_val(d, "detector_id") or _val(d, "id") or "") == self._selected_detector_id
-            for d in self._detectors
-        ):
-            self._selected_detector_id = str(
-                _val(self._detectors[0], "detector_id") or _val(self._detectors[0], "id") or "ivt_spatial"
-            )
+        choices = [self._detector_id(d) for d in self._recompute_detectors()]
+        if choices and self._selected_detector_id not in choices:
+            self._selected_detector_id = choices[0]
         self.configChanged.emit()
+
+    @staticmethod
+    def _detector_id(detector: Any) -> str:
+        return str(_val(detector, "algorithm_id") or _val(detector, "detector_id") or "")
+
+    def _is_native_detector(self, detector: Any) -> bool:
+        return (
+            str(_val(detector, "detector_kind") or "") == _NATIVE_DETECTOR_KIND
+            or self._detector_id(detector) in _NATIVE_EVENT_ALGORITHMS
+        )
+
+    def _recompute_detectors(self) -> list[Any]:
+        """Detectors offered for recomputing: no native converters or pixel thresholds."""
+        return [
+            d
+            for d in self._detectors
+            if self._detector_id(d)
+            and self._detector_id(d) not in _PIXEL_DETECTOR_IDS
+            and not self._is_native_detector(d)
+        ]
+
+    def _velocity_parameter(self) -> tuple[str, str, float]:
+        """Core parameter name, unit and default of the selected detector's threshold."""
+        for detector in self._recompute_detectors():
+            if self._detector_id(detector) != self._selected_detector_id:
+                continue
+            schema = _val(detector, "parameter_schema") or {}
+            for name, spec in schema.items():
+                if str(name).startswith(_VELOCITY_PARAMETER_PREFIX):
+                    default = (
+                        _DEFAULT_ANGULAR_THRESHOLD
+                        if self._selected_detector_id == _DEFAULT_DETECTOR_ID
+                        else float(spec.get("default") or 0.0)
+                    )
+                    return str(name), str(spec.get("unit") or ""), default
+        return _FALLBACK_VELOCITY_PARAMETER
 
     def set_context(self, context: Any = None, recordings: Iterable[Any] = (), **_kwargs: Any) -> None:
         if context is not None:
@@ -520,6 +636,11 @@ class EventsViewModel(PageViewModel):
             self._checked_indexes = []
             self._checked_recording_ids = set()
             self._set_selection_hint(False)
+            self._param_error = self._param_draft = None
+            self._clear_errors(_ERROR_ORDER)
+            self._clear_task()
+        elif target_recording != (self._visual_recording_id or ""):
+            self._clear_errors(_RECORDING_ERRORS)
         self._project_id = target_project
         self._current_recording_id = target_recording
         self._visual_recording_id = target_recording or None
@@ -687,8 +808,14 @@ class EventsViewModel(PageViewModel):
 
     def set_config_from_draft(self, config: Any) -> None:
         if config is not None:
-            self._preprocessing_config = config
-            self.configChanged.emit()
+            # Invalid gaze is always removed, so older drafts with this step off
+            # (which still dropped it) open with it on.
+            if not config.validity_filter_enabled or config.validity_filter_method == "none":
+                config = replace(
+                    config, validity_filter_enabled=True, validity_filter_method="gaze_valid"
+                )
+            self._param_draft = None
+            self._apply_preprocessing(config, replaced=PREPROCESSING_STAGES)
 
     def set_preprocessing_methods(self, methods: Iterable[Any] | None) -> None:
         """Store the Core method catalogue (``PreprocessingMethodView`` items or equivalent mappings)."""
@@ -712,7 +839,7 @@ class EventsViewModel(PageViewModel):
     def _stage_state(self, stage: str) -> tuple[bool, str]:
         c = self._preprocessing_config
         if stage == "validity":
-            return bool(c.validity_filter_enabled), str(c.validity_filter_method)
+            return True, str(c.validity_filter_method)
         if stage == "smoothing":
             return bool(c.smoothing_enabled), str(c.smoothing_filter)
         return bool(c.interpolation_enabled), str(c.interpolation_method)
@@ -734,9 +861,40 @@ class EventsViewModel(PageViewModel):
             return c.interpolation_max_gap_ms
         return None
 
+    def _stage_parameters(self, stage: str) -> list[Any]:
+        """Parameters shown for a stage: the method's own, or the blink margin."""
+        if stage == "validity":
+            if not self._preprocessing_config.exclude_blinks:
+                return []
+            return [
+                {
+                    "name": _BLINK_PADDING,
+                    "label": self.tr("Blink margin"),
+                    "kind": "int",
+                    "unit": "ms",
+                    "default": 0,
+                    "minimum": 0,
+                    "maximum": 1000,
+                    "required": True,
+                    "description": self.tr("Also removes this much time before and after each blink."),
+                }
+            ]
+        method = self._preprocessing_method(stage, self._stage_state(stage)[1])
+        return list(_val(method, "parameters") or ()) if method is not None else []
+
+    def _param_range_text(self, param: Any) -> str:
+        minimum, maximum = _val(param, "minimum"), _val(param, "maximum")
+        if minimum is not None and maximum is not None:
+            return f"{_format_number(minimum)}–{_format_number(maximum)}"
+        if minimum is not None:
+            return f"≥ {_format_number(minimum)}"
+        return f"≤ {_format_number(maximum)}" if maximum is not None else ""
+
     def _effective_param_value(self, stage: str, param: Any) -> Any:
         """Current config value if set, else the parameter default."""
         name = str(_val(param, "name") or "")
+        if stage == "validity":
+            return getattr(self._preprocessing_config, name, _val(param, "default"))
         value = self._stage_param_values(stage).get(name)
         if value is not None:
             return value
@@ -749,24 +907,49 @@ class EventsViewModel(PageViewModel):
         enabled, method_id = self._stage_state(stage)
         selected = self._preprocessing_method(stage, method_id)
         params: list[dict[str, Any]] = []
-        if selected is not None:
-            for p in _val(selected, "parameters") or ():
-                kind = str(_val(p, "kind") or "float")
-                params.append({
-                    "name": str(_val(p, "name") or ""),
-                    "label": str(_val(p, "label") or _val(p, "name") or ""),
-                    "kind": kind,
-                    "unit": str(_val(p, "unit") or ""),
-                    "value": _coerce_param(kind, self._effective_param_value(stage, p)),
-                    "minimum": _val(p, "minimum"),
-                    "maximum": _val(p, "maximum"),
-                    "required": bool(_val(p, "required", False)),
-                })
+        for p in self._stage_parameters(stage):
+            kind = str(_val(p, "kind") or "float")
+            name = str(_val(p, "name") or "")
+            error = self._param_error
+            value = _coerce_param(kind, self._effective_param_value(stage, p))
+            text = "" if value is None else str(value).removesuffix(".0")
+            if error is not None and error[:2] == (stage, name):
+                text = self._param_error_text
+            if self._param_draft is not None and self._param_draft[:2] == (stage, name):
+                text = self._param_draft[2]
+            params.append({
+                "name": name,
+                "label": str(_val(p, "label") or name),
+                "kind": kind,
+                "unit": str(_val(p, "unit") or ""),
+                "value": value,
+                # What the field shows: typed or refused text stays until it is fixed.
+                "text": text,
+                "minimum": _val(p, "minimum"),
+                "maximum": _val(p, "maximum"),
+                "required": bool(_val(p, "required", False)),
+                "range": self._param_range_text(p),
+                "description": str(_val(p, "description") or ""),
+                "error": error[2] if error is not None and error[:2] == (stage, name) else "",
+            })
         return {
             "stage": stage,
             "title": self.tr(_PREPROCESSING_TITLES[stage]),
+            # Removing invalid gaze is not optional, so this stage has no switch.
+            "toggleable": stage in _PREPROCESSING_ENABLED_FIELDS,
             "enabled": enabled,
             "methodId": method_id,
+            "description": str(_val(selected, "description") or ""),
+            "options": [
+                {
+                    "name": name,
+                    "text": self.tr(text),
+                    "checked": bool(getattr(self._preprocessing_config, name)),
+                }
+                for name, text in _EXCLUSION_OPTIONS.items()
+            ]
+            if stage == "validity"
+            else [],
             "methods": [
                 {
                     "value": str(_val(m, "method_id") or ""),
@@ -784,17 +967,27 @@ class EventsViewModel(PageViewModel):
         if not enabled:
             return self.tr(_PREPROCESSING_OFF_TEXT[stage])
         method = self._preprocessing_method(stage, method_id)
+        if stage == "validity":
+            name = str(_val(method, "display_name") or method_id)
+            parts = [self.tr("Validity: {name}").format(name=name)]
+            for option, text in _EXCLUSION_SUMMARIES.items():
+                if not getattr(self._preprocessing_config, option):
+                    continue
+                part = self.tr(text)
+                padding = self._preprocessing_config.blink_padding_ms
+                if option == "exclude_blinks" and padding:
+                    part += f" (±{padding} ms)"
+                parts.append(part)
+            return self.tr(", ").join(parts)
         if method is None:
             name = method_id
             legacy_name = "window_ms" if stage == "smoothing" else "max_gap_ms"
-            legacy = self._legacy_param_value(stage, legacy_name) if stage != "validity" else None
+            legacy = self._legacy_param_value(stage, legacy_name)
             if legacy is None:
-                return self.tr("Validity: {name}").format(name=name) if stage == "validity" else name
+                return name
             body = f"{_format_number(legacy)} ms"
         else:
             name = str(_val(method, "display_name") or method_id)
-            if stage == "validity":
-                return self.tr("Validity: {name}").format(name=name)
             pieces: list[tuple[str, str]] = []
             for p in _val(method, "parameters") or ():
                 value = self._effective_param_value(stage, p)
@@ -815,17 +1008,52 @@ class EventsViewModel(PageViewModel):
     def _preprocessing_summary_text(self) -> str:
         return " · ".join(self._preprocessing_summary_part(stage) for stage in PREPROCESSING_STAGES)
 
-    def _apply_preprocessing(self, config: PreprocessingConfigView) -> None:
+    def _apply_preprocessing(
+        self,
+        config: PreprocessingConfigView,
+        *,
+        param: tuple[str, str] | None = None,
+        replaced: Iterable[str] = (),
+    ) -> None:
+        """Use ``config``; ``param`` or a whole replaced stage fixes its refused value."""
+        error = self._param_error
+        if error is not None and (error[:2] == param or error[0] in replaced):
+            self._param_error = None
         self._preprocessing_config = config
-        if self._preprocessing_error and self._error == self._preprocessing_error:
-            self.clear_error()
-        self._preprocessing_error = ""
+        self._settings_changed()
+
+    def _param_error_applies(self) -> bool:
+        """Whether the refused value belongs to a setting the next run would use."""
+        if self._param_error is None or self._source_mode_index == 0:
+            return False
+        stage, name, _message = self._param_error
+        return self._stage_state(stage)[0] and any(
+            str(_val(p, "name") or "") == name for p in self._stage_parameters(stage)
+        )
+
+    def _settings_changed(self) -> None:
+        """Publish a valid change; only a refused value still in use keeps its message."""
+        if not self._param_error_applies():
+            self._param_error = None
+        self._set_source_error("settings", self._param_error[2] if self._param_error else "")
+        self.clear_error()
         self.configChanged.emit()
 
-    def _reject_preprocessing(self, message: str) -> None:
-        """Show why a change was refused; the previous config stays in force."""
-        self._preprocessing_error = message
-        self.set_error(message)
+    def _reject_preprocessing(
+        self,
+        message: str,
+        param: tuple[str, str] | None = None,
+        text: str = "",
+    ) -> None:
+        """Show why a change was refused; the previous config stays in force.
+
+        ``param`` (stage, name) also puts the message next to that input, which
+        keeps the refused ``text``.
+        """
+        if param is not None:
+            self._param_error = (*param, message)
+            self._param_error_text = text
+        self._set_source_error("settings", message)
         # Re-emit so QML rebuilds the controls that already reflect the refused choice.
         self.configChanged.emit()
 
@@ -874,6 +1102,8 @@ class EventsViewModel(PageViewModel):
             sorted(runs or (), key=lambda run: str(_val(run, "created_at_utc") or ""))
         )
         self._visual_runs_by_recording[rec_id] = run_tuple
+        if rec_id == (self._visual_recording_id or self._current_recording_id):
+            self._clear_errors(("sources",))
         if self._recordings:
             self._apply_recording_statuses()
             self.recordingsChanged.emit()
@@ -894,19 +1124,28 @@ class EventsViewModel(PageViewModel):
 
     def set_visual_event_runs_failed(
         self,
-        _project_id: str,
+        project_id: str,
         recording_id: str,
         error: Any = None,
     ) -> None:
+        if self._project_id and str(project_id) != self._project_id:
+            return
         if str(recording_id or "") == str(self._visual_recording_id or self._current_recording_id or ""):
-            self.set_error(str(getattr(error, "message", error) or self.tr("Event sources failed to load.")))
+            self._set_source_error(
+                "sources", error or self.tr("Event sources failed to load.")
+            )
 
     def set_event_query_state(self, *_args: Any) -> None:
         pass
 
-    def set_event_query_failed(self, message: str | None = None) -> None:
-        if message:
-            self.set_error(message)
+    def set_event_query_failed(self, key: str, error: Any = None) -> None:
+        """Report failed statistics of the shown result; other queries have no view here."""
+        recording_id = self._visual_recording_id or self._current_recording_id
+        if key != f"qa:{self._project_id}/{recording_id}/{self._visual_event_run_id}":
+            return
+        reason = str(getattr(error, "message", error) or "")
+        text = self.tr("Event statistics could not be loaded.")
+        self._set_source_error("qa", f"{text} {reason}".strip())
 
     def set_artifact_availability(self, availability: Any) -> None:
         self._artifact_availability = availability
@@ -940,6 +1179,7 @@ class EventsViewModel(PageViewModel):
     def set_qa_summary(self, summary: Any) -> None:
         if not self._accepts_qa_summary(summary):
             return
+        self._clear_errors(("qa",))
         self._qa_summary = summary
         self._recompute_event_stats_and_lanes()
 
@@ -957,21 +1197,25 @@ class EventsViewModel(PageViewModel):
         if message:
             self.set_error(message)
 
-    def set_task_state(self, state: Any, task_id: str | None = None) -> None:
-        val = str(getattr(state, "value", state) or "").lower()
-        self._active_task_id = task_id
-        self._task_running = val in {"running", "queued", "cancelling"}
-        if val in {"succeeded", "completed"}:
-            self._task_status_text = self.tr("Done")
-        elif val in {"failed", "error"}:
-            self._task_status_text = self.tr("Failed")
-        elif self._task_running:
-            self._task_status_text = self.tr("Running…")
-        else:
-            self._task_status_text = self.tr("Ready")
+    def set_task_state(self, task_id: str, state: Any) -> None:
+        """Follow the controller's ``task_state_changed(task_id, state)``."""
+        value = str(getattr(state, "value", state) or "").lower()
+        if value == "running":
+            self._active_task_id = str(task_id)
+            self._task_progress = 0.0
+        elif not self._task_running or str(task_id) != self._active_task_id:
+            # A late state of an older task must not end the current one.
+            return
+        self._task_state = value
+        self._task_running = value in {"running", "cancelling"}
+        if value == "succeeded":
+            self.clear_error()
         self.taskChanged.emit()
 
     def set_progress(self, progress: Any) -> None:
+        task_id = getattr(progress, "task_id", None)
+        if not self._task_running or (task_id and str(task_id) != self._active_task_id):
+            return
         pct = getattr(progress, "percent", None)
         if pct is None:
             pct = getattr(progress, "fraction", 0.0)
@@ -981,10 +1225,15 @@ class EventsViewModel(PageViewModel):
         self.taskChanged.emit()
 
     def reset_task_view(self) -> None:
+        """Forget a finished task; a running one can still be followed and cancelled."""
+        if not self._task_running:
+            self._clear_task()
+
+    def _clear_task(self) -> None:
         self._active_task_id = None
         self._task_running = False
         self._task_progress = 0.0
-        self._task_status_text = self.tr("Ready")
+        self._task_state = ""
         self.taskChanged.emit()
 
     def reset_form(self) -> None:
@@ -1054,7 +1303,9 @@ class EventsViewModel(PageViewModel):
         amplitude_unit: str | None = "deg"
         velocity_unit: str | None = "deg/s"
         if qa is not None:
-            degree_pairs = bool(
+            # Show true angles when Core has them. A run already measured in
+            # degrees keeps its paired series; the separate lists may differ in length.
+            degree_pairs = getattr(qa, "saccade_peak_velocity_unit", None) != "deg/s" and bool(
                 getattr(qa, "saccade_amplitudes_deg", ())
                 and getattr(qa, "saccade_peak_velocities_deg_s", ())
             )
@@ -1068,11 +1319,12 @@ class EventsViewModel(PageViewModel):
             )
             if amplitudes and velocities:
                 sac_points = [[float(a), float(v)] for a, v in zip(amplitudes, velocities)]
-                amplitude_unit = getattr(qa, "saccade_amplitude_unit", None) or (
-                    "deg" if degree_pairs else None
+                # The unit always describes the series chosen above.
+                amplitude_unit = (
+                    "deg" if degree_pairs else getattr(qa, "saccade_amplitude_unit", None)
                 )
-                velocity_unit = getattr(qa, "saccade_peak_velocity_unit", None) or (
-                    "deg/s" if degree_pairs else None
+                velocity_unit = (
+                    "deg/s" if degree_pairs else getattr(qa, "saccade_peak_velocity_unit", None)
                 )
         self._scatter_points = sac_points
         # The fit is the expensive part; event refreshes reuse it for one QA object.
@@ -1195,15 +1447,14 @@ class EventsViewModel(PageViewModel):
     def detectorOptions(self) -> list[dict[str, str]]:
         if not self._detectors:
             return [
-                {"value": "ivt_spatial", "text": self.tr("2D Spatial Velocity I-VT")},
                 {"value": "ivt_angular", "text": self.tr("3D Angular Velocity I-VT")},
             ]
         return [
             {
-                "value": str(_val(d, "detector_id") or _val(d, "id") or ""),
-                "text": str(_val(d, "display_name") or _val(d, "name") or _val(d, "detector_id") or ""),
+                "value": self._detector_id(d),
+                "text": str(_val(d, "display_name") or self._detector_id(d)),
             }
-            for d in self._detectors
+            for d in self._recompute_detectors()
         ]
 
     @Property(str, notify=configChanged)
@@ -1212,7 +1463,25 @@ class EventsViewModel(PageViewModel):
 
     @Property(float, notify=configChanged)
     def velocityThreshold(self) -> float:
-        return self._velocity_threshold
+        return self._velocity_thresholds.get(
+            self._selected_detector_id, self._velocity_parameter()[2]
+        )
+
+    @Property(str, notify=configChanged)
+    def velocityUnit(self) -> str:
+        return self._velocity_parameter()[1]
+
+    @Property(float, notify=configChanged)
+    def velocityMinimum(self) -> float:
+        return _VELOCITY_RANGE[0]
+
+    @Property(float, notify=configChanged)
+    def velocityMaximum(self) -> float:
+        return _VELOCITY_RANGE[1]
+
+    @Property(float, notify=configChanged)
+    def velocityStep(self) -> float:
+        return _VELOCITY_RANGE[2]
 
     @Property(float, notify=configChanged)
     def minFixationMs(self) -> float:
@@ -1282,9 +1551,31 @@ class EventsViewModel(PageViewModel):
     def taskProgress(self) -> float:
         return self._task_progress
 
+    @Property(bool, notify=taskChanged)
+    def taskCancelling(self) -> bool:
+        return self._task_state == "cancelling"
+
     @Property(str, notify=taskChanged)
     def taskStatusText(self) -> str:
-        return self._task_status_text
+        return {
+            "running": self.tr("Running…"),
+            "cancelling": self.tr("Cancelling…"),
+            "succeeded": self.tr("Done"),
+            "issues": self.tr("Completed with issues"),
+            "failed": self.tr("Failed"),
+            "cancelled": self.tr("Cancelled"),
+        }.get(self._task_state, self.tr("Ready"))
+
+    @Property(str, notify=taskChanged)
+    def taskTone(self) -> str:
+        """Badge colour of the task state."""
+        return {
+            "running": "info",
+            "cancelling": "info",
+            "succeeded": "success",
+            "issues": "warning",
+            "failed": "danger",
+        }.get(self._task_state, "neutral")
 
     @Property("QVariantList", notify=configChanged)
     def preprocessingStages(self) -> list[dict[str, Any]]:
@@ -1293,6 +1584,18 @@ class EventsViewModel(PageViewModel):
     @Property(str, notify=configChanged)
     def preprocessingSummary(self) -> str:
         return self._preprocessing_summary_text()
+
+    @Property(str, notify=resultsChanged)
+    def preprocessingResult(self) -> str:
+        """What preprocessing did to the samples behind the shown result."""
+        counts = getattr(self._qa_summary, "preprocessing_counts", None)
+        if not counts:
+            return ""
+        parts = [self.tr("Removed {count}").format(count=f"{counts.get('excluded', 0):,}")]
+        if "smoothed" in counts:
+            parts.append(self.tr("smoothed {count}").format(count=f"{counts['smoothed']:,}"))
+        parts.append(self.tr("filled {count}").format(count=f"{counts.get('interpolated', 0):,}"))
+        return self.tr("Samples: {details}").format(details=self.tr(", ").join(parts))
 
     @Property(bool, notify=configChanged)
     def preprocessingEditable(self) -> bool:
@@ -1362,27 +1665,28 @@ class EventsViewModel(PageViewModel):
     @Slot(int)
     def setSourceModeIndex(self, index: int) -> None:
         self._source_mode_index = int(index)
-        self.configChanged.emit()
+        self._settings_changed()
 
     @Slot(str)
     def selectDetector(self, detector_id: str) -> None:
-        self._selected_detector_id = str(detector_id or "ivt_spatial")
-        self.configChanged.emit()
+        self._selected_detector_id = str(detector_id or _DEFAULT_DETECTOR_ID)
+        self._settings_changed()
 
     @Slot(float)
     def setVelocityThreshold(self, value: float) -> None:
-        self._velocity_threshold = float(value)
-        self.configChanged.emit()
+        self._velocity_thresholds[self._selected_detector_id] = float(value)
+        self._settings_changed()
 
     @Slot(float)
     def setMinFixationMs(self, value: float) -> None:
         self._min_fixation_ms = float(value)
-        self.configChanged.emit()
+        self._settings_changed()
 
     @Slot(str, bool)
     def setPreprocessingEnabled(self, stage: str, enabled: bool) -> None:
-        if not self._preprocessing_editable_stage(stage):
+        if stage not in _PREPROCESSING_ENABLED_FIELDS or not self._preprocessing_editable_stage(stage):
             return
+        self.commitPreprocessingParam()
         if enabled:
             _, method_id = self._stage_state(stage)
             method = self._preprocessing_method(stage, method_id)
@@ -1395,10 +1699,18 @@ class EventsViewModel(PageViewModel):
         field_name = _PREPROCESSING_ENABLED_FIELDS[stage]
         self._apply_preprocessing(replace(self._preprocessing_config, **{field_name: bool(enabled)}))
 
+    @Slot(str, bool)
+    def setPreprocessingOption(self, name: str, checked: bool) -> None:
+        """Switch one extra exclusion of the validity stage on or off."""
+        if name in _EXCLUSION_OPTIONS and self._preprocessing_editable_stage("validity"):
+            self.commitPreprocessingParam()
+            self._apply_preprocessing(replace(self._preprocessing_config, **{name: bool(checked)}))
+
     @Slot(str, str)
     def setPreprocessingMethod(self, stage: str, method_id: str) -> None:
         if not self._preprocessing_editable_stage(stage):
             return
+        self.commitPreprocessingParam()
         title = self.tr(_PREPROCESSING_TITLES[stage])
         method = self._preprocessing_method(stage, str(method_id or ""))
         if method is None:
@@ -1414,29 +1726,69 @@ class EventsViewModel(PageViewModel):
         if stage == "validity":
             config = replace(config, **{method_field: str(method_id)})
         else:
-            # Carry over values the new method shares with the old one (e.g. window/gap);
-            # parameters of the previous method that the new one does not declare are dropped.
+            # Carry over values the new method shares with the old one (e.g. window/gap).
+            # A different default means the value has another purpose, so it starts fresh;
+            # parameters that the new method does not declare are dropped.
+            old_defaults = {
+                str(_val(p, "name") or ""): _val(p, "default")
+                for p in self._stage_parameters(stage)
+            }
             carried: dict[str, Any] = {}
             for p in _val(method, "parameters") or ():
-                value = self._effective_param_value(stage, p)
                 name = str(_val(p, "name") or "")
+                default = _val(p, "default")
+                shared = name in old_defaults and old_defaults[name] == default
+                value = self._effective_param_value(stage, p) if shared else default
                 if value is not None and name:
                     carried[name] = _coerce_param(str(_val(p, "kind") or "float"), value)
             params_field = "smoothing_params" if stage == "smoothing" else "interpolation_params"
             config = replace(config, **{method_field: str(method_id), params_field: carried})
-        self._apply_preprocessing(_sync_legacy_preprocessing_fields(config))
+        self._apply_preprocessing(_sync_legacy_preprocessing_fields(config), replaced=(stage,))
+
+    @Slot(str, str, str)
+    def draftPreprocessingParam(self, stage: str, name: str, text: str) -> None:
+        """Remember typed text, so it also counts when a button is clicked right away."""
+        if self._param_draft is not None and self._param_draft[:2] != (stage, name):
+            self.commitPreprocessingParam()
+        self._param_draft = (stage, name, str(text))
+
+    @Slot()
+    def commitPreprocessingParam(self) -> None:
+        """Apply the typed text, if any."""
+        if self._param_draft is None:
+            return
+        stage, name, raw = self._param_draft
+        self._param_draft = None
+        text = raw.strip()
+        current = next(
+            (p for p in self._build_preprocessing_stage(stage)["params"] if p["name"] == name),
+            None,
+        )
+        if current is None:
+            return
+        if not text and current["value"] is None and not current["required"]:
+            return
+        try:
+            number = float(text)
+        except ValueError:
+            number = math.nan
+        self._set_preprocessing_param(stage, name, number, raw)
 
     @Slot(str, str, float)
     def setPreprocessingParam(self, stage: str, name: str, value: float) -> None:
-        if stage not in ("smoothing", "interpolation") or not self._preprocessing_editable_stage(stage):
+        self.commitPreprocessingParam()
+        self._set_preprocessing_param(stage, name, value, "" if value is None else _format_number(value))
+
+    def _set_preprocessing_param(self, stage: str, name: str, value: float, text: str) -> None:
+        if not self._preprocessing_editable_stage(stage):
             return
         _, method_id = self._stage_state(stage)
         method = self._preprocessing_method(stage, method_id)
-        if method is None:
+        if method is None and stage != "validity":
             self._reject_preprocessing(self.tr("Select a {value} method first.").format(value=self.tr(_PREPROCESSING_TITLES[stage]).lower()))
             return
         param = next(
-            (p for p in (_val(method, "parameters") or ()) if str(_val(p, "name") or "") == name),
+            (p for p in self._stage_parameters(stage) if str(_val(p, "name") or "") == name),
             None,
         )
         if param is None:
@@ -1446,27 +1798,34 @@ class EventsViewModel(PageViewModel):
         kind = str(_val(param, "kind") or "float")
         number = float(value) if value is not None else math.nan
         if not math.isfinite(number):
-            self._reject_preprocessing(self.tr("{label} must be a number.").format(label=label))
+            self._reject_preprocessing(self.tr("{label} must be a number.").format(label=label), (stage, name), text)
             return
         if kind == "int":
             if not number.is_integer():
-                self._reject_preprocessing(self.tr("{label} must be a whole number.").format(label=label))
+                self._reject_preprocessing(self.tr("{label} must be a whole number.").format(label=label), (stage, name), text)
                 return
             number = int(number)
         minimum = _val(param, "minimum")
         maximum = _val(param, "maximum")
         if minimum is not None and number < float(minimum):
-            self._reject_preprocessing(self.tr("{label} must be at least {minimum}.").format(label=label, minimum=_format_number(minimum)))
+            self._reject_preprocessing(self.tr("{label} must be at least {minimum}.").format(label=label, minimum=_format_number(minimum)), (stage, name), text)
             return
         if maximum is not None and number > float(maximum):
-            self._reject_preprocessing(self.tr("{label} must be at most {maximum}.").format(label=label, maximum=_format_number(maximum)))
+            self._reject_preprocessing(self.tr("{label} must be at most {maximum}.").format(label=label, maximum=_format_number(maximum)), (stage, name), text)
             return
 
+        if stage == "validity":
+            self._apply_preprocessing(
+                replace(self._preprocessing_config, **{name: number}), param=(stage, name)
+            )
+            return
         params_field = "smoothing_params" if stage == "smoothing" else "interpolation_params"
         params = dict(self._stage_param_values(stage))
         params[name] = number
         config = replace(self._preprocessing_config, **{params_field: params})
-        self._apply_preprocessing(_sync_legacy_preprocessing_fields(config))
+        self._apply_preprocessing(
+            _sync_legacy_preprocessing_fields(config), param=(stage, name)
+        )
 
     @Slot()
     def toggleGaze(self) -> None:
@@ -1480,8 +1839,14 @@ class EventsViewModel(PageViewModel):
 
     @Slot()
     def runDetection(self) -> None:
-        if self._task_running and self._active_task_id:
-            self.cancel_requested.emit(self._active_task_id)
+        if self._task_running:
+            if self._active_task_id and not self.taskCancelling:
+                self.cancel_requested.emit(self._active_task_id)
+            return
+        self.commitPreprocessingParam()
+        if self._param_error_applies():
+            # Never run with the old value while the page shows a refused one.
+            self._set_source_error("settings", self._param_error[2])
             return
         # Only checked recordings run; the highlighted row is just the preview.
         selected_ids = sorted(self._checked_recording_ids)
@@ -1493,17 +1858,23 @@ class EventsViewModel(PageViewModel):
             if self._source_mode_index == 0
             else EventSourceMode.RECOMPUTE
         )
-        params = {
-            "velocity_threshold_px_s": self._velocity_threshold,
-            "min_fixation_duration_ms": self._min_fixation_ms,
-        }
-        if "angular" in self._selected_detector_id:
-            params["velocity_threshold_deg_s"] = self._angular_threshold
+        if source_mode == EventSourceMode.DEVICE_NATIVE:
+            detector_id = next(
+                (self._detector_id(d) for d in self._detectors if self._is_native_detector(d)),
+                "vendor",
+            )
+            params: dict[str, Any] = {}
+        else:
+            detector_id = self._selected_detector_id
+            params = {
+                self._velocity_parameter()[0]: self.velocityThreshold,
+                "min_fixation_duration_ms": self._min_fixation_ms,
+            }
         cmd = EventExtractionCommand(
             project_id=self._project_id,
             recording_id=selected_ids[0],
             source_mode=source_mode,
-            detector_id=self._selected_detector_id,
+            detector_id=detector_id,
             parameters=params,
             preprocessing_config=self._preprocessing_config,
             processing_scope=ProcessingScope(
@@ -1511,10 +1882,13 @@ class EventsViewModel(PageViewModel):
                 recording_ids=tuple(selected_ids),
             ),
         )
+        # Drop the previous run's message and state; a new failure is reported after this.
+        self._clear_errors(("settings", "run"))
+        self._clear_task()
         self.pipeline_requested.emit(cmd)
 
     @Slot()
-    def continueToAoi(self) -> None:
+    def continueToSync(self) -> None:
         self.continue_to_preview_requested.emit()
 
     @Slot()

@@ -10,11 +10,11 @@ is missing, fails to load, a kernel errors, or `HMET_NATIVE=0` is set.
 
 | Kernel | Python call site | Step |
 |---|---|---|
-| `ivt_spatial_classify` | `headgaze_v01/events/ivt_spatial.py` | R1 |
-| `ivt_angular_classify` | `headgaze_v01/events/ivt_angular.py` | R1 |
-| `windowed_statistics` | `headgaze_v01/preprocessing/smoothing.py` (`_windowed_statistics`, sorted `all_t` only) | R2 |
-| `gap_within_max_mask` | `headgaze_v01/preprocessing/interpolation.py` (`max_gap_ms` filter, sorted `t_valid` only) | R2 |
-| `match_sorted_exact` | `headgaze_v01/preprocessing/interpolation.py` (write-back index lookup, int64 sorted `t_session_us` only) | R2 |
+| `ivt_spatial_classify` | no longer used; event detection runs in Python | R1 |
+| `ivt_angular_classify` | no longer used; event detection runs in Python | R1 |
+| `windowed_statistics` | no longer used; preprocessing runs in Python | R2 |
+| `gap_within_max_mask` | not used since preprocessing pipeline 2.0; kept for compatibility | R2 |
+| `match_sorted_exact` | not used since preprocessing pipeline 2.0; kept for compatibility | R2 |
 | `rle_encode_mask` | `headgaze_v01/application/aoi/rle.py` (`encode_mask`, 2-D bool/uint8, any strides) | R4 |
 | `rle_decode_counts` | `headgaze_v01/application/aoi/rle.py` (`decode_mask` count part; `None` = NumPy for tokens outside `ws* [+-]?[0-9]+ ws*` or beyond i64) | R4 |
 | `mask_bbox_area` | `headgaze_v01/application/aoi/geometry.py` (`mask_to_bbox`, `mask_area`; 2-D bool/uint8) | R4 |
@@ -39,11 +39,11 @@ Build output goes to `TMP/dev/cargo-target` (see `.cargo/config.toml`).
 ## Verify
 
 ```bat
-software\scripts\dev_env.bat pytest tests/unit/events tests/unit/test_native_loader.py -q
+software\scripts\dev_env.bat pytest tests/unit/aoi/test_aoi_native_equivalence.py tests/unit/test_native_loader.py -q
 ```
 
-Every equivalence test runs on both the `python` and `native` path; the native copies are
-skipped while the module is not built.
+These tests compare the AOI kernels with NumPy and check the fallback. Tests that need the
+module are skipped while it is not built.
 
 ## Packaging
 

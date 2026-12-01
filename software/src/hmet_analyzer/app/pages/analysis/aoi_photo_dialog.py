@@ -658,7 +658,9 @@ class AoiPhotoDialog(QDialog):
 
         self.existing_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Existing matching (single reference)"))
         self.existing_match_radio.setChecked(True)
-        self.yolo_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Dedicated YOLO model"))
+        self.yolo_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Photo-trained YOLO (not available yet)"))
+        self.yolo_match_radio.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Training a small YOLO model from these photos is planned for a later version."))
+        self.yolo_match_radio.setEnabled(False)
         match_row.addWidget(self.existing_match_radio)
         match_row.addWidget(self.yolo_match_radio)
         match_row.addStretch(1)
@@ -1675,22 +1677,16 @@ class AoiPhotoDialog(QDialog):
             combo.addItem(item.file_name, item.reference_draft_id)
         session = controller.session
         primary_id = session.primary_reference_id if session is not None else None
-        primary_index = combo.findData(primary_id) if primary_id else -1
+        primary_index = combo.findData(primary_id) if primary_id else (0 if confirmed else -1)
         combo.setCurrentIndex(primary_index)
         needs_primary = bool(rules.get("existing_requires_primary"))
         combo.setVisible(needs_primary)
         if session is not None and session.match_mode is not None:
             selected_mode = session.match_mode.value
         else:
-            # First completion defaults to the established single-reference
-            # path for one photo and the dedicated model for a photo group.
-            # A restored or user-selected mode lives in the session and is
-            # therefore kept on subsequent refreshes.
-            selected_mode = (
-                "EXISTING_REFERENCE"
-                if session is None or len(session.photos) == 1
-                else "YOLO_MODEL"
-            )
+            # First completion uses reference matching. A restored or
+            # user-selected mode lives in the session and is kept on refreshes.
+            selected_mode = "EXISTING_REFERENCE"
         if session is not None:
             self.existing_match_radio.blockSignals(True)
             self.yolo_match_radio.blockSignals(True)
@@ -1700,9 +1696,15 @@ class AoiPhotoDialog(QDialog):
             self.yolo_match_radio.blockSignals(False)
         combo.blockSignals(False)
         single_photo = len(confirmed) == 1
-        self.yolo_match_radio.setEnabled(not single_photo)
+        yolo_allowed = bool(rules.get("allow_yolo_training"))
+        self.yolo_match_radio.setEnabled(yolo_allowed)
         hint = str(rules.get("small_sample_hint", ""))
-        if not hint:
+        if not yolo_allowed and selected_mode == "YOLO_MODEL":
+            # A draft from an earlier version: keep its choice until the user changes it.
+            hint = QCoreApplication.translate("PhotoReferenceStatus", "This draft uses photo-trained YOLO, which is not available yet. Choose existing matching and check the main photo before saving.")
+        elif not yolo_allowed and not single_photo:
+            hint = QCoreApplication.translate("PhotoReferenceStatus", "{confirmed} images confirmed. Matching uses only the main photo selected here; the others are just saved.").format(confirmed=len(confirmed))
+        elif not hint:
             hint = (
                 QCoreApplication.translate("PhotoReferenceStatus", "Only one confirmed image: the existing single-reference matching is kept.")
                 if single_photo
@@ -1737,10 +1739,13 @@ class AoiPhotoDialog(QDialog):
             and session.primary_reference_id == (primary if mode is PhotoMatchMode.EXISTING_REFERENCE and self.primary_photo_combo.isVisible() else None)
         ):
             return
+        previous_mode = session.match_mode if session is not None else None
         if mode is PhotoMatchMode.EXISTING_REFERENCE and self.primary_photo_combo.isVisible():
             controller.set_match_mode(mode, primary)
         else:
             controller.set_match_mode(mode)
+        if session is not None and session.match_mode is not previous_mode:
+            self._refresh_match_panel()  # the hint depends on the mode
 
     # ------------------------------------------------------------------
     # Rendering helpers

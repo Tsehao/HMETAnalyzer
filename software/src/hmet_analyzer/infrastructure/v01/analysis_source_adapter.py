@@ -65,14 +65,32 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
             provenance=dict(item.provenance),
             selected=item.selected,
             video_identity_key=getattr(item, "video_identity_key", None),
+            full_source_id=getattr(item, "full_source_id", None),
+            selectable=bool(getattr(item, "selectable", True)),
         )
+
+    @staticmethod
+    def _replacement_id(item) -> str | None:
+        """Full source that replaces ``item`` in the menus, if any."""
+
+        if getattr(item, "selectable", True):
+            return None
+        return getattr(item, "full_source_id", None)
 
     def list_sources(self, project_id: str, recording_id: str | None = None):
         try:
             response = self._engine.list_analysis_sources(
                 ListAnalysisSourcesRequest(project_id=project_id, recording_id=recording_id)
             )
-            return tuple(self._view(item) for item in response.sources)
+            # A replaced source stays listed only while a page still shows it;
+            # the next load switches that page to the full source.
+            return tuple(
+                self._view(item)
+                for item in response.sources
+                if self._replacement_id(item) is None
+                or self._active_sources.get((item.project_id, item.recording_id))
+                == item.source_id
+            )
         except HeadGazeError as error:
             raise map_v01_error(error) from error
 
@@ -158,6 +176,8 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
                     source_id=source_id,
                 )
             )
+            # Core may save the full source in place of the requested one.
+            self._active_sources[(project_id, recording_id)] = item.active_source_id
             return AnalysisSourceSelectionView(
                 project_id=item.project_id,
                 recording_id=item.recording_id,
@@ -225,6 +245,18 @@ class V01AnalysisSourceAdapter(AnalysisSourcePort):
                     source_id=source_id,
                 )
             )
+            replacement_id = self._replacement_id(source)
+            if replacement_id:
+                # Same video and frames; only the full source is offered now.
+                source = self._engine.resolve_analysis_source(
+                    ResolveAnalysisSourceRequest(
+                        project_id=project_id,
+                        recording_id=recording_id,
+                        source_id=replacement_id,
+                    )
+                )
+                if self._active_sources.get((project_id, recording_id)) == source_id:
+                    self._active_sources[(project_id, recording_id)] = replacement_id
             return SceneVideoDescriptorView(
                 project_id=source.project_id,
                 recording_id=source.recording_id,

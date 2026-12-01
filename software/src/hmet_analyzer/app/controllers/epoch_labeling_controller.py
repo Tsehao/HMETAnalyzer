@@ -9,7 +9,7 @@ import threading
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from functools import wraps
-from time import monotonic, perf_counter
+from time import monotonic, perf_counter, sleep
 from typing import Any, Callable, Optional, Sequence
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
@@ -88,6 +88,17 @@ def _initial_load_callback(method):
             return scope.run(method, self, *args, **kwargs)
         return method(self, *args, **kwargs)
     return wrapped
+
+
+@dataclass(frozen=True)
+class PreparedGazeSamples:
+    """Gaze samples converted and sorted off the GUI thread."""
+
+    source_id: str
+    by_key: dict
+    timestamps_us: tuple[int, ...]
+    samples: tuple[object, ...]
+    overlay_samples: tuple[FrameOverlaySampleView, ...]
 
 
 class EpochLabelingController(QObject):
@@ -270,6 +281,7 @@ class EpochLabelingController(QObject):
         self._pending_gaze_samples_by_source: dict[str, list[tuple[bool, tuple[object, ...]]]] = {}
         self._gaze_samples_source_id: Optional[str] = None
         self._gaze_samples_by_key: dict[tuple[int, str], object] = {}
+        self._gaze_samples_prepared: Optional[PreparedGazeSamples] = None
         self._gaze_samples_sorted: tuple[object, ...] = ()
         self._gaze_timestamps_us: tuple[int, ...] = ()
         self._gaze_overlay_samples_sorted: tuple[FrameOverlaySampleView, ...] = ()
@@ -695,6 +707,43 @@ class EpochLabelingController(QObject):
         if self._last_frame is not None:
             self._emit_frame_presentation(self._last_frame, request_mapping=False)
 
+    @classmethod
+    def prepare_gaze_samples(
+        cls,
+        source_id: str,
+        batches: Sequence[Sequence[object]],
+        fps: float,
+    ) -> PreparedGazeSamples:
+        """Convert sample batches for ``install_gaze_samples``; safe in a worker.
+
+        The result equals passing the batches to ``set_analysis_source_gaze_samples``
+        one by one, the first with ``replace=True``.
+        """
+        by_key: dict = {}
+        for batch in batches:
+            cls._add_gaze_samples(by_key, batch, fps, yield_every=250)
+        return PreparedGazeSamples(str(source_id), by_key, *cls._sort_gaze_samples(by_key))
+
+    def install_gaze_samples(self, prepared: PreparedGazeSamples) -> None:
+        """Show prepared samples if they belong to the loaded source."""
+        if (
+            self._source is None
+            or self._analysis_source_id(self._source) != prepared.source_id
+            or self._gaze_samples_prepared is prepared
+        ):
+            return
+        # Waiting batches are older and would replace these samples.
+        self._pending_gaze_samples_by_source.pop(prepared.source_id, None)
+        self._gaze_samples_source_id = prepared.source_id
+        # Label Epoch and GPS Epoch can share one prepared result.
+        self._gaze_samples_by_key = dict(prepared.by_key)
+        self._gaze_timestamps_us = prepared.timestamps_us
+        self._gaze_samples_sorted = prepared.samples
+        self._gaze_overlay_samples_sorted = prepared.overlay_samples
+        self._gaze_samples_prepared = prepared
+        if self._last_frame is not None:
+            self._emit_frame_presentation(self._last_frame, request_mapping=False)
+
     def _apply_gaze_samples_batch(
         self,
         source_id: str,
@@ -702,16 +751,42 @@ class EpochLabelingController(QObject):
         *,
         replace: bool,
     ) -> None:
+        self._gaze_samples_prepared = None
         if replace or self._gaze_samples_source_id != source_id:
             self._gaze_samples_by_key.clear()
             self._gaze_samples_source_id = source_id
         fps = float(getattr(self._source, "fps", 0.0) or 0.0)
+        self._add_gaze_samples(self._gaze_samples_by_key, samples, fps)
+
+    @classmethod
+    def _add_gaze_samples(
+        cls,
+        by_key: dict,
+        samples: Sequence[object],
+        fps: float,
+        *,
+        yield_every: int = 0,
+    ) -> None:
         for index, item in enumerate(samples):
-            normalized = self._normalize_gaze_sample(item, index=index, fps=fps)
+            if yield_every and index and index % yield_every == 0:
+                # A worker that never pauses freezes the GUI thread anyway: each
+                # GUI call then waits for Python's interpreter lock.
+                sleep(0.001)
+            normalized = cls._normalize_gaze_sample(item, index=index, fps=fps)
             if normalized is None:
                 continue
             key, raw_item, overlay_sample = normalized
-            self._gaze_samples_by_key[key] = (raw_item, overlay_sample)
+            by_key[key] = (raw_item, overlay_sample)
+
+    @staticmethod
+    def _sort_gaze_samples(by_key: dict) -> tuple[tuple, tuple, tuple]:
+        """Return timestamps, samples and overlay samples in time order."""
+        ordered_keys = sorted(by_key)
+        return (
+            tuple(key[0] for key in ordered_keys),
+            tuple(by_key[key][0] for key in ordered_keys),
+            tuple(by_key[key][1] for key in ordered_keys),
+        )
 
     @staticmethod
     def _normalize_gaze_sample(
@@ -893,6 +968,7 @@ class EpochLabelingController(QObject):
         return (timestamp_us, identity), item, overlay_sample
 
     def _clear_gaze_samples_state(self) -> None:
+        self._gaze_samples_prepared = None
         self._gaze_samples_source_id = None
         self._gaze_samples_by_key.clear()
         self._gaze_samples_sorted = ()
@@ -900,19 +976,11 @@ class EpochLabelingController(QObject):
         self._gaze_overlay_samples_sorted = ()
 
     def _rebuild_gaze_samples_index(self) -> None:
-        if not self._gaze_samples_by_key:
-            self._gaze_samples_sorted = ()
-            self._gaze_timestamps_us = ()
-            self._gaze_overlay_samples_sorted = ()
-            return
-        ordered_keys = sorted(self._gaze_samples_by_key.keys())
-        self._gaze_timestamps_us = tuple(key[0] for key in ordered_keys)
-        self._gaze_samples_sorted = tuple(
-            self._gaze_samples_by_key[key][0] for key in ordered_keys
-        )
-        self._gaze_overlay_samples_sorted = tuple(
-            self._gaze_samples_by_key[key][1] for key in ordered_keys
-        )
+        (
+            self._gaze_timestamps_us,
+            self._gaze_samples_sorted,
+            self._gaze_overlay_samples_sorted,
+        ) = self._sort_gaze_samples(self._gaze_samples_by_key)
 
     def _gaze_sample_for_frame(
         self,

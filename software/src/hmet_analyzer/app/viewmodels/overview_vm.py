@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timezone
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -11,6 +10,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from hmet_analyzer.app.qml.table_model import SimpleTableModel
 from hmet_analyzer.app.viewmodels._base import PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import data_manager_requests
+from hmet_analyzer.app.viewmodels._local_time import local_time_text
 from hmet_analyzer.app.viewmodels._guide_context import guide_context
 from hmet_analyzer.app.viewmodels.recording_list_model import (
     recording_display_name,
@@ -42,6 +42,8 @@ _EPOCH_ACTIVITY = {"draft": QT_TRANSLATE_NOOP("OverviewViewModel", "Epochs saved
 
 
 _ARTIFACT_KIND_LABELS = {
+    "sync_alignment": QT_TRANSLATE_NOOP("OverviewViewModel", "Time alignment"),
+    "sync_leftover": QT_TRANSLATE_NOOP("OverviewViewModel", "Sync leftovers"),
     "event_run": QT_TRANSLATE_NOOP("OverviewViewModel", "Event detection run"),
     "vendor_event": QT_TRANSLATE_NOOP("OverviewViewModel", "Vendor native events"),
     "aoi_tracking_run": QT_TRANSLATE_NOOP("OverviewViewModel", "AOI tracking run"),
@@ -91,17 +93,6 @@ def _format_duration(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
-def _activity_time(value: Any) -> str:
-    """Format a stored UTC timestamp in the user's local time."""
-    try:
-        moment = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    except ValueError:
-        return ""
-    if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
-
-
 class _OverviewText(QObject):
     """Plural text for module-level helpers (lupdate needs self.tr with a count)."""
 
@@ -129,7 +120,7 @@ def _activity_row(item: Any) -> dict[str, str]:
     name = str(_val(item, "participant_id") or _val(item, "recording_id") or "")
     return {
         "title": f"{label} · {name}" if name else label,
-        "detail": _activity_time(_val(item, "at_utc")),
+        "detail": local_time_text(_val(item, "at_utc")),
         "status": "attention" if kind == "epoch" and state != "finalized" else "done",
     }
 
@@ -615,7 +606,7 @@ class OverviewViewModel(PageViewModel):
                     "artifactId": artifact_id,
                     "kindLabel": _tr(_ARTIFACT_KIND_LABELS[kind]) if kind in _ARTIFACT_KIND_LABELS else kind,
                     "name": str(_val(artifact, "display_name") or artifact_id),
-                    "createdText": _activity_time(_val(artifact, "created_at_utc", "")),
+                    "createdText": local_time_text(_val(artifact, "created_at_utc", "")),
                     "sizeText": _size_text(size_bytes),
                     "sizeBytes": size_bytes,
                     "fileCount": int(_val(artifact, "file_count", 0) or 0),
@@ -861,11 +852,43 @@ class OverviewViewModel(PageViewModel):
                 tags = self._parse_dep_tags(_val(art, "dependencies", ()) or ())
                 is_active = tags.get("active") == "true"
                 is_draft = tags.get("status", "").upper() == "DRAFT"
-                created = _activity_time(_val(art, "created_at_utc", ""))
+                created = local_time_text(_val(art, "created_at_utc", ""))
                 short_date = created[5:10] if len(created) >= 10 else ""
                 nid = f"art:{sid}:{aid}"
 
-                if kind in ("vendor_event", "event_run"):
+                if kind in ("sync_alignment", "sync_leftover"):
+                    # These belong to the recording, so they are branches of their own.
+                    confirmed = tags.get("confirmed") == "true"
+                    nodes.append(
+                        {
+                            "id": nid,
+                            "parentId": root_id,
+                            "layer": 1,
+                            "stageName": self.tr("Sync"),
+                            "typeLabel": _kind_label(kind),
+                            "title": str(_val(art, "display_name") or aid),
+                            "meta": " · ".join(
+                                part
+                                for part in (
+                                    self.tr("Confirmed") if confirmed else "",
+                                    sz_txt,
+                                    short_date,
+                                )
+                                if part
+                            ),
+                            "sizeBytes": sz,
+                            "sizeText": sz_txt if deletable else self.tr("Protected"),
+                            "deletable": deletable,
+                            "protected": not deletable,
+                            "active": confirmed,
+                            "draft": False,
+                            "sourceId": sid,
+                            "artifactId": aid,
+                            "nodeKind": "artifact",
+                        }
+                    )
+                    edges.append({"fromId": root_id, "toId": nid})
+                elif kind in ("vendor_event", "event_run"):
                     ev_cnt = tags.get("events") or tags.get("fixations")
                     meta_parts = [self.tr("{n} events").format(n=ev_cnt)] if ev_cnt else []
                     if kind == "vendor_event":

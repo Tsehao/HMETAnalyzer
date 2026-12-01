@@ -50,8 +50,8 @@ EVENTS_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Detector"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "I-VT splits samples by speed. Velocity threshold (px/s) marks saccades; "
-                        "Min fixation (ms) drops shorter fixations.",
+                        "I-VT splits samples by angular speed. Velocity threshold (deg/s) marks "
+                        "saccades; Min fixation (ms) drops shorter fixations.",
                     ),
                 ),
                 GuideStep(
@@ -111,7 +111,7 @@ EVENTS_GUIDE = PageGuide(
         QT_TRANSLATE_NOOP("Guide", "Next: Sync or AOI Define"),
         QT_TRANSLATE_NOOP(
             "Guide",
-            "The Next: AOI → button opens Sync. Without an external camera, skip Sync and open "
+            "The Next: Sync → button opens Sync. Without an external camera, skip Sync and open "
             "AOI Define from the sidebar.",
         ),
     ),

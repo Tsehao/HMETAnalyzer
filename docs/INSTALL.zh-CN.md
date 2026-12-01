@@ -69,7 +69,7 @@ HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Wi
 | --- | --- | --- | --- |
 | `MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth`（2.75 GB） | 视频同步 | [naver/mast3r](https://github.com/naver/mast3r) | CC BY-NC-SA 4.0，仅限非商业 |
 | `scaled_offline.pth` | 视频同步（点跟踪） | [facebookresearch/co-tracker](https://github.com/facebookresearch/co-tracker) | CC BY-NC 4.0，仅限非商业 |
-| `dinov2_vitb14_pretrain.pth` | AOI 映射（视觉特征） | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | 见上游现行许可 |
+| `dinov2_vitb14_pretrain.pth` | AOI 映射（视觉特征） | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Apache-2.0 |
 | `sam2.1_hiera_tiny.pt` | Frame AOI（交互分割） | [facebookresearch/sam2](https://github.com/facebookresearch/sam2) | Apache-2.0 |
 | `superpoint_v1.pth` | AOI 映射（关键点提取） | [magicleap/SuperPointPretrainedNetwork](https://github.com/magicleap/SuperPointPretrainedNetwork) | 非商业科研许可，**禁止再分发** |
 | `superpoint_lightglue_v0-1_arxiv.pth` | AOI 映射（特征匹配） | [cvg/LightGlue](https://github.com/cvg/LightGlue) | Apache-2.0 |
@@ -82,14 +82,14 @@ HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Wi
 **软件内在线下载或离线关联：**
 
 1. 启动 HMET Analyzer，进入 **设置 → 模型权重**。
-2. 对缺失的模型权重或第三方 GitHub 库点击 **下载**，在确认弹窗中查看官方来源 URL、许可条款与目标存放路径，点击 **我同意** 后即可自动下载并完成 SHA-256 校验。
+2. 点击右上角的 **批量下载**，选择需要的项目后点击 **下一步**。查看所选项目的条款、勾选确认后开始下载。软件会逐项下载，可以从右上角的任务按钮查看进度，也可以跳过、停止或重试。只下载一项时，点击该项的 **下载** 即可。模型权重和 PyTorch 会做 SHA-256 校验；FFmpeg 和源码包直接从各自的 GitHub 项目下载，没有单独的校验值。同意记录只保存在本机。
 3. 在离线环境，可先手动下载权重放入任意目录，再点击 **扫描文件夹…** 或 **关联…**；软件会在启用前逐一校验文件大小和 SHA-256。
 
 若有部分权重尚未就绪，AOI 页面右上角会显示 **资源不完整** 提示，但已完成校验的其他模式仍可单独运行。
 
 ## 6. 可选：Rust 内核（`hmet_native`）与 MASt3R CUDA 扩展
 
-- **Rust 加速扩展（`hmet_native`）：** 用于加速 I-VT 事件分类、预处理滤波插值及 AOI 掩码 RLE/IoU 运算。打包 `.exe` 时可通过 `build_windows_exe.py --build-native` 一并编入；源码模式未编译时自动走 NumPy 回退路径。构建方法见 [software/native/hmet_native/README.zh-CN.md](../software/native/hmet_native/README.zh-CN.md)。
+- **Rust 扩展（`hmet_native`）：** 用于 AOI 掩码的 RLE、包围盒和面积，以及 IoU 计算。事件检测和预处理不使用它。打包 `.exe` 时可通过 `build_windows_exe.py --build-native` 一并编入；源码模式未编译时自动走 NumPy 回退路径。构建方法见 [software/native/hmet_native/README.zh-CN.md](../software/native/hmet_native/README.zh-CN.md)。
 - **MASt3R `curope` CUDA 扩展：** 如需启用更快的前向路径，可在安装 CUDA Toolkit 与 MSVC 编译工具后从 `software/materials/sync_mapping/mast3r/dust3r/croco/models/curope/setup.py` 本地编译；未编译时自动回退到纯 PyTorch 路径。
 
 ## 7. 可选：GPS Epoch 离线地图包
@@ -115,6 +115,8 @@ software\run_hmet.bat
 | `1.5 – 2.8 GiB` | 低（low） | YOLO 与 DINOv2 运行在 GPU，LightGlue 运行在 CPU，跳过 SAM2；可用 Photo 与 YOLO AOI |
 | `2.8 – 3.6 GiB` | 中（medium） | LightGlue 同步运行在 GPU；Photo 与 YOLO AOI 速度更快 |
 | `≥ 3.6 GiB` | 中高 / 高（medium+ / high） | 启用 SAM2 GPU 推理；**可用包括 Frame AOI 在内的全部功能** |
+
+Photo AOI 暂时不可用，各档显卡目前都不能新建 Photo AOI。
 
 开发机配置为 Intel Core i7-12700KF、32 GB 内存、RTX 3070 Ti（8 GB）。长视频建议使用同步页的关键帧模式，全视频逐采样稠密匹配耗时较长。
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 import importlib.metadata
 import platform
 import shutil
+import uuid
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,13 +16,16 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot, qVersi
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
 
+from hmet_analyzer.app.controllers.download_queue_controller import DownloadQueueItem
 from hmet_analyzer.app.i18n.language import normalize_language
 from hmet_analyzer.app.qml.engine import set_reduce_motion
+from hmet_analyzer.app.viewmodels import _download_catalogue as catalogue
 from hmet_analyzer.app.viewmodels._base import PageViewModel
 from hmet_analyzer.app.viewmodels._guide_context import guide_context
 from hmet_analyzer.app.viewmodels._onboarding import onboarding_switch
 from hmet_analyzer.app.viewmodels.guide.setup import SETUP_SETTINGS_KEY, SETUP_WELCOME_KEY
 from hmet_analyzer.version import APP_VERSION, app_version_display
+from hmet_analyzer.application.core_text import translate_core
 from hmet_analyzer.application.dto.app_preferences import (
     AOI_DEFAULT_COVERAGE_MODE,
     AOI_DEFAULT_MATCHED_MARGIN_MINIMUM,
@@ -37,40 +42,71 @@ from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
 _ALLOWED_REPO_DOCS = frozenset({"THIRD_PARTY_NOTICES.md", "CITATION.cff", "LICENSE"})
 
-_DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, str], ...] = (
+_DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, Any], ...] = (
     {
         "asset_key": "assets:checkpoints/aoi_mapping_v3/dinov2/dinov2_vitb14_pretrain.pth",
         "component": "AOI Mapping V3 DINOv2 ViT-B/14",
         "relative_path": "checkpoints/aoi_mapping_v3/dinov2/dinov2_vitb14_pretrain.pth",
+        "size_bytes": 346378731,
         "size_mb": "330.3 MB",
+        "sha256": "0b8b82f85de91b424aded121c7e1dcc2b7bc6d0adeea651bf73a13307fad8c73",
         "sha256_short": "0b8b82f85de9…",
-        "license": "CC BY-NC 4.0 (weights)",
+        "license": "Apache-2.0",
+        "download_url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth",
+        "upstream_repo_url": "https://github.com/facebookresearch/dinov2",
+        "commercial_use_allowed": True,
+        "redistribution_allowed": True,
+        "require_explicit_consent": False,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license and copyright notices."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Visual feature extraction for AOI V3 localization & similarity scoring."),
     },
     {
         "asset_key": "assets:checkpoints/aoi_mapping_v3/sam2/sam2.1_hiera_tiny.pt",
         "component": "AOI Mapping V3 SAM2.1 Hiera Tiny",
         "relative_path": "checkpoints/aoi_mapping_v3/sam2/sam2.1_hiera_tiny.pt",
+        "size_bytes": 156008466,
         "size_mb": "148.8 MB",
+        "sha256": "7402e0d864fa82708a20fbd15bc84245c2f26dff0eb43a4b5b93452deb34be69",
         "sha256_short": "7402e0d864fa…",
         "license": "Apache-2.0",
+        "download_url": "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt",
+        "upstream_repo_url": "https://github.com/facebookresearch/sam2",
+        "commercial_use_allowed": True,
+        "redistribution_allowed": True,
+        "require_explicit_consent": False,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license and copyright notices."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Interactive Frame & Photo AOI segmentation."),
     },
     {
         "asset_key": "assets:checkpoints/aoi_mapping_v3/yolo/yolo26n-seg.pt",
         "component": "AOI Mapping V3 YOLO26n-seg",
         "relative_path": "checkpoints/aoi_mapping_v3/yolo/yolo26n-seg.pt",
+        "size_bytes": 6719965,
         "size_mb": "6.4 MB",
+        "sha256": "361fbfabab285c3237700b6bb91d7ecfa602cd945fffda8dbe1242829b71e73f",
         "sha256_short": "361fbfabab28…",
         "license": "AGPL-3.0",
         "download_url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-seg.pt",
         "upstream_repo_url": "https://github.com/ultralytics/ultralytics",
-        "commercial_use_allowed": False,
+        "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
         "downloadable": True,
         "optional": False,
-        "license_summary": "Licensed under AGPL-3.0; commercial deployment requires an Ultralytics license.",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under AGPL-3.0. The license does not forbid commercial use but carries source-sharing obligations. Ultralytics requires an Enterprise License if the whole project is not open-sourced."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/ultralytics/ultralytics/blob/0056e6ce142bac683f712284d6ab135b34193f03/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Instance segmentation model for AOI Mapping V3."),
     },
     {
@@ -78,7 +114,9 @@ _DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, str], ...] = (
         "component": "BDD100K YOLO26s Detection",
         "relative_path": "checkpoints/aoi_semantic/bdd100k_yolo26s/best.pt",
         "default_root": "assets",
+        "size_bytes": 20340357,
         "size_mb": "19.4 MB",
+        "sha256": "47a879aff374b22093da1744812f15b8b586e3b15b7a9b52a099f4c7d1e43ac0",
         "sha256_short": "47a879aff374…",
         "license": "AGPL-3.0 / BDD100K (Non-commercial)",
         "download_url": "https://huggingface.co/dronefreak/bdd100k-yolo26s/resolve/main/best.pt",
@@ -88,68 +126,150 @@ _DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, str], ...] = (
         "require_explicit_consent": True,
         "downloadable": True,
         "optional": False,
-        "license_summary": "AGPL-3.0 model card; BDD100K training data restricts use to research, educational & non-profit use.",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Fine-tuned and published by a third party; not official BDD100K weights. The model is licensed under AGPL-3.0; the training data is limited to research, educational and non-profit use."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "Model page and terms"), "https://huggingface.co/dronefreak/bdd100k-yolo26s"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Semantic driving AOI detection (10 classes)."),
     },
     {
         "asset_key": "assets:checkpoints/lightglue/torch_hub/checkpoints/superpoint_lightglue_v0-1_arxiv.pth",
         "component": "LightGlue SuperPoint matcher",
         "relative_path": "checkpoints/lightglue/torch_hub/checkpoints/superpoint_lightglue_v0-1_arxiv.pth",
+        "size_bytes": 47500279,
         "size_mb": "45.3 MB",
+        "sha256": "6ff7040d0a497fc6639337946d7538dae07428c18f77a067a0b5a960e7cc551a",
         "sha256_short": "6ff7040d0a49…",
         "license": "Apache-2.0",
+        "download_url": "https://github.com/cvg/LightGlue/releases/download/v0.1_arxiv/superpoint_lightglue.pth",
+        "upstream_repo_url": "https://github.com/cvg/LightGlue",
+        "commercial_use_allowed": True,
+        "redistribution_allowed": True,
+        "require_explicit_consent": False,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; retain upstream license notice."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/cvg/LightGlue/blob/eb42fee2d71449efb0aa5c10549752b5d75384d8/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Local keypoint correspondence matcher."),
     },
     {
         "asset_key": "assets:checkpoints/lightglue/torch_hub/checkpoints/superpoint_v1.pth",
         "component": "LightGlue SuperPoint extractor",
         "relative_path": "checkpoints/lightglue/torch_hub/checkpoints/superpoint_v1.pth",
+        "size_bytes": 5206086,
         "size_mb": "5.0 MB",
+        "sha256": "52b6708629640ca883673b5d5c097c4ddad37d8048b33f09c8ca0d69db12c40e",
         "sha256_short": "52b670862964…",
-        "license": "Magic Leap Non-commercial",
+        "license": "Magic Leap non-commercial, no redistribution",
+        "download_url": "https://github.com/magicleap/SuperPointPretrainedNetwork/raw/master/superpoint_v1.pth",
+        "upstream_repo_url": "https://github.com/magicleap/SuperPointPretrainedNetwork",
+        "commercial_use_allowed": False,
+        "redistribution_allowed": False,
+        "require_explicit_consent": True,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "For your own non-commercial internal research only; no transfer or redistribution. Downloading means you accept the license."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/magicleap/SuperPointPretrainedNetwork/blob/master/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Non-commercial; no redistribution."),
     },
     {
         "asset_key": "assets:checkpoints/trackers/cutie/cutie-base-mega.pth",
         "component": "Cutie base tracker",
         "relative_path": "checkpoints/trackers/cutie/cutie-base-mega.pth",
+        "size_bytes": 140443788,
         "size_mb": "133.9 MB",
+        "sha256": "9c05402ee36d3a356fb72715d263ba7e1ea06ad3bada48c1306491792da43023",
         "sha256_short": "9c05402ee36d…",
         "license": "MIT",
+        "download_url": "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-base-mega.pth",
+        "upstream_repo_url": "https://github.com/hkchengrex/Cutie",
+        "commercial_use_allowed": True,
+        "redistribution_allowed": True,
+        "require_explicit_consent": False,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under MIT; retain copyright and permission notices."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Dense video object segmentation & tracking."),
     },
     {
         "asset_key": "assets:checkpoints/trackers/cutie/cutie-small-mega.pth",
         "component": "Cutie small tracker",
         "relative_path": "checkpoints/trackers/cutie/cutie-small-mega.pth",
+        "size_bytes": 115170909,
         "size_mb": "109.8 MB",
+        "sha256": "f8b52a9c68e7d84f26d52eb771613ad36f7c6ac46a193e093e12ca39f27dd48f",
         "sha256_short": "f8b52a9c68e7…",
         "license": "MIT",
+        "download_url": "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-small-mega.pth",
+        "upstream_repo_url": "https://github.com/hkchengrex/Cutie",
+        "commercial_use_allowed": True,
+        "redistribution_allowed": True,
+        "require_explicit_consent": False,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under MIT; retain copyright and permission notices."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Lightweight Cutie tracker variant."),
     },
     {
         "asset_key": "assets:checkpoints/trackers/xmem/XMem.pth",
         "component": "XMem tracker checkpoint",
         "relative_path": "checkpoints/trackers/xmem/XMem.pth",
+        "size_bytes": 249026057,
         "size_mb": "237.5 MB",
+        "sha256": "27776291d2f0639b4e6b372a67651579b51180aa4d8f8f89bbff2dcc09ebf6f9",
         "sha256_short": "27776291d2f0…",
         "license": "Pending confirmation",
+        "download_url": "",
+        "upstream_repo_url": "https://github.com/hkchengrex/XMem",
+        "commercial_use_allowed": False,
+        "redistribution_allowed": False,
+        "require_explicit_consent": True,
+        "downloadable": False,
+        "optional": True,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Optional placeholder only: XMem inference source is absent and license status is pending confirmation."),
+        "license_links": (),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Registered checkpoint (inference source optional)."),
     },
     {
         "asset_key": "sync_mapping:mast3r/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
         "component": "MASt3R ViT-Large (Video Sync)",
         "relative_path": "mast3r/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
+        "size_bytes": 2754910614,
         "size_mb": "2627.3 MB",
+        "sha256": "e28f91b488554653e2b46ddae9c78c1143e0bcb2e27d3e26cdb0b717f1568eb2",
         "sha256_short": "e28f91b48855…",
         "license": "CC BY-NC-SA 4.0",
+        "download_url": "https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
+        "upstream_repo_url": "https://github.com/naver/mast3r",
+        "commercial_use_allowed": False,
+        "redistribution_allowed": True,
+        "require_explicit_consent": True,
+        "downloadable": True,
+        "optional": False,
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Non-commercial use only, with attribution; share adaptations under the same license. The weights also carry additional terms from several training datasets."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "Additional terms"), "https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/CHECKPOINTS_NOTICE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Cross-camera 3D matching & gaze projection."),
     },
     {
         "asset_key": "sync_mapping:co-tracker/checkpoints/scaled_offline.pth",
         "component": "CoTracker3 (Video Sync)",
         "relative_path": "co-tracker/checkpoints/scaled_offline.pth",
+        "size_bytes": 101890938,
         "size_mb": "97.2 MB",
+        "sha256": "2670d4562ed69326dda775a26e54883925cd11b6fc9b24cb7aa9f8078bce7834",
         "sha256_short": "2670d4562ed6…",
         "license": "CC BY-NC 4.0",
         "download_url": "https://huggingface.co/facebook/cotracker3/resolve/main/scaled_offline.pth",
@@ -159,93 +279,13 @@ _DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, str], ...] = (
         "require_explicit_consent": True,
         "downloadable": True,
         "optional": False,
-        "license_summary": "Licensed under CC BY-NC 4.0; non-commercial use with attribution required.",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Non-commercial use only, with attribution."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Dense point tracking for optical-flow gaze transfer."),
     },
 )
-
-_SANDBOX_MODEL_META: dict[str, dict[str, Any]] = {
-    "assets:checkpoints/aoi_mapping_v3/dinov2/dinov2_vitb14_pretrain.pth": {
-        "download_url": "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth",
-        "upstream_repo_url": "https://github.com/facebookresearch/dinov2",
-        "commercial_use_allowed": False,
-        "redistribution_allowed": True,
-        "require_explicit_consent": True,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Pretrained weights licensed under CC BY-NC 4.0 (non-commercial research only).",
-    },
-    "assets:checkpoints/aoi_mapping_v3/sam2/sam2.1_hiera_tiny.pt": {
-        "download_url": "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt",
-        "upstream_repo_url": "https://github.com/facebookresearch/sam2",
-        "commercial_use_allowed": True,
-        "redistribution_allowed": True,
-        "require_explicit_consent": False,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Licensed under Apache-2.0; retain upstream license notices.",
-    },
-    "assets:checkpoints/lightglue/torch_hub/checkpoints/superpoint_lightglue_v0-1_arxiv.pth": {
-        "download_url": "https://github.com/cvg/LightGlue/releases/download/v0.1_arxiv/superpoint_lightglue.pth",
-        "upstream_repo_url": "https://github.com/cvg/LightGlue",
-        "commercial_use_allowed": True,
-        "redistribution_allowed": True,
-        "require_explicit_consent": False,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Licensed under Apache-2.0; retain upstream license notices.",
-    },
-    "assets:checkpoints/lightglue/torch_hub/checkpoints/superpoint_v1.pth": {
-        "download_url": "https://github.com/magicleap/SuperPointPretrainedNetwork/raw/master/superpoint_v1.pth",
-        "upstream_repo_url": "https://github.com/magicleap/SuperPointPretrainedNetwork",
-        "commercial_use_allowed": False,
-        "redistribution_allowed": False,
-        "require_explicit_consent": True,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Magic Leap Non-Commercial Research License: non-transferable, no redistribution.",
-    },
-    "assets:checkpoints/trackers/cutie/cutie-base-mega.pth": {
-        "download_url": "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-base-mega.pth",
-        "upstream_repo_url": "https://github.com/hkchengrex/Cutie",
-        "commercial_use_allowed": True,
-        "redistribution_allowed": True,
-        "require_explicit_consent": False,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Licensed under MIT; retain copyright and permission notices.",
-    },
-    "assets:checkpoints/trackers/cutie/cutie-small-mega.pth": {
-        "download_url": "https://github.com/hkchengrex/Cutie/releases/download/v1.0/cutie-small-mega.pth",
-        "upstream_repo_url": "https://github.com/hkchengrex/Cutie",
-        "commercial_use_allowed": True,
-        "redistribution_allowed": True,
-        "require_explicit_consent": False,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Licensed under MIT; retain copyright and permission notices.",
-    },
-    "assets:checkpoints/trackers/xmem/XMem.pth": {
-        "download_url": "",
-        "upstream_repo_url": "https://github.com/hkchengrex/XMem",
-        "commercial_use_allowed": False,
-        "redistribution_allowed": False,
-        "require_explicit_consent": True,
-        "downloadable": False,
-        "optional": True,
-        "license_summary": "Optional placeholder only: XMem inference source is absent.",
-    },
-    "sync_mapping:mast3r/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth": {
-        "download_url": "https://download.europe.naverlabs.com/ComputerVision/MASt3R/MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth",
-        "upstream_repo_url": "https://github.com/naver/mast3r",
-        "commercial_use_allowed": False,
-        "redistribution_allowed": True,
-        "require_explicit_consent": True,
-        "downloadable": True,
-        "optional": False,
-        "license_summary": "Licensed under CC BY-NC-SA 4.0 plus CHECKPOINTS_NOTICE training-data terms.",
-    },
-}
 
 _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
     {
@@ -259,7 +299,14 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": False,
-        "license_summary": "SAM 2 source is licensed under Apache-2.0 (bundled cctorch under BSD-3-Clause); upstream LICENSE files are preserved.",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "SAM 2 source is licensed under Apache-2.0 (bundled cctorch under BSD-3-Clause); upstream LICENSE files are preserved."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "cctorch license"), "https://github.com/facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/LICENSE_cctorch"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Interactive Frame & Photo AOI segmentation package."),
     },
     {
@@ -273,7 +320,13 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": False,
-        "license_summary": "DINOv2 repository code is licensed under Apache-2.0; pretrained weights follow their own license.",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Both the DINOv2 repository code and its pretrained weights are licensed under Apache-2.0; upstream license and copyright notices are preserved."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Local torch.hub backbone source for AOI Mapping V3."),
     },
     {
@@ -287,7 +340,13 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": False,
-        "license_summary": "Licensed under Apache-2.0; upstream LICENSE file is preserved.",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under Apache-2.0; upstream LICENSE file is preserved."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/cvg/LightGlue/blob/eb42fee2d71449efb0aa5c10549752b5d75384d8/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Keypoint correspondence source module for AOI matching."),
     },
     {
@@ -301,7 +360,13 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": False,
-        "license_summary": "Licensed under MIT; upstream LICENSE is preserved and HMET's local inference patches are applied automatically.",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under MIT; upstream LICENSE is preserved and HMET's memory-reset inference patches are applied automatically."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/hkchengrex/Cutie/blob/ec5cdd4cf16f75c73ad785a2f96fb97dbad4125a/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Dense video object segmentation & tracking source."),
     },
     {
@@ -315,7 +380,15 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": False,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
-        "license_summary": "MASt3R, DUSt3R, and CroCo are licensed under CC BY-NC-SA 4.0 (non-commercial research only, attribution & share-alike required).",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "MASt3R, DUSt3R, and CroCo are licensed under CC BY-NC-SA 4.0 (non-commercial use only, attribution & share-alike required; LICENSE/NOTICE files preserved)."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/naver/mast3r/blob/f5209afc300cec36239a7ac992263f36847bbba0/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "DUSt3R license"), "https://github.com/naver/dust3r/blob/3cc8c88c413bb9e34c41db0e0eef99c2ee010b12/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "CroCo license"), "https://github.com/naver/croco/blob/d7de0705845239092414480bd829228723bf20de/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "3D multi-view geometry source required for Video Sync MASt3R modes."),
     },
     {
@@ -329,7 +402,13 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": False,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
-        "license_summary": "CoTracker3 is licensed under CC BY-NC 4.0 (non-commercial research only, attribution required).",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "CoTracker3 is licensed under CC BY-NC 4.0 (non-commercial use only, attribution required; LICENSE.md preserved)."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/facebookresearch/co-tracker/blob/82e02e8029753ad4ef13cf06be7f4fc5facdda4d/LICENSE.md"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Point tracking source for optical-flow gaze transfer."),
     },
     {
@@ -340,10 +419,16 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "license": "AGPL-3.0",
         "download_url": "https://github.com/ultralytics/ultralytics/archive/0056e6ce142bac683f712284d6ab135b34193f03.zip",
         "upstream_repo_url": "https://github.com/ultralytics/ultralytics",
-        "commercial_use_allowed": False,
+        "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
-        "license_summary": "Ultralytics YOLO is licensed under AGPL-3.0; commercial use requires an Ultralytics Enterprise license. HMET does not ship it: it is downloaded from the official repository when you click Download.",
+        "delivery": "source_archive",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "Licensed under AGPL-3.0. The license does not forbid commercial use but carries source-sharing obligations. Ultralytics requires an Enterprise License if the whole project is not open-sourced."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://github.com/ultralytics/ultralytics/blob/0056e6ce142bac683f712284d6ab135b34193f03/LICENSE"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Runtime for YOLO instance segmentation in Frame & Photo AOI."),
     },
     {
@@ -357,7 +442,13 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
-        "license_summary": "FFmpeg 7.1.1 essentials build by gyan.dev, licensed under GPL-3.0 (includes x264/x265). HMET runs it as a separate program for video decoding and does not ship it.",
+        "delivery": "release_build",
+        "size_bytes": 0,
+        "sha256": "",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "FFmpeg 7.1.1 essentials build by gyan.dev, licensed under GPL-3.0 (includes x264/x265). HMET runs it as a separate program for video decoding and does not ship it."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "License text"), "https://www.gnu.org/licenses/gpl-3.0.html"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Video decoding and probing tools (ffmpeg, ffprobe)."),
     },
     {
@@ -365,14 +456,21 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
         "name": "PyTorch 2.14 (CUDA 13.0)",
         "revision": "2.14.0+cu130",
         "relative_root": "runtime/pytorch",
-        "license": "BSD-3-Clause",
+        "license": "BSD-3-Clause / NVIDIA",
         "download_url": "https://download.pytorch.org/whl/cu130/torch-2.14.0%2Bcu130-cp311-cp311-win_amd64.whl",
         "size_bytes": 1996993945,
+        "sha256": "",
         "upstream_repo_url": "https://pytorch.org",
         "commercial_use_allowed": True,
         "redistribution_allowed": True,
         "require_explicit_consent": True,
-        "license_summary": "PyTorch and torchvision are licensed under BSD-3-Clause. CUDA builds include NVIDIA CUDA and cuDNN runtime libraries under the NVIDIA license terms shipped in the wheel.",
+        "delivery": "wheel",
+        "license_summary": QT_TRANSLATE_NOOP("HeadGazeCore", "PyTorch and torchvision are licensed under BSD-3-Clause. CUDA builds include NVIDIA CUDA and cuDNN runtime libraries under the NVIDIA license terms shipped in the wheel."),
+        "license_links": (
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "PyTorch license"), "https://github.com/pytorch/pytorch/blob/v2.14.0/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "torchvision license"), "https://github.com/pytorch/vision/blob/v0.29.0/LICENSE"),
+            (QT_TRANSLATE_NOOP("HeadGazeCore", "NVIDIA CUDA terms"), "https://docs.nvidia.com/cuda/eula/index.html"),
+        ),
         "note": QT_TRANSLATE_NOOP("SettingsViewModel", "Deep-learning runtime for AOI mapping, video sync and tracking. The build is chosen for this computer's GPU; restart HMET after the download."),
     },
 )
@@ -406,13 +504,13 @@ _DEFAULT_ABOUT_CORE: dict[str, Any] = {
     ],
     "preprocessing_methods": [
         {"stage": "validity", "id": "gaze_valid", "name": "Gaze validity flag", "version": "1.0.0", "status": "Active"},
-        {"stage": "smoothing", "id": "moving_average", "name": "Moving average", "version": "1.0.0", "status": "Active"},
-        {"stage": "smoothing", "id": "median", "name": "Median", "version": "1.0.0", "status": "Active"},
-        {"stage": "smoothing", "id": "one_euro", "name": "One Euro filter", "version": "1.0.0", "status": "Active"},
-        {"stage": "smoothing", "id": "heuristic", "name": "Heuristic peak filter", "version": "1.0.0", "status": "Active"},
-        {"stage": "smoothing", "id": "savitzky_golay", "name": "Savitzky-Golay", "version": "reserved", "status": "not implemented in this version"},
-        {"stage": "interpolation", "id": "linear", "name": "Linear", "version": "1.0.0", "status": "Active"},
-        {"stage": "interpolation", "id": "cubic_spline", "name": "Cubic spline", "version": "1.0.0", "status": "Active"},
+        {"stage": "smoothing", "id": "moving_average", "name": "Moving average", "version": "2.0.0", "status": "Active"},
+        {"stage": "smoothing", "id": "median", "name": "Median", "version": "2.0.0", "status": "Active"},
+        {"stage": "smoothing", "id": "one_euro", "name": "One Euro filter", "version": "2.0.0", "status": "Active"},
+        {"stage": "smoothing", "id": "heuristic", "name": "Heuristic peak filter", "version": "2.0.0", "status": "Active"},
+        {"stage": "smoothing", "id": "savitzky_golay", "name": "Savitzky-Golay", "version": "1.0.0", "status": "Active"},
+        {"stage": "interpolation", "id": "linear", "name": "Linear", "version": "2.0.0", "status": "Active"},
+        {"stage": "interpolation", "id": "cubic_spline", "name": "Cubic spline", "version": "2.0.0", "status": "Active"},
     ],
     "event_detectors": [
         {
@@ -577,6 +675,15 @@ def _find_repo_doc(doc_name: str) -> Path | None:
     return None
 
 
+def _link_rows(links: Any) -> list[dict[str, str]]:
+    """``(label, url)`` pairs to ``{"label", "url"}`` rows for QML (English text)."""
+    rows: list[dict[str, str]] = []
+    for pair in links or ():
+        label, url = pair
+        rows.append({"label": str(label), "url": str(url)})
+    return rows
+
+
 class SettingsViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``SettingsWorkspace``'s contract."""
 
@@ -588,6 +695,16 @@ class SettingsViewModel(PageViewModel):
     modelsChanged = Signal()
     aboutChanged = Signal()
     onboardingChanged = Signal()
+    # Batch download dialog (all downloadDialog* properties).
+    downloadDialogChanged = Signal()
+    # Folder and free space only: a folder change must not rebuild the dialog's cards.
+    downloadDestinationChanged = Signal()
+    # Queue state (downloadQueueActive / downloadQueueStates); progress does not use it.
+    downloadQueueChanged = Signal()
+    # Byte-progress and scan status: updated on ticks without rebuilding page lists.
+    downloadProgressChanged = Signal()
+    # Batch agreed: count plus the global start point for the fly-in animation.
+    downloadLaunchRequested = Signal(int, float, float)
 
     SECTIONS = [
         {"key": "storage", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Storage"), "icon": "folder"},
@@ -613,6 +730,8 @@ class SettingsViewModel(PageViewModel):
         model_import_catalog_loader: Callable[[], Any] | None = None,
         model_import_port: Any = None,
         about_info_provider: Callable[[], dict[str, Any]] | None = None,
+        download_queue: Any = None,
+        consent_recorder: Callable[[dict[str, Any]], None] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -627,6 +746,8 @@ class SettingsViewModel(PageViewModel):
         self._engine_storage_path = engine_storage_path
         self._model_import_catalog_loader = model_import_catalog_loader
         self._model_import_port = model_import_port
+        self._download_queue = download_queue
+        self._consent_recorder = consent_recorder
         self._about_info_provider = about_info_provider
         self._about_core_cache: dict[str, Any] | None = None
         self.external_video_probe: Any = None
@@ -681,18 +802,13 @@ class SettingsViewModel(PageViewModel):
         self._active_download_progress = 0.0
         self._active_download_text = ""
 
-        # Informed-consent download overlay
-        self._consent_modal_open = False
-        self._consent_title = ""
-        self._consent_url = ""
-        self._consent_upstream_url = ""
-        self._consent_size_text = ""
-        self._consent_destination = ""
-        self._consent_license = ""
-        self._consent_agreement_text = ""
-        self._consent_require_checkbox = False
-        self._consent_checkbox_text = ""
-        self._pending_download: tuple[str, Any] | None = None
+        # Batch download dialog. The item list is a snapshot taken when it opens.
+        self._download_dialog_open = False
+        self._download_dialog_single = False
+        self._download_dialog_items: list[dict[str, Any]] = []
+        self._download_dialog_sources: dict[str, Any] = {}
+        self._download_dialog_destination = ""
+        self._download_dialog_free_text = ""
 
         # About
         self._citation_format = "apa"
@@ -720,6 +836,8 @@ class SettingsViewModel(PageViewModel):
                 self._controller.asset_download_progress.connect(self._on_asset_download_progress)
             if hasattr(self._controller, "asset_download_finished"):
                 self._controller.asset_download_finished.connect(self._on_asset_download_finished)
+        if self._download_queue is not None:
+            self._download_queue.states_changed.connect(self._on_download_states_changed)
 
         # First-run setup tours (viewmodels/guide/setup.py) while required items are missing.
         # Re-checked shortly after any model/library change; download progress ticks coalesce.
@@ -865,7 +983,7 @@ class SettingsViewModel(PageViewModel):
 
     def _on_model_import_status(self, message: str) -> None:
         self._model_scan_status = str(message or "")
-        self.modelsChanged.emit()
+        self.downloadProgressChanged.emit()
 
     def _on_model_import_busy(self, busy: bool) -> None:
         self._model_scan_busy = bool(busy)
@@ -875,6 +993,7 @@ class SettingsViewModel(PageViewModel):
         self._active_download_key = str(item_key or "")
         self._active_download_progress = 0.0
         self._active_download_text = ""
+        self.downloadProgressChanged.emit()
         self.modelsChanged.emit()
 
     def _on_asset_download_progress(
@@ -883,7 +1002,7 @@ class SettingsViewModel(PageViewModel):
         self._active_download_key = str(item_key or "")
         self._active_download_progress = float(ratio)
         self._active_download_text = str(text or "")
-        self.modelsChanged.emit()
+        self.downloadProgressChanged.emit()
 
     def _on_asset_download_finished(
         self, _item_key: str, _ok: bool, _message: str
@@ -891,7 +1010,22 @@ class SettingsViewModel(PageViewModel):
         self._active_download_key = ""
         self._active_download_progress = 0.0
         self._active_download_text = ""
+        self.downloadProgressChanged.emit()
         self.modelsChanged.emit()
+
+    def _on_download_states_changed(self) -> None:
+        self.downloadQueueChanged.emit()
+        self.modelsChanged.emit()
+
+    def _queue_active(self) -> bool:
+        return bool(self._download_queue is not None and self._download_queue.active)
+
+    def _download_busy(self) -> bool:
+        """True while any download, scan or verify runs, or a batch is queued.
+
+        Scan, verify, link, clear and folder changes stay blocked for the whole batch.
+        """
+        return bool(self._active_download_key) or self._model_scan_busy or self._queue_active()
 
     def _update_general(self, **changes: Any) -> None:
         if self._controller is not None:
@@ -1456,6 +1590,9 @@ class SettingsViewModel(PageViewModel):
                             getattr(entry, "require_explicit_consent", True)
                         ),
                         "license_summary": str(getattr(entry, "license_summary", "") or ""),
+                        "license_links": _link_rows(getattr(entry, "license_links", ()) or ()),
+                        "size_bytes": int(getattr(entry, "size_bytes", 0) or 0),
+                        "sha256": sha,
                     }
                 )
             return rows
@@ -1463,22 +1600,17 @@ class SettingsViewModel(PageViewModel):
         rows = []
         for item in _DEFAULT_MODEL_CHECKPOINTS:
             key = item["asset_key"]
-            meta = _SANDBOX_MODEL_META.get(key, {})
             link = self._model_links.get(key)
             linked_path = str(getattr(link, "path", "") or "").strip() if link else ""
-            optional = bool(item.get("optional", meta.get("optional", False)))
-            downloadable = bool(
-                item.get(
-                    "downloadable",
-                    meta.get("downloadable", bool(item.get("download_url") or meta.get("download_url"))),
-                )
-            )
+            optional = bool(item.get("optional", False))
+            downloadable = bool(item.get("downloadable", bool(item.get("download_url"))))
             status = self.tr("Linked") if linked_path else self.tr("Missing")
             tone = "success" if linked_path else "neutral"
             rows.append(
                 {
-                    **meta,
                     **item,
+                    "license_summary": str(item.get("license_summary", "")),
+                    "license_links": _link_rows(item.get("license_links", ())),
                     "note": self.tr(item["note"]),
                     "location": linked_path or item["relative_path"],
                     "status": status,
@@ -1525,6 +1657,13 @@ class SettingsViewModel(PageViewModel):
                             "download_url": str(getattr(entry, "primary_download_url", "")),
                             "upstream_repo_url": str(getattr(entry, "upstream_repo_url", "")),
                             "license_summary": str(getattr(entry, "license_summary", "")),
+                            "license_links": _link_rows(getattr(entry, "license_links", ()) or ()),
+                            "delivery": str(getattr(entry, "delivery", "source_archive") or "source_archive"),
+                            "size_bytes": sum(
+                                int(getattr(part, "size_bytes", 0) or 0)
+                                for part in getattr(entry, "parts", ())
+                            ),
+                            "sha256": "",
                             "commercial_use_allowed": bool(
                                 getattr(entry, "commercial_use_allowed", False)
                             ),
@@ -1551,6 +1690,8 @@ class SettingsViewModel(PageViewModel):
             rows.append(
                 {
                     **item,
+                    "license_summary": str(item.get("license_summary", "")),
+                    "license_links": _link_rows(item.get("license_links", ())),
                     "item_key": f"third_party:{comp_id}",
                     "revision_short": item["revision"][:10],
                     "note": self.tr(item["note"]),
@@ -1562,7 +1703,7 @@ class SettingsViewModel(PageViewModel):
             )
         return rows
 
-    @Property(str, notify=modelsChanged)
+    @Property(str, notify=downloadProgressChanged)
     def modelScanStatus(self) -> str:
         return self._model_scan_status
 
@@ -1572,59 +1713,54 @@ class SettingsViewModel(PageViewModel):
 
     @Property(bool, notify=modelsChanged)
     def downloadBusy(self) -> bool:
-        return bool(self._active_download_key)
+        return self._download_busy()
 
-    @Property(str, notify=modelsChanged)
+    @Property(str, notify=downloadProgressChanged)
     def activeDownloadKey(self) -> str:
         return self._active_download_key
 
-    @Property(float, notify=modelsChanged)
+    @Property(float, notify=downloadProgressChanged)
     def activeDownloadProgress(self) -> float:
         return self._active_download_progress
 
-    @Property(str, notify=modelsChanged)
+    @Property(str, notify=downloadProgressChanged)
     def activeDownloadText(self) -> str:
         return self._active_download_text
 
-    @Property(bool, notify=modelsChanged)
-    def consentModalOpen(self) -> bool:
-        return self._consent_modal_open
+    @Property(int, notify=modelsChanged)
+    def missingDownloadCount(self) -> int:
+        return len(self._missing_download_rows())
 
-    @Property(str, notify=modelsChanged)
-    def consentTitle(self) -> str:
-        return self._consent_title
+    @Property(bool, notify=downloadQueueChanged)
+    def downloadQueueActive(self) -> bool:
+        return self._queue_active()
 
-    @Property(str, notify=modelsChanged)
-    def consentUrl(self) -> str:
-        return self._consent_url
+    @Property("QVariantMap", notify=downloadQueueChanged)
+    def downloadQueueStates(self) -> dict[str, str]:
+        if self._download_queue is None:
+            return {}
+        return {item.key: item.state for item in self._download_queue.items()}
 
-    @Property(str, notify=modelsChanged)
-    def consentUpstreamUrl(self) -> str:
-        return self._consent_upstream_url
+    @Property(bool, notify=downloadDialogChanged)
+    def downloadDialogOpen(self) -> bool:
+        return self._download_dialog_open
 
-    @Property(str, notify=modelsChanged)
-    def consentSizeText(self) -> str:
-        return self._consent_size_text
+    @Property(bool, notify=downloadDialogChanged)
+    def downloadDialogSingle(self) -> bool:
+        return self._download_dialog_single
 
-    @Property(str, notify=modelsChanged)
-    def consentDestination(self) -> str:
-        return self._consent_destination
+    @Property("QVariantList", notify=downloadDialogChanged)
+    def downloadDialogItems(self) -> list[dict[str, Any]]:
+        return list(self._download_dialog_items)
 
-    @Property(str, notify=modelsChanged)
-    def consentLicense(self) -> str:
-        return self._consent_license
+    @Property(str, notify=downloadDestinationChanged)
+    def downloadDialogDestination(self) -> str:
+        return self._download_dialog_destination
 
-    @Property(str, notify=modelsChanged)
-    def consentAgreementText(self) -> str:
-        return self._consent_agreement_text
+    @Property(str, notify=downloadDestinationChanged)
+    def downloadDialogFreeText(self) -> str:
+        return self._download_dialog_free_text
 
-    @Property(bool, notify=modelsChanged)
-    def consentRequireCheckbox(self) -> bool:
-        return self._consent_require_checkbox
-
-    @Property(str, notify=modelsChanged)
-    def consentCheckboxText(self) -> str:
-        return self._consent_checkbox_text
 
     # ------------------------------------------------------------------
     # QML properties — About Sub-Page
@@ -1798,6 +1934,8 @@ class SettingsViewModel(PageViewModel):
 
     @Slot()
     def browseAndScanModelFolder(self) -> None:
+        if self._download_busy():
+            return
         folder = QFileDialog.getExistingDirectory(
             None, self.tr("Select Model Checkpoints Folder"), self._default_workspace_root or ""
         )
@@ -1807,11 +1945,14 @@ class SettingsViewModel(PageViewModel):
             self._controller.scan_model_folder(folder)
             return
         self._model_scan_status = self.tr("Sandbox scan finished on {folder}: 10 checkpoints indexed.").format(folder=folder)
+        self.downloadProgressChanged.emit()
         self.modelsChanged.emit()
         self.set_notice(self.tr("Model folder scanned"))
 
     @Slot(str)
     def browseAndVerifyModelAsset(self, asset_key: str) -> None:
+        if self._download_busy():
+            return
         file_path, _ = QFileDialog.getOpenFileName(
             None,
             self.tr("Select Checkpoint for {asset_key}").format(asset_key=asset_key),
@@ -1829,11 +1970,14 @@ class SettingsViewModel(PageViewModel):
         self._model_links[asset_key] = type(self.tr("Link"), (), {"path": file_path, "sha256_verified": True})()
         self._model_scan_status = self.tr("Linked {asset_key} -> {file_path}").format(asset_key=asset_key, file_path=file_path)
         self._dirty = True
+        self.downloadProgressChanged.emit()
         self.modelsChanged.emit()
         self.settingsChanged.emit()
 
     @Slot(str)
     def clearModelLink(self, asset_key: str) -> None:
+        if self._download_busy():
+            return
         if self._controller is not None and hasattr(self._controller, "clear_model_link"):
             self._controller.clear_model_link(asset_key)
             return
@@ -1841,11 +1985,14 @@ class SettingsViewModel(PageViewModel):
             del self._model_links[asset_key]
             self._model_scan_status = self.tr("Cleared link for {asset_key}.").format(asset_key=asset_key)
             self._dirty = True
+            self.downloadProgressChanged.emit()
             self.modelsChanged.emit()
             self.settingsChanged.emit()
 
     @Slot()
     def browseModelDownloadRoot(self) -> None:
+        if self._download_busy():
+            return
         current, _ = self._resolved_download_root_and_mode()
         folder = QFileDialog.getExistingDirectory(
             None, self.tr("Select Model & Dependency Download Folder"), current
@@ -1859,9 +2006,8 @@ class SettingsViewModel(PageViewModel):
             self._controller, "set_model_download_root"
         ):
             self._controller.set_model_download_root(resolved)
-        if self._consent_modal_open and self._pending_download is not None:
-            kind, entry = self._pending_download
-            self._populate_consent_modal(kind, entry)
+        if self._download_dialog_open:
+            self._refresh_dialog_destination()
         self.modelsChanged.emit()
 
     @staticmethod
@@ -1878,283 +2024,265 @@ class SettingsViewModel(PageViewModel):
         except OSError:
             return "—"
 
-    def _build_agreement_text(
-        self,
-        *,
-        commercial_ok: bool,
-        redistribution_ok: bool,
-        license_name: str,
-        license_summary: str,
-        upstream_url: str,
-        dest_path: str,
-        is_library: bool,
-    ) -> str:
-        commercial_line = (
-            self.tr("Commercial use: Permitted under the upstream license terms.")
-            if commercial_ok
-            else self.tr("Commercial use: Restricted (non-commercial research / educational use only unless separately licensed by upstream).")
-        )
-        redist_line = (
-            self.tr("Redistribution: Follow upstream license and retain LICENSE/NOTICE files.")
-            if redistribution_ok
-            else self.tr("Redistribution: Strictly prohibited by upstream owner. Downloaded directly from the original repository to your computer.")
-        )
-        source_line = (
-            self.tr("Download method: Official GitHub commit snapshot ZIP (no third-party mirror, SHA pinned, upstream LICENSE preserved).")
-            if is_library
-            else self.tr("Download method: Official upstream HTTPS URL with byte-size & SHA-256 verification before activation.")
-        )
-        free_line = self.tr("Available disk space at destination: {space}").format(
-            space=self._disk_free_line(dest_path)
-        )
-        lines = [
-            source_line,
-            free_line,
-            "",
-            self.tr("License: {name}").format(name=license_name),
-            commercial_line,
-            redist_line,
-        ]
-        if license_summary:
-            lines.extend(["", license_summary])
-        if upstream_url:
-            lines.extend(["", self.tr("Upstream repository: {url}").format(url=upstream_url)])
-        return "\n".join(lines)
+    # -- batch download dialog ---------------------------------------------
+    def _missing_download_rows(self) -> list[tuple[str, str, dict[str, Any]]]:
+        """Downloadable items that are still missing, as (item key, group, row).
 
-    def _populate_consent_modal(self, kind: str, entry: Any) -> None:
-        dl_root, _ = self._resolved_download_root_and_mode()
-        if kind == "model":
-            name = str(
-                entry.get("component") if isinstance(entry, dict) else getattr(entry, "component", "")
-            )
-            url = str(
-                entry.get("download_url") if isinstance(entry, dict) else getattr(entry, "download_url", "")
-            )
-            upstream = str(
-                entry.get("upstream_repo_url") if isinstance(entry, dict) else getattr(entry, "upstream_repo_url", "")
-            )
-            license_name = str(
-                entry.get("license") if isinstance(entry, dict) else getattr(entry, "license", "")
-            )
-            summary = str(
-                entry.get("license_summary") if isinstance(entry, dict) else getattr(entry, "license_summary", "")
-            )
-            commercial_ok = bool(
-                entry.get("commercial_use_allowed")
-                if isinstance(entry, dict)
-                else getattr(entry, "commercial_use_allowed", False)
-            )
-            redist_ok = bool(
-                entry.get("redistribution_allowed")
-                if isinstance(entry, dict)
-                else getattr(entry, "redistribution_allowed", True)
-            )
-            if isinstance(entry, dict):
-                size_text = str(entry.get("size_mb", ""))
-                default_root = str(entry.get("default_root", "assets") or "assets")
-                rel_path = str(entry.get("relative_path", ""))
-                dest = str((Path(dl_root) / default_root / rel_path).resolve())
-            else:
-                size_mb = float(getattr(entry, "size_bytes", 0) or 0) / (1024.0 * 1024.0)
-                size_text = f"{size_mb:.1f} MB"
-                if self._model_import_port is not None and hasattr(
-                    self._model_import_port, "resolve_model_destination"
-                ):
-                    dest = str(self._model_import_port.resolve_model_destination(entry, dl_root))
-                else:
-                    dest = str(
-                        (
-                            Path(dl_root)
-                            / str(getattr(entry, "default_root", "assets") or "assets")
-                            / str(getattr(entry, "relative_path", ""))
-                        ).resolve()
-                    )
-            is_library = False
-        else:
-            name = str(entry.get("name") if isinstance(entry, dict) else getattr(entry, "name", ""))
-            url = str(
-                entry.get("download_url")
-                if isinstance(entry, dict)
-                else getattr(entry, "primary_download_url", "")
-            )
-            upstream = str(
-                entry.get("upstream_repo_url")
-                if isinstance(entry, dict)
-                else getattr(entry, "upstream_repo_url", "")
-            )
-            license_name = str(
-                entry.get("license") if isinstance(entry, dict) else getattr(entry, "license", "")
-            )
-            summary = str(
-                entry.get("license_summary")
-                if isinstance(entry, dict)
-                else getattr(entry, "license_summary", "")
-            )
-            commercial_ok = bool(
-                entry.get("commercial_use_allowed")
-                if isinstance(entry, dict)
-                else getattr(entry, "commercial_use_allowed", False)
-            )
-            redist_ok = bool(
-                entry.get("redistribution_allowed")
-                if isinstance(entry, dict)
-                else getattr(entry, "redistribution_allowed", True)
-            )
-            rev = str(
-                entry.get("revision") if isinstance(entry, dict) else getattr(entry, "revision", "")
-            )
-            rel_root = str(
-                entry.get("relative_root")
-                if isinstance(entry, dict)
-                else getattr(entry, "relative_root", "")
-            )
-            size_bytes = (
-                int(entry.get("size_bytes", 0) or 0)
-                if isinstance(entry, dict)
-                else sum(int(getattr(part, "size_bytes", 0) or 0) for part in getattr(entry, "parts", ()))
-            )
-            if size_bytes > 0:
-                size_text = f"{size_bytes / (1024.0 * 1024.0):.1f} MB"
-            else:
-                size_text = self.tr("GitHub commit {rev}").format(rev=rev[:10])
-            dest = str((Path(dl_root) / rel_root).resolve())
-            is_library = True
+        XMem is not downloadable and is never listed.
+        """
+        found: list[tuple[str, str, dict[str, Any]]] = []
+        for row in self.modelCheckpoints:
+            if row.get("missing") and row.get("downloadable") and row.get("download_url"):
+                found.append((str(row.get("asset_key", "")), "model", row))
+        for row in self.thirdPartySources:
+            if not row.get("present") and row.get("download_url"):
+                found.append((str(row.get("item_key", "")), "library", row))
+        return found
 
-        self._consent_title = self.tr("{name} Informed Consent").format(name=name)
-        self._consent_url = url
-        self._consent_upstream_url = upstream
-        self._consent_size_text = size_text
-        self._consent_destination = dest
-        self._consent_license = license_name
-        self._consent_agreement_text = self._build_agreement_text(
-            commercial_ok=commercial_ok,
-            redistribution_ok=redist_ok,
-            license_name=license_name,
-            license_summary=summary,
-            upstream_url=upstream,
-            dest_path=dest,
-            is_library=is_library,
-        )
-        self._consent_require_checkbox = not redist_ok
-        self._consent_checkbox_text = (
-            self.tr("I acknowledge this resource forbids redistribution and agree to its non-commercial terms.")
-            if not redist_ok
-            else ""
-        )
-
-    @Slot(str)
-    def requestModelDownload(self, asset_key: str) -> None:
-        if self._active_download_key:
-            return
-        entries = self._catalog_entries()
-        entry: Any = next(
-            (e for e in entries if getattr(e, "asset_key", "") == asset_key), None
-        )
-        if entry is None:
-            fallback = next(
-                (item for item in _DEFAULT_MODEL_CHECKPOINTS if item["asset_key"] == asset_key),
+    def _download_source(self, group: str, item_key: str) -> Any:
+        """Catalogue entry (or sandbox row) behind one item, captured when the dialog opens."""
+        if group == "model":
+            entry = next(
+                (e for e in self._catalog_entries() if str(getattr(e, "asset_key", "")) == item_key),
                 None,
             )
-            if fallback is None:
-                return
-            entry = {**_SANDBOX_MODEL_META.get(asset_key, {}), **fallback}
-        downloadable = (
-            entry.get("downloadable", True)
-            if isinstance(entry, dict)
-            else getattr(entry, "downloadable", True)
-        )
-        url = (
-            entry.get("download_url", "")
-            if isinstance(entry, dict)
-            else getattr(entry, "download_url", "")
-        )
-        if not downloadable or not url:
-            self.set_notice(self.tr("Direct download is disabled for this optional item."))
-            return
-        self._pending_download = ("model", entry)
-        self._populate_consent_modal("model", entry)
-        self._consent_modal_open = True
-        self.modelsChanged.emit()
-
-    @Slot(str)
-    def requestThirdPartyDownload(self, component_id: str) -> None:
-        if self._active_download_key:
-            return
-        entry: Any = None
-        if self._model_import_port is not None and hasattr(
-            self._model_import_port, "get_third_party_source"
-        ):
+            if entry is not None:
+                return entry
+            return next(
+                (dict(item) for item in _DEFAULT_MODEL_CHECKPOINTS if item["asset_key"] == item_key),
+                None,
+            )
+        component_id = item_key.split(":", 1)[1] if ":" in item_key else item_key
+        if self._model_import_port is not None and hasattr(self._model_import_port, "get_third_party_source"):
             try:
                 entry = self._model_import_port.get_third_party_source(component_id)
             except Exception:
                 entry = None
-        if entry is None:
-            entry = next(
-                (
-                    item
-                    for item in _DEFAULT_THIRD_PARTY_SOURCES
-                    if item["component_id"] == component_id
-                ),
-                None,
-            )
-        if entry is None:
-            return
-        self._pending_download = ("third_party", entry)
-        self._populate_consent_modal("third_party", entry)
-        self._consent_modal_open = True
-        self.modelsChanged.emit()
-
-    @Slot()
-    def declineAssetDownload(self) -> None:
-        self._consent_modal_open = False
-        self._pending_download = None
-        self.modelsChanged.emit()
-
-    @Slot()
-    def agreeAssetDownload(self) -> None:
-        pending = self._pending_download
-        self._consent_modal_open = False
-        self._pending_download = None
-        self.modelsChanged.emit()
-        if pending is None:
-            return
-        kind, entry = pending
-        target_root = self._download_root if self._download_root_edited else ""
-        if self._controller is not None:
-            if kind == "model" and hasattr(self._controller, "download_model_asset"):
-                self._controller.download_model_asset(
-                    entry,
-                    target_root=target_root,
-                    persist_download_root=bool(self._download_root_edited),
-                )
-                return
-            if kind == "third_party" and hasattr(
-                self._controller, "download_third_party_source"
-            ):
-                comp_id = (
-                    entry.get("component_id")
-                    if isinstance(entry, dict)
-                    else getattr(entry, "component_id", "")
-                )
-                rev = (
-                    entry.get("revision")
-                    if isinstance(entry, dict)
-                    else getattr(entry, "revision", "")
-                )
-                self._controller.download_third_party_source(
-                    comp_id,
-                    target_root=target_root,
-                    revision=rev,
-                    persist_download_root=bool(self._download_root_edited),
-                )
-                return
-        self._model_scan_status = self.tr("Sandbox preview: consent accepted for {title}.").format(
-            title=self._consent_title
+            if entry is not None:
+                return entry
+        return next(
+            (dict(item) for item in _DEFAULT_THIRD_PARTY_SOURCES if item["component_id"] == component_id),
+            None,
         )
-        self.modelsChanged.emit()
+
+    def _dialog_item(self, group: str, row: dict[str, Any]) -> dict[str, Any]:
+        """One dialog card: English terms are kept for the consent record, the rest is translated."""
+        key = str(row.get("asset_key") if group == "model" else (row.get("item_key") or ""))
+        entry_name = str(row.get("component") if group == "model" else (row.get("name") or key))
+        english_name = catalogue.card_name(key, entry_name)
+        commercial_ok = bool(row.get("commercial_use_allowed", False))
+        redistribution_ok = bool(row.get("redistribution_allowed", True))
+        restrictions_en = catalogue.restriction_labels(commercial_ok, redistribution_ok)
+        size_bytes = int(row.get("size_bytes") or 0)
+        url = str(row.get("download_url") or "")
+        upstream = str(row.get("upstream_repo_url") or "")
+        summary_en = str(row.get("license_summary") or "")
+        license_name = str(row.get("license") or "")
+        links_en = [
+            (str(link.get("label", "")), str(link.get("url", "")))
+            for link in (row.get("license_links") or ())
+        ]
+        version = str(row.get("sha256") or "") if group == "model" else str(row.get("revision") or "")
+        terms = catalogue.terms_sha256(
+            license_name=license_name,
+            summary=summary_en,
+            commercial_ok=commercial_ok,
+            redistribution_ok=redistribution_ok,
+            links=links_en,
+        )
+        return {
+            "key": key,
+            "group": group,
+            "name": catalogue.translate(english_name),
+            "nameEn": english_name,
+            "usage": catalogue.translate(catalogue.card_usage(key)),
+            "license": license_name,
+            "sizeBytes": size_bytes,
+            "sizeKnown": size_bytes > 0,
+            "sizeText": catalogue.format_size(size_bytes) if size_bytes > 0 else self.tr("Size unknown"),
+            "restricted": bool(restrictions_en),
+            "restrictions": [catalogue.translate(label) for label in restrictions_en],
+            "restrictionShort": " · ".join(catalogue.translate(label) for label in restrictions_en),
+            "summary": str(translate_core(summary_en)),
+            "source": catalogue.strip_scheme(upstream or url),
+            "method": catalogue.method_text(group, str(row.get("delivery") or "")),
+            "links": [{"label": str(translate_core(label)), "url": link_url} for label, link_url in links_en],
+            "version": version,
+            "sourceUrl": url,
+            "licenseUrls": [link_url for _, link_url in links_en],
+            "termsSha256": terms,
+        }
+
+    def _open_download_dialog(
+        self, selections: list[tuple[str, str, dict[str, Any]]], *, single: bool
+    ) -> None:
+        items: list[dict[str, Any]] = []
+        sources: dict[str, Any] = {}
+        for item_key, group, row in selections:
+            items.append(self._dialog_item(group, row))
+            sources[item_key] = self._download_source(group, item_key)
+        self._download_dialog_items = items
+        self._download_dialog_sources = sources
+        self._download_dialog_single = bool(single)
+        self._refresh_dialog_destination()
+        self._download_dialog_open = True
+        self.downloadDialogChanged.emit()
+
+    def _refresh_dialog_destination(self) -> None:
+        destination, _ = self._resolved_download_root_and_mode()
+        self._download_dialog_destination = str(destination)
+        self._download_dialog_free_text = self.tr("Available: {space}").format(
+            space=self._disk_free_line(str(destination))
+        )
+        self.downloadDestinationChanged.emit()
+
+    def _close_download_dialog(self) -> None:
+        self._download_dialog_open = False
+        self._download_dialog_single = False
+        self._download_dialog_items = []
+        self._download_dialog_sources = {}
+        self.downloadDialogChanged.emit()
+
+    def _consent_record(self, selected: list[dict[str, Any]], *, restricted_confirmed: bool) -> dict[str, Any]:
+        """One consent line for the local log. Only English terms and public URLs, no paths."""
+        return {
+            "schema": 1,
+            "batch_id": uuid.uuid4().hex,
+            "recorded_at_utc": datetime.now(timezone.utc).isoformat(),
+            "app_version": str(APP_VERSION),
+            "language": str(self._language),
+            "terms_confirmed": True,
+            "restricted_confirmed": bool(restricted_confirmed),
+            "items": [
+                {
+                    "key": item["key"],
+                    "name": item["nameEn"],
+                    "version": item["version"],
+                    "license": item["license"],
+                    "restricted": bool(item["restricted"]),
+                    "source_url": item["sourceUrl"],
+                    "license_urls": list(item["licenseUrls"]),
+                    "terms_sha256": item["termsSha256"],
+                }
+                for item in selected
+            ],
+        }
+
+    def _queue_item(self, item: dict[str, Any], target_root: str, persist: bool) -> DownloadQueueItem:
+        """Queue payload carries the folder agreed now, so a later change cannot reach it."""
+        key = str(item["key"])
+        group = str(item["group"])
+        payload: dict[str, Any] = {
+            "entry": self._download_dialog_sources.get(key),
+            "target_root": target_root,
+            "persist_download_root": bool(persist),
+            "revision": str(item["version"]) if group == "library" else "",
+        }
+        if group == "library":
+            payload["component_id"] = key.split(":", 1)[1] if ":" in key else key
+        return DownloadQueueItem(
+            key=key,
+            kind=group,
+            name=str(item["nameEn"]),
+            size_bytes=int(item["sizeBytes"]),
+            payload=payload,
+        )
+
+    @Slot()
+    def openBatchDownload(self) -> None:
+        if self._download_busy() or self._download_dialog_open:
+            return
+        selections = self._missing_download_rows()
+        if not selections:
+            return
+        self._open_download_dialog(selections, single=False)
+
+    @Slot(str)
+    def requestModelDownload(self, asset_key: str) -> None:
+        if self._download_busy():
+            return
+        row = next((r for r in self.modelCheckpoints if r.get("asset_key") == asset_key), None)
+        if row is None or not row.get("downloadable") or not row.get("download_url"):
+            self.set_notice(self.tr("Direct download is disabled for this optional item."))
+            return
+        self._open_download_dialog([(str(asset_key), "model", row)], single=True)
+
+    @Slot(str)
+    def requestThirdPartyDownload(self, component_id: str) -> None:
+        if self._download_busy():
+            return
+        row = next((r for r in self.thirdPartySources if r.get("component_id") == component_id), None)
+        if row is None:
+            return
+        self._open_download_dialog([(f"third_party:{component_id}", "library", row)], single=True)
+
+    @Slot()
+    def closeDownloadDialog(self) -> None:
+        if self._download_dialog_open:
+            self._close_download_dialog()
+
+    @Slot("QVariantList", result=str)
+    def downloadSizeText(self, keys: list) -> str:
+        wanted = {str(key) for key in (keys or [])}
+        known = 0
+        unknown = 0
+        for item in self._download_dialog_items:
+            if item["key"] not in wanted:
+                continue
+            if item["sizeKnown"]:
+                known += int(item["sizeBytes"])
+            else:
+                unknown += 1
+        return catalogue.size_text(known, unknown)
+
+    @Slot("QVariantList", bool, bool, float, float, result=bool)
+    def agreeBatchDownload(
+        self,
+        keys: list,
+        restricted_confirmed: bool,
+        terms_confirmed: bool,
+        gx: float,
+        gy: float,
+    ) -> bool:
+        if not self._download_dialog_open or self._download_busy() or self._download_queue is None:
+            return False
+        selected_keys = [str(key) for key in (keys or [])]
+        if not selected_keys or len(set(selected_keys)) != len(selected_keys):
+            return False
+        known_keys = {item["key"] for item in self._download_dialog_items}
+        if any(key not in known_keys for key in selected_keys):
+            return False
+        if not terms_confirmed:
+            return False
+        selected_set = set(selected_keys)
+        selected = [item for item in self._download_dialog_items if item["key"] in selected_set]
+        if any(item["restricted"] for item in selected) and not restricted_confirmed:
+            return False
+        failure_notice = self.tr("The agreement could not be recorded, so nothing was downloaded.")
+        if self._consent_recorder is None:
+            self.set_notice(failure_notice)
+            return False
+        try:
+            self._consent_recorder(
+                self._consent_record(selected, restricted_confirmed=bool(restricted_confirmed))
+            )
+        except OSError:
+            self.set_notice(failure_notice)
+            return False
+        target_root, _ = self._resolved_download_root_and_mode()
+        persist = bool(self._download_root_edited)
+        queue_items = [self._queue_item(item, str(target_root), persist) for item in selected]
+        if not self._download_queue.start_batch(queue_items):
+            return False
+        self._close_download_dialog()
+        self.downloadLaunchRequested.emit(len(queue_items), float(gx), float(gy))
+        return True
 
     @Slot()
     def cancelActiveDownload(self) -> None:
+        if self._queue_active():
+            self._download_queue.skip_current()
+            return
         if self._controller is not None and hasattr(
             self._controller, "cancel_active_download"
         ):
@@ -2168,6 +2296,8 @@ class SettingsViewModel(PageViewModel):
 
     @Slot(str)
     def resetSectionDefaults(self, group: str) -> None:
+        if group == "model_import" and self._download_busy():
+            return
         if self._controller is not None and hasattr(self._controller, "reset_group_to_defaults"):
             self._controller.reset_group_to_defaults(group)
             self.set_notice(self.tr("Reset {group} to built-in defaults (save to apply)").format(group=group))

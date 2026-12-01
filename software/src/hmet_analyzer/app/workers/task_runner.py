@@ -278,6 +278,34 @@ class TaskRunner:
         )
         return False
 
+    def wait_before_exit(self, grace_s: float = 15.0) -> bool:
+        """Wait for running work after the window closed; False means "force exit".
+
+        ``QThreadPool`` joins its threads without a timeout when it is
+        destroyed, so one worker stuck in a disk read would keep the process
+        alive forever.  Work that was asked to cancel gets ``grace_s`` seconds.
+        Work that cannot be cancelled (a save, for example) is always allowed
+        to finish, so a forced exit never interrupts it.
+        """
+        deadline = time.monotonic() + max(0.0, float(grace_s))
+        while not self._pool.waitForDone(100):
+            if time.monotonic() < deadline:
+                continue
+            running = [
+                worker for worker in list(self._workers.values())
+                if worker.started and not worker.terminal_emitted
+            ]
+            if running and all(worker.cancel_requested for worker in running):
+                log_event(
+                    "task_runner.exit_forced",
+                    "Cancelled tasks did not stop in time; the process exits without them",
+                    level="ERROR",
+                    active_tasks=sorted(worker.task_id for worker in running),
+                    grace_s=grace_s,
+                )
+                return False
+        return True
+
     def _prune_finished_and_report(self) -> list[dict[str, object]]:
         """Drop terminal workers from the registry and report the rest."""
         reports: list[dict[str, object]] = []

@@ -22,6 +22,10 @@ from headgaze_v01.application.epoch_models import (
 from headgaze_v01.application.geofence_models import ProjectGeofenceSet
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import create_sibling_temp_path, ensure_path_budget
+from headgaze_v01.infrastructure.sync_source_lineage import (
+    FullSourceLineage,
+    read_full_source_lineage,
+)
 
 
 class EpochStore:
@@ -222,14 +226,36 @@ class EpochStore:
             )
             return condition
 
+    def _full_source_lineage(
+        self, project_id: str, recording_id: str, analysis_source_id: str
+    ) -> FullSourceLineage | None:
+        return read_full_source_lineage(
+            self._filesystem_store.recording_path(project_id, recording_id),
+            project_id,
+            recording_id,
+            analysis_source_id,
+        )
+
     def _load_v2_active_revision_id(self, project_id: str, recording_id: str, analysis_source_id: str) -> str | None:
         payload = self._read_json(self._v2_recording_active_path(project_id, recording_id))
         if not isinstance(payload, dict):
             return None
         by_source = payload.get("by_source")
-        if isinstance(by_source, dict) and analysis_source_id in by_source:
+        if not isinstance(by_source, dict):
+            return None
+        if analysis_source_id in by_source:
             return str(by_source[analysis_source_id])
-        return None
+        # A full source without its own Epochs uses the ones saved on the
+        # transfer source of the same Sync run.  Nothing is written here: the
+        # first change made on the full source commits its own revision.
+        lineage = self._full_source_lineage(project_id, recording_id, analysis_source_id)
+        shared_id = str(by_source.get(lineage.transfer_source_id) or "") if lineage else ""
+        if not shared_id or Path(shared_id).name != shared_id:
+            return None
+        manifest = self._read_json(
+            self._v2_revisions_dir(project_id, recording_id) / shared_id / "manifest.json"
+        )
+        return shared_id if lineage.matches_epoch(manifest) else None
 
     def _write_v2_active_revision(self, project_id: str, recording_id: str, revision_id: str, analysis_source_id: str) -> None:
         path = self._v2_recording_active_path(project_id, recording_id)
@@ -388,8 +414,26 @@ class EpochStore:
             conditions_payload = json.loads(conditions_path.read_text(encoding="utf-8"))
             conditions = tuple(EpochCondition.model_validate(item) for item in conditions_payload)
             sections = tuple(EpochSection.model_validate(row) for row in pq.read_table(sections_path).to_pylist())
-            return EpochSectionRevision.model_validate({**manifest, "design": design.model_dump(mode="json"), "conditions": [item.model_dump(mode="json") for item in conditions], "sections": [item.model_dump(mode="json") for item in sections]})
+            revision = EpochSectionRevision.model_validate({**manifest, "design": design.model_dump(mode="json"), "conditions": [item.model_dump(mode="json") for item in conditions], "sections": [item.model_dump(mode="json") for item in sections]})
         except HeadGazeError:
             raise
         except Exception as error:
             raise HeadGazeError(ErrorCode.SOURCE_NOT_READABLE, f"Epoch V2 revision {revision_id} is unreadable: {error}") from error
+        if revision.analysis_source_id == analysis_source_id:
+            return revision
+        lineage = self._full_source_lineage(project_id, recording_id, analysis_source_id)
+        if lineage is None or not lineage.matches_epoch(manifest):
+            # The caller reports a revision of another source as a mismatch.
+            return revision
+        return revision.model_copy(update={
+            "analysis_source_id": lineage.source_id,
+            "sections": tuple(
+                section.model_copy(update={
+                    "analysis_source_id": lineage.source_id,
+                    "event_projection_id": (
+                        lineage.event_projection_id if section.event_projection_id else None
+                    ),
+                })
+                for section in revision.sections
+            ),
+        })

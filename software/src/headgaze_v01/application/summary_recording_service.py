@@ -28,6 +28,7 @@ from headgaze_v01.api.contracts import (
     SummaryRecordingListResponse,
 )
 from headgaze_v01.application.analysis_source_service import AnalysisSourceService
+from headgaze_v01.application.aoi.mapping_state import aoi_mapping_state
 from headgaze_v01.application.data_service import DataService
 from headgaze_v01.application.relative_media import MEDIA_MANIFEST_NAME
 
@@ -113,11 +114,12 @@ class SummaryRecordingService:
             )
             completed_runs = self._completed_event_runs(request.project_id, recording_id)
             epoch_status, epoch_at = self._epoch_state(request.project_id, recording_id)
+            mapping_status, published_at = self._mapping_state(request.project_id, recording_id)
             participant_id = getattr(recording, "participant_id", None)
             milestones = (
                 ("import", recording.created_at_utc, ""),
                 ("events", max((run.created_at_utc for run in completed_runs), default=None), ""),
-                ("aoi", self._published_mapping_at(request.project_id, recording_id), ""),
+                ("aoi", published_at, ""),
                 ("epoch", epoch_at, epoch_status),
             )
             for kind, stamp, state in milestones:
@@ -145,7 +147,7 @@ class SummaryRecordingService:
                     ),
                     native_events_available=native_events,
                     event_run_count=len(completed_runs),
-                    mapping_status=self._mapping_status(request.project_id, recording_id),
+                    mapping_status=mapping_status,
                     epoch_status=epoch_status,
                     scene_frames_total=getattr(recording, "scene_frames_total", None),
                     data_version=getattr(recording, "data_version", None),
@@ -262,36 +264,9 @@ class SummaryRecordingService:
             if str(run.status).casefold() in _COMPLETED_RUN_STATES
         ]
 
-    def _published_mapping_at(self, project_id: str, recording_id: str) -> str | None:
+    def _mapping_state(self, project_id: str, recording_id: str) -> tuple[str, str | None]:
         recording_dir = self._recording_dir(project_id, recording_id)
-        if recording_dir is None:
-            return None
-        try:
-            record = json.loads(
-                (recording_dir / "derived" / "aoi" / "published_mapping.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            return str(record.get("published_at_utc") or "") or None
-        except (AttributeError, OSError, ValueError):
-            return None
-
-    def _mapping_status(self, project_id: str, recording_id: str) -> str:
-        recording_dir = self._recording_dir(project_id, recording_id)
-        if recording_dir is None:
-            return "none"
-        aoi_dir = recording_dir / "derived" / "aoi"
-        try:
-            if (aoi_dir / "published_mapping.json").is_file():
-                return "published"
-            if (aoi_dir / "review" / "mapping_graph.json").is_file():
-                return "mapped"
-            attribution = aoi_dir / "fixation_attribution"
-            if attribution.is_dir() and any(attribution.iterdir()):
-                return "mapped"
-        except OSError:
-            return "none"
-        return "none"
+        return ("none", None) if recording_dir is None else aoi_mapping_state(recording_dir)
 
     def _epoch_state(self, project_id: str, recording_id: str) -> tuple[str, str | None]:
         """Return the most complete active Epoch revision and when it was saved."""
@@ -308,9 +283,13 @@ class SummaryRecordingService:
                 name = str(revision_id)
                 if Path(name).name != name:
                     continue
-                manifest = json.loads(
-                    (epoch_dir / "r" / name / "manifest.json").read_text(encoding="utf-8")
-                )
+                try:
+                    manifest = json.loads(
+                        (epoch_dir / "r" / name / "manifest.json").read_text(encoding="utf-8")
+                    )
+                except (OSError, ValueError):
+                    # A deleted revision must not hide another source's progress.
+                    continue
                 status = str(manifest.get("status") or "").casefold()
                 if _EPOCH_STATUS_RANK.get(status, 0) > _EPOCH_STATUS_RANK.get(best, 0):
                     best = status

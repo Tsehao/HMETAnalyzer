@@ -42,7 +42,11 @@ from hmet_analyzer.app.shell import (
 )
 from hmet_analyzer.app.shell.guide_controller import GuideController
 from hmet_analyzer.infrastructure.qsettings_onboarding_store import QSettingsOnboardingStore
-from hmet_analyzer.app.run_progress_text import parse_progress, progress_summary
+from hmet_analyzer.app.run_progress_text import (
+    RemainingTimeEstimator,
+    parse_progress,
+    progress_summary,
+)
 from hmet_analyzer.app.shell.shell_controller import (
     AUTO_COLLAPSE_BELOW_WIDTH,
     activity_task_rows,
@@ -322,6 +326,10 @@ class MainWindow(QMainWindow):
             include_welcome=True,
             parent=self,
         )
+        self.qml_shell_controller.set_download_queue(getattr(self.bootstrap, "download_queue", None))
+        settings_vm = getattr(self.bootstrap, "settings_vm", None)
+        if settings_vm is not None:
+            settings_vm.downloadLaunchRequested.connect(self.qml_shell_controller.launchDownloads)
         # Page onboarding tours; "don't show again" is kept per page in QSettings.
         self.guide_controller = GuideController(
             store=QSettingsOnboardingStore(QSettings("HMET", "HMET Analyzer")),
@@ -1320,6 +1328,15 @@ class MainWindow(QMainWindow):
             self.status_bar.clearMessage()
 
     def _on_project_task_state(self, _task_id: str, state) -> None:
+        # Close the task's own row too, or it keeps showing as running.
+        bar = self.workspace_activity_bar
+        if _task_id in bar.task_ids():
+            if state.value == "failed":
+                bar.fail_task(_task_id)
+            elif state.value == "cancelled":
+                bar.cancel_task(_task_id)
+            elif state.value == "succeeded":
+                bar.set_idle(_task_id)
         if (
             self._tracking_active
             and state.value not in {"running", "cancelling"}
@@ -1331,8 +1348,6 @@ class MainWindow(QMainWindow):
             self._set_footer_state("error")
         else:
             self._set_footer_state("idle")
-            if not self._tracking_active:
-                self.workspace_activity_bar.set_idle(_task_id)
 
     def _show_progress(self, view) -> None:
         if str(getattr(view, "task_id", "")).startswith("aoi_tracking_run_"):
@@ -1518,6 +1533,7 @@ class MainWindow(QMainWindow):
         self._aoi_mapping_recording_label = self._aoi_mapping_run_recording_label()
         self._aoi_mapping_last_progress = 0
         self._aoi_mapping_started_at = time.monotonic()
+        self._aoi_mapping_eta = RemainingTimeEstimator()
         self.status_bar.clearMessage()
         # Title "AOI Mapping · <recording>"; the first detail line is the live
         # progress summary (the task centre and Run Monitor show only that line).
@@ -1544,7 +1560,11 @@ class MainWindow(QMainWindow):
         self._aoi_mapping_last_progress = value
         stage_label = self._format_aoi_mapping_stage(self._humanize_mapping_stage(stage))
         started_at = getattr(self, "_aoi_mapping_started_at", None) or time.monotonic()
-        summary = progress_summary(progress, time.monotonic() - started_at)
+        summary = progress_summary(
+            progress,
+            time.monotonic() - started_at,
+            getattr(self, "_aoi_mapping_eta", None),
+        )
         self.workspace_activity_bar.update_task(
             task_id,
             workspace=self._current_workspace_name(),

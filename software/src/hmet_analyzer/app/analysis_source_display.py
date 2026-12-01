@@ -72,6 +72,10 @@ def analysis_source_display_name(
     is_synced = normalized_kind in {"synced_external", "external_sync"} or normalized_id.startswith("sync:")
     if is_synced:
         timestamp = source_created_timestamp(created_at_utc)
+        if getattr(source, "full_source_id", None):
+            # Listed beside its full source, whose timestamp is usually the same.
+            label = QCoreApplication.translate("AnalysisSourceDisplay", "Partial synced data (has saved work)")
+            return f"{label} + {timestamp}" if timestamp else label
         return QCoreApplication.translate("AnalysisSourceDisplay", "Synced video + synced events + {timestamp}").format(timestamp=timestamp) if timestamp else QCoreApplication.translate("AnalysisSourceDisplay", "Synced video + synced events")
 
     return str(fallback or normalized_id or QCoreApplication.translate("AnalysisSourceDisplay", "Unnamed dataset"))

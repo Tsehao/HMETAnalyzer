@@ -4,8 +4,11 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
-from typing import Any, Callable, Optional
+from collections import Counter
+from typing import Callable, Optional
 import uuid
+
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -24,20 +27,46 @@ from headgaze_v01.domain.enums import JobStatus
 from headgaze_v01.domain.ids import ProjectId, RecordingId, new_preprocess_run_id
 from headgaze_v01.infrastructure.derived_run_store import DerivedRunStore
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
+from headgaze_v01.preprocessing.directions import process_directions
 from headgaze_v01.preprocessing.interpolation import reconstruct_short_gaps
+from headgaze_v01.preprocessing.method_registry import algorithm_versions
 from headgaze_v01.preprocessing.models import (
     PreprocessingQualityMetrics,
 )
-from headgaze_v01.preprocessing.protocol import (
-    GapCarryState,
-    PreprocessingCarryState,
-    SmoothingCarryState,
-)
+from headgaze_v01.preprocessing.protocol import GapCarryState, SmoothingCarryState
 from headgaze_v01.preprocessing.smoothing import apply_gaze_smoothing
 from headgaze_v01.preprocessing.validity import apply_validity_filter
 
+
+def _whole_recording(parquet_path: Path) -> pa.RecordBatch:
+    """Read a recording as one batch, so no result depends on where a batch ends."""
+    table = pq.read_table(parquet_path).unify_dictionaries().combine_chunks()
+    batches = table.to_batches()
+    if not batches:
+        return pa.RecordBatch.from_pylist([], schema=table.schema)
+    if len(batches) > 1:
+        raise HeadGazeError(
+            ErrorCode.INTERNAL_ERROR,
+            "The recording is too large to process as one batch.",
+        )
+    return batches[0]
+
+
+def _changed_rows(before: pa.RecordBatch, after: pa.RecordBatch) -> int:
+    """Count rows whose scene coordinates differ between two stages."""
+    if before is after:
+        return 0
+    changed = np.zeros(before.num_rows, dtype=bool)
+    for name in ("gaze_x_processed_px", "gaze_y_processed_px"):
+        old, new = (
+            batch.column(name).to_numpy(zero_copy_only=False) for batch in (before, after)
+        )
+        changed |= (old != new) & ~(np.isnan(old) & np.isnan(new))
+    return int(changed.sum())
+
+
 class PreprocessingService:
-    """Orchestrates multi-stage streaming gaze preprocessing with atomic derived artifact guarantees."""
+    """Runs gaze preprocessing on a whole recording and commits its results atomically."""
 
     def __init__(self, store: FilesystemStore) -> None:
         self.store = store
@@ -72,11 +101,12 @@ class PreprocessingService:
 
         input_data_sha256 = self._compute_file_sha256(parquet_path)
         config_sha256 = request.config.sha256()
+        versions = algorithm_versions(request.config)
 
         # Handle run reuse if requested
         if request.reuse_existing:
             matched_run_id = self.derived_store.find_matching_preprocessing_run(
-                project_id, recording_id, input_data_sha256, config_sha256
+                project_id, recording_id, input_data_sha256, config_sha256, versions
             )
             if matched_run_id:
                 run_dir = self.derived_store.preprocessing_run_dir(project_id, recording_id, matched_run_id)
@@ -128,66 +158,68 @@ class PreprocessingService:
         )
 
         try:
-            pq_file = pq.ParquetFile(parquet_path)
-            processed_batches: list[pa.RecordBatch] = []
-            all_exclusions: list[dict[str, Any]] = []
-            all_reconstructions: list[dict[str, Any]] = []
+            def cancelled() -> Optional[PreprocessingJobSummary]:
+                if not (cancellation and cancellation.is_cancelled()):
+                    return None
+                self.derived_store.cleanup_preprocessing_staging(
+                    project_id, recording_id, preprocess_run_id
+                )
+                return PreprocessingJobSummary(
+                    job_id=job_id,
+                    status=JobStatus.CANCELLED,
+                    project_id=request.project_id,
+                    recording_id=request.recording_id,
+                    started_at_utc=started_at,
+                    completed_at_utc=datetime.now(timezone.utc),
+                    error_code=ErrorCode.JOB_CANCELLED.value,
+                    error_message="Preprocessing job cancelled by user",
+                )
 
-            carry = PreprocessingCarryState(
-                smoothing=SmoothingCarryState(),
-                interpolation=GapCarryState(),
+            if (summary := cancelled()) is not None:
+                return summary
+            raw = _whole_recording(parquet_path)
+
+            # 1. Validity filtering
+            kept, all_exclusions = apply_validity_filter(raw, request.config.validity)
+            sample_valid = (
+                np.asarray(kept.column("preprocess_valid").to_numpy(zero_copy_only=False)) == 1
             )
+            if (summary := cancelled()) is not None:
+                return summary
 
-            # Stream through parquet record batches
-            for i, batch in enumerate(pq_file.iter_batches(batch_size=10000)):
-                if cancellation and cancellation.is_cancelled():
-                    self.derived_store.cleanup_preprocessing_staging(
-                        project_id, recording_id, preprocess_run_id
-                    )
-                    return PreprocessingJobSummary(
-                        job_id=job_id,
-                        status=JobStatus.CANCELLED,
-                        project_id=request.project_id,
-                        recording_id=request.recording_id,
-                        started_at_utc=started_at,
-                        completed_at_utc=datetime.now(timezone.utc),
-                        error_code=ErrorCode.JOB_CANCELLED.value,
-                        error_message="Preprocessing job cancelled by user",
-                    )
+            # 2. Smoothing
+            smoothed, _ = apply_gaze_smoothing(
+                kept, request.config.smoothing, SmoothingCarryState()
+            )
+            smoothed_rows = _changed_rows(kept, smoothed)
+            if (summary := cancelled()) is not None:
+                return summary
 
-                # 1. Validity filtering
-                b_valid, exclusions = apply_validity_filter(batch, request.config.validity)
-                all_exclusions.extend(exclusions)
+            # 3. Interpolation
+            processed, _, all_reconstructions = reconstruct_short_gaps(
+                smoothed, request.config.interpolation, GapCarryState()
+            )
+            if (summary := cancelled()) is not None:
+                return summary
 
-                # 2. Smoothing
-                b_smooth, carry.smoothing = apply_gaze_smoothing(
-                    b_valid, request.config.smoothing, carry.smoothing
-                )
+            # 4. The same smoothing and gap filling for recorded 3D directions
+            processed, direction_result = process_directions(
+                processed, sample_valid, request.config
+            )
+            if (summary := cancelled()) is not None:
+                return summary
 
-                # 3. Interpolation
-                b_interp, carry.interpolation, recons = reconstruct_short_gaps(
-                    b_smooth, request.config.interpolation, carry.interpolation
-                )
-                all_reconstructions.extend(recons)
-
-                processed_batches.append(b_interp)
-
-                # Update carry stats
-                carry.processed_rows_total += b_interp.num_rows
-                raw_valid = batch.column("gaze_valid").to_pylist() if "gaze_valid" in batch.schema.names else [1] * batch.num_rows
-                carry.valid_rows_before += sum(1 for v in raw_valid if v == 1)
-                proc_valid = b_interp.column("preprocess_valid").to_pylist()
-                carry.valid_rows_after += sum(1 for v in proc_valid if v == 1)
-
-            if not processed_batches:
-                # Handle empty table
-                empty_schema = pq_file.schema_arrow
-                empty_batch, _ = apply_validity_filter(
-                    pa.RecordBatch.from_pylist([], schema=empty_schema), request.config.validity
-                )
-                processed_table = pa.Table.from_batches([empty_batch])
-            else:
-                processed_table = pa.Table.from_batches(processed_batches)
+            total_rows = raw.num_rows
+            raw_valid = (
+                raw.column("gaze_valid").to_pylist()
+                if "gaze_valid" in raw.schema.names
+                else [1] * total_rows
+            )
+            valid_before = sum(1 for value in raw_valid if value == 1)
+            valid_after = sum(
+                1 for value in processed.column("preprocess_valid").to_pylist() if value == 1
+            )
+            processed_table = pa.Table.from_batches([processed])
 
             # Metadata for processed parquet
             meta = {
@@ -227,10 +259,11 @@ class PreprocessingService:
 
             # Write quality_metrics.json
             metrics_obj = PreprocessingQualityMetrics(
-                total_samples=carry.processed_rows_total,
-                valid_samples_before=carry.valid_rows_before,
-                valid_samples_after=carry.valid_rows_after,
+                total_samples=total_rows,
+                valid_samples_before=valid_before,
+                valid_samples_after=valid_after,
                 interpolated_samples=len(all_reconstructions),
+                smoothed_samples=smoothed_rows,
                 excluded_samples=len(all_exclusions),
                 exclusion_reasons=excl_counts,
             )
@@ -245,9 +278,16 @@ class PreprocessingService:
                 "input_data_sha256": input_data_sha256,
                 "config_sha256": config_sha256,
                 "config": request.config.to_dict(),
-                "processed_rows": carry.processed_rows_total,
+                "algorithm_versions": versions,
+                "processed_rows": total_rows,
                 "excluded_rows": len(all_exclusions),
+                "smoothed_rows": smoothed_rows,
                 "reconstructed_rows": len(all_reconstructions),
+                # A cubic spline uses a line where it would be unreliable.
+                "reconstruction_methods": dict(
+                    Counter(item["method"] for item in all_reconstructions)
+                ),
+                "direction_processing": direction_result,
                 "time_unit": "us",
                 "coordinate_space": "scene_pixel",
                 "scene_resolution_px": scene_res,

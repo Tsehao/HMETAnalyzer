@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import numpy as np
 import pyarrow as pa
 
+from headgaze_v01.api.errors import ErrorCode, HeadGazeError
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
+from headgaze_v01.preprocessing import filters
 from headgaze_v01.preprocessing.config import SmoothingConfig
 from headgaze_v01.preprocessing.method_registry import resolve_handler
 from headgaze_v01.preprocessing.protocol import SmoothingCarryState
@@ -54,6 +58,8 @@ def _replace_columns(
             arrays.append(col)
     return pa.RecordBatch.from_arrays(arrays, schema=batch.schema)
 
+DEFAULT_POLY_ORDER = 2
+
 # Upper bound on gathered elements per 2-D reduction chunk (bounds peak memory).
 _GATHER_CHUNK_ELEMENTS = 1 << 20
 
@@ -67,51 +73,7 @@ def _windowed_statistics(
     *,
     use_mean: bool,
 ):
-    """Mean (or median) per query window; ``hmet_native`` when possible.
-
-    The native kernel ``windowed_statistics`` is used only for a sorted,
-    NaN-free ``all_t`` and a NaN-free ``query_t``. Every other case, and any
-    kernel failure, runs :func:`_windowed_statistics_numpy`. Both paths give
-    bit-identical results.
-    """
-    import numpy as np
-
-    from headgaze_v01 import native
-
-    def _numpy():
-        return _windowed_statistics_numpy(
-            all_t, all_x, all_y, query_t, half_window_us, use_mean=use_mean
-        )
-
-    if (
-        native.kernel("windowed_statistics") is None
-        or not bool(np.all(all_t[1:] >= all_t[:-1]))
-        or bool(np.isnan(all_t).any())
-        or bool(np.isnan(query_t).any())
-    ):
-        return _numpy()
-
-    args = (
-        np.ascontiguousarray(all_t, dtype=np.float64),
-        np.ascontiguousarray(all_x, dtype=np.float64),
-        np.ascontiguousarray(all_y, dtype=np.float64),
-        np.ascontiguousarray(query_t, dtype=np.float64),
-        float(half_window_us),
-        bool(use_mean),
-    )
-    return native.run("windowed_statistics", args, _numpy)
-
-
-def _windowed_statistics_numpy(
-    all_t,
-    all_x,
-    all_y,
-    query_t,
-    half_window_us: float,
-    *,
-    use_mean: bool,
-):
-    """NumPy reference for :func:`_windowed_statistics`.
+    """Mean (or median) of the samples around each query time.
 
     Window membership is ``searchsorted(all_t, t - half, 'left') <= j <
     searchsorted(all_t, t + half, 'right')``. Returns ``(stat_x, stat_y,
@@ -208,7 +170,7 @@ def handle_heuristic(
     carry: SmoothingCarryState,
 ) -> tuple[pa.RecordBatch, SmoothingCarryState]:
     """Registry handler for ``heuristic`` (look-ahead peak filter)."""
-    return _apply_recursive(batch, config, carry)
+    return _apply_values(batch, config, carry)
 
 
 def handle_one_euro(
@@ -217,7 +179,16 @@ def handle_one_euro(
     carry: SmoothingCarryState,
 ) -> tuple[pa.RecordBatch, SmoothingCarryState]:
     """Registry handler for ``one_euro`` (One Euro filter per axis)."""
-    return _apply_recursive(batch, config, carry)
+    return _apply_values(batch, config, carry)
+
+
+def handle_savitzky_golay(
+    batch: pa.RecordBatch,
+    config: SmoothingConfig,
+    carry: SmoothingCarryState,
+) -> tuple[pa.RecordBatch, SmoothingCarryState]:
+    """Registry handler for ``savitzky_golay`` (local polynomial fit)."""
+    return _apply_values(batch, config, carry)
 
 
 def _apply_windowed(
@@ -287,58 +258,130 @@ def _apply_windowed(
     return _replace_columns(batch, x_name, y_name, smoothed_x, smoothed_y), carry
 
 
-def _apply_recursive(
+def _apply_values(
     batch: pa.RecordBatch,
     config: SmoothingConfig,
     carry: SmoothingCarryState,
 ) -> tuple[pa.RecordBatch, SmoothingCarryState]:
-    """Sample-by-sample heuristic and One Euro filters with per-stream state in ``carry``."""
-    import numpy as np
+    """Smooth the scene coordinates of one whole recording."""
 
     x_name, y_name, valid_name = _data_column_names(batch.schema)
-    x_col = batch.column(x_name).to_numpy(zero_copy_only=False)
-    y_col = batch.column(y_name).to_numpy(zero_copy_only=False)
+    values = np.column_stack(
+        [
+            batch.column(name).cast(pa.float64()).to_numpy(zero_copy_only=False)
+            for name in (x_name, y_name)
+        ]
+    )
     t_col = batch.column("t_session_us").to_numpy(zero_copy_only=False)
     valid_col = batch.column(valid_name).to_numpy(zero_copy_only=False)
-    # Smoothable samples: validity flag == 1 AND a present timestamp. Samples
-    # with a NULL/NaN timestamp are left untouched and never enter windows or carry.
-    smoothable = _valid_flags(valid_col) & _timestamp_present(batch, t_col)
+    usable = (
+        _valid_flags(valid_col)
+        & _timestamp_present(batch, t_col)
+        & np.isfinite(values).all(axis=1)
+    )
+    result = smooth_values(t_col, values, usable, config)
+    if result is None or not usable.any():
+        return batch, carry
+    return _replace_columns(batch, x_name, y_name, result[:, 0], result[:, 1]), carry
 
-    from headgaze_v01.preprocessing.filters import HeuristicFilter, OneEuroFilter
 
-    # Initialize filter in carry state if not present
-    if "filter_obj" not in carry.filter_objs:
-        if config.method == "heuristic":
-            carry.filter_objs["filter_obj"] = HeuristicFilter(look_ahead=config.look_ahead)
-        else:
-            carry.filter_objs["filter_obj_x"] = OneEuroFilter(
-                freq=60.0,
-                min_cutoff=config.min_cutoff,
-                beta_=config.beta_,
-                d_cutoff=config.d_cutoff,
+def _savitzky_golay_window(
+    t_us: np.ndarray, segments: list[tuple[int, int]], window_us: float, order: int
+) -> int:
+    """Return the odd window length in samples, or explain why it is too short."""
+
+    steps = [np.diff(t_us[start:stop]) for start, stop in segments if stop - start > 1]
+    if not steps:
+        raise HeadGazeError(
+            ErrorCode.INVALID_ARGUMENT,
+            CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Savitzky-Golay has no continuous data within this window. Use a longer window.")),
+            recoverable=True,
+        )
+    window = max(1, round(window_us / float(np.median(np.concatenate(steps)))))
+    window += 1 - window % 2
+    if window < order + 2:
+        raise HeadGazeError(
+            ErrorCode.INVALID_ARGUMENT,
+            CoreText(
+                QT_TRANSLATE_NOOP("HeadGazeCore", "The Savitzky-Golay window covers only {window} samples here, but polynomial order {order} needs at least {needed}. Use a longer window or a lower order."),
+                window=window,
+                order=order,
+                needed=order + 2,
+            ),
+            recoverable=True,
+        )
+    if not any(stop - start >= window for start, stop in segments):
+        raise HeadGazeError(
+            ErrorCode.INVALID_ARGUMENT,
+            CoreText(
+                QT_TRANSLATE_NOOP("HeadGazeCore", "No continuous part of this recording has the {window} samples that Savitzky-Golay needs. Use a shorter window."),
+                window=window,
+            ),
+            recoverable=True,
+        )
+    return window
+
+
+def smooth_values(
+    t_us: np.ndarray,
+    values: np.ndarray,
+    usable: np.ndarray,
+    config: SmoothingConfig,
+) -> np.ndarray | None:
+    """Smooth the ``usable`` rows of ``values`` with a built-in method.
+
+    Other rows keep their values.  Returns ``None`` for a plugin method, which
+    only knows the scene-coordinate table.
+    """
+
+    out = np.array(values, dtype=np.float64)
+    rows = np.flatnonzero(usable)
+    if config.method not in (
+        "moving_average", "median", "one_euro", "heuristic", "savitzky_golay"
+    ):
+        return None
+    if len(rows) == 0:
+        return out
+    times = np.asarray(t_us, dtype=np.float64)
+
+    if config.method in ("moving_average", "median"):
+        window_us = max(1, (config.window_ms or 0) * 1000)
+        for column in range(out.shape[1]):
+            series = values[rows, column].astype(np.float64)
+            result, _, has_window = _windowed_statistics(
+                times[rows],
+                series,
+                series,
+                times[rows],
+                window_us / 2.0,
+                use_mean=config.method == "moving_average",
             )
-            carry.filter_objs["filter_obj_y"] = OneEuroFilter(
-                freq=60.0,
-                min_cutoff=config.min_cutoff,
-                beta_=config.beta_,
-                d_cutoff=config.d_cutoff,
+            out[rows[has_window], column] = result[has_window]
+        return out
+
+    if config.method == "one_euro":
+        out[rows] = filters.one_euro(
+            times[rows],
+            out[rows],
+            min_cutoff=config.min_cutoff,
+            beta=config.beta_,
+            d_cutoff=config.d_cutoff,
+        )
+        return out
+
+    if config.method == "heuristic":
+        for start, stop in filters.contiguous_segments(times, usable, filters.RESET_GAP_US):
+            out[start:stop] = filters.heuristic(out[start:stop], config.look_ahead)
+        return out
+
+    window_us = float(config.window_ms * 1000)
+    order = config.poly_order if config.poly_order is not None else DEFAULT_POLY_ORDER
+    # A step longer than the window would make the fit bridge a pause.
+    segments = filters.contiguous_segments(times, usable, window_us)
+    window = _savitzky_golay_window(times, segments, window_us, order)
+    for start, stop in segments:
+        if stop - start >= window:
+            out[start:stop] = filters.savitzky_golay(
+                times[start:stop], out[start:stop], window, order
             )
-            carry.filter_objs["filter_obj"] = True
-
-    smoothed_x = np.copy(x_col).astype(np.float64)
-    smoothed_y = np.copy(y_col).astype(np.float64)
-
-    for i in range(len(x_col)):
-        if smoothable[i]:
-            if config.method == "heuristic":
-                filter_obj = carry.filter_objs["filter_obj"]
-                res = filter_obj.filter_values([x_col[i], y_col[i]], t_col[i])
-                smoothed_x[i] = res[0]
-                smoothed_y[i] = res[1]
-            else:
-                fx = carry.filter_objs["filter_obj_x"]
-                fy = carry.filter_objs["filter_obj_y"]
-                smoothed_x[i] = fx.filter(x_col[i], t_col[i])
-                smoothed_y[i] = fy.filter(y_col[i], t_col[i])
-
-    return _replace_columns(batch, x_name, y_name, smoothed_x, smoothed_y), carry
+    return out

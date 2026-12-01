@@ -1,7 +1,14 @@
 from __future__ import annotations
 
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from headgaze_v01.preprocessing.method_registry import (
     is_known_method,
@@ -27,6 +34,21 @@ class ValidityFilterConfig(BaseModel):
     schema_version: Literal["1.0.0"] = "1.0.0"
     enabled: bool = True
     method: str = "gaze_valid"
+    # Extra exclusions, off by default. They apply whatever the method is.
+    exclude_blinks: bool = False
+    blink_padding_ms: int = Field(0, ge=0, le=1000)
+    exclude_out_of_frame: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_without_unused_exclusions(self, handler):
+        """Leave out exclusions that are off, so older configs keep their hash."""
+        data = handler(self)
+        if not self.exclude_blinks:
+            data.pop("exclude_blinks", None)
+            data.pop("blink_padding_ms", None)
+        if not self.exclude_out_of_frame:
+            data.pop("exclude_out_of_frame", None)
+        return data
 
     @field_validator("method")
     @classmethod

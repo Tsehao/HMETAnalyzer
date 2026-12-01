@@ -181,6 +181,11 @@ class SyncPreviewController(QObject):
         self._current_action: Optional[SceneVideoDescriptorView] = None
         self._frame_timeline: VideoFrameTimeline | None = None
         self._external_frame_timeline: VideoFrameTimeline | None = None
+        # Newest frame request per player. A cancelled decode is only out of date
+        # when a newer request exists; a pause cancels without asking for a frame.
+        self._decode_intents = {"scene": 0, "external": 0}
+        self._load_intents = dict(self._decode_intents)
+        self._dataset_saving = False
         self._current_alignment: AlignmentResultView | None = None
         self._confirmed_alignments: dict[str, AlignmentResultView] = {}
         # Auto-confirmation of clean alignment results: one token per
@@ -367,6 +372,9 @@ class SyncPreviewController(QObject):
         self._active_recording_id = recording_id
         self._generation += 1
         gen = self._generation
+        self._load_intents = {
+            player: self._new_decode_intent(player) for player in self._decode_intents
+        }
         self._stop_playback()
         self._stop_external_playback()
         self._overlay_cache.clear()
@@ -408,6 +416,59 @@ class SyncPreviewController(QObject):
                 name=f"{name}-{gen}",
             ).start()
 
+    def _new_decode_intent(self, player: str) -> int:
+        self._decode_intents[player] += 1
+        return self._decode_intents[player]
+
+    def _decode_unless_replaced(
+        self,
+        player: str,
+        intent: int,
+        generation: int,
+        decode: Callable[[], DecodedVideoFrame],
+    ) -> DecodedVideoFrame | None:
+        """Decode one frame, or return None when a newer request took over.
+
+        A pause also cancels the decoder but asks for no other frame, so the
+        frame is read again instead of leaving the player loading forever.
+        """
+        attempts = 5
+        for attempt in range(attempts):
+            try:
+                return decode()
+            except Exception as error:
+                if str(getattr(error, "code", "") or "") != "FFMPEG_DECODE_CANCELLED":
+                    raise
+                if intent != self._decode_intents[player] or generation != self._generation:
+                    return None
+                if attempt == attempts - 1:
+                    raise
+        return None
+
+    def forget_sync_results(self, recording_id: str) -> None:
+        """Drop a recording's deleted sync results; the files left are read again."""
+        self._confirmed_alignments.pop(recording_id, None)
+        self._auto_confirm_tokens.pop(recording_id, None)
+        # A restore that is still running may have read the deleted files.
+        self._alignment_restore_token = None
+        self._alignment_restore_key = None
+        if recording_id == self._active_recording_id and self._active_project_id:
+            self.load_recording(self._active_project_id, recording_id)
+        if self._active_project_id:
+            self._restore_saved_alignments(
+                self._active_project_id, self._recording_choices, self._active_recording_id
+            )
+
+    def sync_task_running(self) -> bool:
+        """Whether a task may be reading or writing alignment files."""
+        return bool(
+            self._alignment_task_id
+            or self._alignment_confirmation_task_id
+            or self._auto_confirm_tokens
+            or self._gaze_transfer_task_id
+            or self._dataset_saving
+        )
+
     def _load_scene_preview(
         self, project_id: str, recording_id: str, generation: int
     ) -> None:
@@ -428,8 +489,13 @@ class SyncPreviewController(QObject):
                     retryable=False,
                 )
 
-            frame = self._decode_scene_exact_frame(source, 0, 0, generation)
-            if generation != self._generation:
+            frame = self._decode_unless_replaced(
+                "scene",
+                self._load_intents["scene"],
+                generation,
+                lambda: self._decode_scene_exact_frame(source, 0, 0, generation),
+            )
+            if frame is None or generation != self._generation:
                 return
             self._frame_decoded_requested.emit(frame)
             self._state_requested.emit(PlaybackState.READY, generation)
@@ -489,8 +555,13 @@ class SyncPreviewController(QObject):
                     message=self.tr("FFmpeg is unavailable for the external/action video."),
                     retryable=False,
                 )
-            frame = self._decode_external_exact_frame(action, 0, 0, generation)
-            if generation != self._generation:
+            frame = self._decode_unless_replaced(
+                "external",
+                self._load_intents["external"],
+                generation,
+                lambda: self._decode_external_exact_frame(action, 0, 0, generation),
+            )
+            if frame is None or generation != self._generation:
                 return
             self._external_frame_decoded_requested.emit(frame)
             self._external_state_requested.emit(PlaybackState.READY, generation)
@@ -2284,7 +2355,7 @@ class SyncPreviewController(QObject):
         """Resolve gaze-transfer output under the project's canonical package.
 
         The canonical layout is ``<project>/derived_runs/<recording_id>/sync/...``
-        and the project directory may carry any name (e.g. ``AIS_Test``), so
+        and the project directory may carry any name (e.g. ``My_Project``), so
         project discovery must not depend on the project id or an outer
         ``recordings`` folder. Older alignment artifacts may point at a
         recording-local derived directory or either historical workspace-level
@@ -2571,6 +2642,7 @@ class SyncPreviewController(QObject):
             percent=0.0,
             message=self.tr("Preparing to build the full external analysis source…"),
         )
+        self._dataset_saving = True
         self.action_dataset_save_progress.emit(initial_progress)
         self.progress_changed.emit(initial_progress)
 
@@ -2608,6 +2680,7 @@ class SyncPreviewController(QObject):
         self.progress_changed.emit(progress)
 
     def _on_dataset_materialize_finished(self, result: object) -> None:
+        self._dataset_saving = False
         task_id = f"build-source-{self._active_project_id}-{self._active_recording_id}"
         done_progress = ProgressView(
             task_id=task_id,
@@ -2622,6 +2695,7 @@ class SyncPreviewController(QObject):
         self.action_dataset_saved.emit(result)
 
     def _on_dataset_materialize_error(self, exc: object) -> None:
+        self._dataset_saving = False
         task_id = f"build-source-{self._active_project_id}-{self._active_recording_id}"
         err_msg = str(getattr(exc, "message", exc))
         err_progress = ProgressView(
@@ -2806,6 +2880,7 @@ class SyncPreviewController(QObject):
         self._playback_last_tick_at = self._playback_anchor_wall_at
         self._playback_pending_frame = None
         self._set_playback_state(PlaybackState.PLAYING)
+        self._new_decode_intent("scene")
 
         # Start stream worker thread
         self._start_stream_worker(self._current_frame_index)
@@ -2839,6 +2914,7 @@ class SyncPreviewController(QObject):
         )
         self._external_playback_pending_frame = None
         self._set_external_playback_state(PlaybackState.PLAYING)
+        self._new_decode_intent("external")
         self._start_external_stream_worker(self._external_current_frame_index)
         self._external_timer.start(self._external_playback_interval_ms())
 
@@ -3317,6 +3393,7 @@ class SyncPreviewController(QObject):
 
         self._set_playback_state(PlaybackState.SEEKING)
         gen = self._generation
+        intent = self._new_decode_intent("scene")
         source = self._current_source
         # Check if prefetch needed
         if target < self._overlay_window_start or target > self._overlay_window_end - 60:
@@ -3329,8 +3406,13 @@ class SyncPreviewController(QObject):
                 # video duration disagree (especially on the final frame).
                 # Presentation timing is still derived separately when the
                 # decoded frame is accepted.
-                frame = self._decode_scene_exact_frame(source, target, -1, gen)
-                if frame.generation == self._generation:
+                frame = self._decode_unless_replaced(
+                    "scene",
+                    intent,
+                    gen,
+                    lambda: self._decode_scene_exact_frame(source, target, -1, gen),
+                )
+                if frame is not None and frame.generation == self._generation:
                     self._frame_decoded_requested.emit(frame)
                     if was_playing:
                         self._resume_requested.emit(gen)
@@ -3369,12 +3451,16 @@ class SyncPreviewController(QObject):
             self.pause_external()
         self._set_external_playback_state(PlaybackState.SEEKING)
         gen = self._generation
+        intent = self._new_decode_intent("external")
         def worker():
             try:
-                frame = self._decode_external_exact_frame(
-                    source, target, -1, gen
+                frame = self._decode_unless_replaced(
+                    "external",
+                    intent,
+                    gen,
+                    lambda: self._decode_external_exact_frame(source, target, -1, gen),
                 )
-                if frame.generation == self._generation:
+                if frame is not None and frame.generation == self._generation:
                     self._external_frame_decoded_requested.emit(frame)
                     if was_playing:
                         self._resume_external_requested.emit(gen)
@@ -3810,6 +3896,8 @@ class SyncPreviewController(QObject):
         self.cancel_source_identity_verification()
         self.cancel_alignment()
         self.cancel_gaze_transfer()
+        for player in self._decode_intents:
+            self._new_decode_intent(player)  # Cancelled frames must not be read again.
         self._stop_playback()
         self._stop_external_playback()
         self._decoder.cancel()

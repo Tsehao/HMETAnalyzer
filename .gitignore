@@ -105,6 +105,7 @@ software/scripts/dev_env.local.bat
 # AI development workflow configuration: internal prompts, agent skills and
 # machine preferences carry no license risk but are not part of the public
 # release (user-approved exclusion, 2026-10-30 audit).
+.claude/
 .zcode/
 .agents/
 skills-lock.json
@@ -125,6 +126,8 @@ docs/*
 !docs/USER_GUIDE.md
 !docs/USER_GUIDE.zh-CN.md
 !docs/images/
+# Old screenshot of a real test project; no document uses it.
+docs/images/data-processing.png
 !docs/architecture/
 docs/architecture/*
 !docs/architecture/AIS_EVENTS_CSV_MAPPING.md

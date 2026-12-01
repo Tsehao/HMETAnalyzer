@@ -10,12 +10,16 @@ ApplicationBootstrap instance and use attributes created in its ``__init__``.
 from __future__ import annotations
 
 from dataclasses import replace
+from time import sleep
 from typing import Any
 from uuid import uuid4
 import numpy as np
 
 from PySide6.QtCore import QTimer
 
+from hmet_analyzer.app.controllers.epoch_labeling_controller import EpochLabelingController
+from hmet_analyzer.app.navigation.route_ids import PrimaryRoute
+from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
 from hmet_analyzer.app.workers.task_runner import TaskRunner
 from hmet_analyzer.application.dto.review import EventItemView, GazeSampleView
 from hmet_analyzer.application.dto.common import TaskState
@@ -28,6 +32,22 @@ from hmet_analyzer.app.bootstrap_flows._shared import (
     _overlay_count,
 )
 from PySide6.QtCore import QCoreApplication
+
+
+# Pages that draw the gaze dot and trail over the video. Nothing else reads the
+# whole recording's overlay samples, so they are loaded for these pages only.
+_AOI_GAZE_PAGES = (AnalysisPage.AOI_DEFINE, AnalysisPage.AOI_REVIEW)
+_GPS_GAZE_PAGES = (AnalysisPage.GPS_EPOCH, AnalysisPage.EPOCH_REVIEW)
+_GAZE_PAGES = (*_AOI_GAZE_PAGES, AnalysisPage.EPOCH, *_GPS_GAZE_PAGES)
+
+# Read around the shown frame while the rest of the recording is loading.
+_NEAR_GAZE_FRAMES_BEFORE = 60
+_NEAR_GAZE_FRAME_COUNT = 600
+
+# Converting this many samples for an Epoch page takes long enough to slow the
+# page down while it is still opening, so it starts a moment later.
+_LARGE_GAZE_SAMPLE_COUNT = 10_000
+_LARGE_GAZE_DELAY_MS = 500
 
 
 class AnalysisSourceFlowMixin:
@@ -219,9 +239,11 @@ class AnalysisSourceFlowMixin:
         selection_generation = self._analysis_source_selection_generation
         self._analysis_source_selection_by_recording[selection_key] = selection_generation
 
+        requested_source_id = source_id
+
         def persist():
             return self.analysis_source_port.set_active_source(
-                project_id, recording_id, source_id
+                project_id, recording_id, requested_source_id
             )
 
         def succeeded(_task_id: str, _selection) -> None:
@@ -234,6 +256,8 @@ class AnalysisSourceFlowMixin:
                 or str(getattr(current, "project_id", "") or "") != project_id
             ):
                 return
+            # A transfer source is saved as the full source that replaced it.
+            source_id = str(getattr(_selection, "active_source_id", "") or requested_source_id)
             # Keep the application AOI context in lockstep with the
             # recording-card selector before either decoder publishes a new
             # frame.  This filters anchors/resolution reads to the persisted
@@ -429,6 +453,185 @@ class AnalysisSourceFlowMixin:
         if callable(refresh_overview):
             refresh_overview()
 
+    def _visible_gaze_page(self) -> AnalysisPage | None:
+        """Return the page on screen if it draws gaze and the project is open."""
+        if (
+            self._pending_project_open_id is not None
+            or self.router.current_route != PrimaryRoute.ANALYSIS
+        ):
+            return None
+        try:
+            index = self.analysis_workspace.stack.currentIndex()
+        except RuntimeError:
+            return None  # The workspace is already closed.
+        return AnalysisPage(index) if index in _GAZE_PAGES else None
+
+    def _gaze_player(self, page: AnalysisPage):
+        """Return the video player shown on one gaze page."""
+        if page in _AOI_GAZE_PAGES:
+            return self.aoi_frame_controller
+        if page in _GPS_GAZE_PAGES:
+            return self.gps_epoch_controller
+        return self.epoch_labeling_controller
+
+    def _aoi_gaze_view(self, page: AnalysisPage):
+        workspace = self.analysis_workspace
+        return (
+            workspace.aoi_review_page
+            if page == AnalysisPage.AOI_REVIEW
+            else workspace.aoi_page
+        )
+
+    def _gaze_source_key(self, page: AnalysisPage) -> tuple[str, str, str] | None:
+        """Return the synced source whose gaze this page shows, if it has one."""
+        if page in _AOI_GAZE_PAGES:
+            view = self._aoi_gaze_view(page)
+            context = self.project_context.current_context
+            project_id = str(getattr(context, "project_id", "") or "")
+            recording_id = str(getattr(view, "_page6_current_recording_id", "") or "")
+            source_id = str(view.analysis_source_id_for_recording(recording_id) or "")
+        else:
+            source = self._gaze_player(page).source
+            project_id = str(getattr(source, "project_id", "") or "")
+            recording_id = str(getattr(source, "recording_id", "") or "")
+            source_id = str(getattr(source, "analysis_source_id", "") or "")
+        if not project_id or not recording_id or not source_id.startswith("sync:"):
+            return None
+        return project_id, recording_id, source_id
+
+    def _schedule_visible_gaze(self) -> None:
+        """Load the shown page's gaze after its own activation has run."""
+        QTimer.singleShot(0, self._on_gaze_page_shown)
+
+    def _on_gaze_page_shown(self) -> None:
+        page = self._visible_gaze_page()
+        key = self._gaze_source_key(page) if page is not None else None
+        if key is None:
+            return
+        _batches, complete = self._analysis_gaze_batches.get(key, ((), False))
+        if not complete and self._analysis_source_overlay_active_key != key:
+            # Another recording or source replaced this request before it ended.
+            self._load_analysis_source_overlay(key[0], key[1], source_id=key[2])
+        self._update_visible_gaze()
+
+    def _on_gaze_frame_shown(self, player, presentation) -> None:
+        """Read the shown frame's gaze first if the rest is still loading."""
+        state = self._analysis_source_overlay_inflight
+        read_near = state.get("read_near") if state is not None else None
+        if read_near is None:
+            return
+        page = self._visible_gaze_page()
+        if (
+            page is not None
+            and self._gaze_player(page) is player
+            and self._gaze_source_key(page) == self._analysis_source_overlay_active_key
+        ):
+            read_near(int(presentation.frame.frame_index))
+
+    def _update_visible_gaze(self) -> None:
+        """Show the gaze read so far, and read the rest if this page needs it."""
+        page = self._visible_gaze_page()
+        key = self._gaze_source_key(page) if page is not None else None
+        if key is None:
+            return
+        self._show_loaded_gaze(page, key)
+        state = self._analysis_source_overlay_inflight
+        if state is None or self._analysis_source_overlay_active_key != key:
+            return
+        start_tail = state.pop("start_tail", None)
+        if start_tail is not None:
+            start_tail()
+        read_near = state.get("read_near")
+        if read_near is not None:
+            read_near(int(self._gaze_player(page).current_frame_index))
+
+    def _show_loaded_gaze(self, page: AnalysisPage, key: tuple[str, str, str]) -> None:
+        """Give the page the newest samples; a page that has them is left alone."""
+        state = self._analysis_source_overlay_inflight
+        near = (
+            state.get("near")
+            if state is not None and self._analysis_source_overlay_active_key == key
+            else None
+        )
+        if near is not None:
+            merged, batches = near
+        else:
+            merged = self._analysis_source_gaze_samples.get(key)
+            batches, _complete = self._analysis_gaze_batches.get(key, ((), False))
+        if not merged or not batches:
+            return
+        if page in _AOI_GAZE_PAGES:
+            view = self._aoi_gaze_view(page)
+            if not view.shows_source_gaze(key[2], merged):
+                view.set_analysis_source_overlay(key[2], merged, None)
+            return
+        player = self._gaze_player(page)
+        prepared = self._analysis_gaze_prepared
+        if prepared is not None and prepared[0] is batches:
+            player.install_gaze_samples(prepared[1])
+            return
+        if self._analysis_gaze_preparing is batches:
+            return
+        self._analysis_gaze_preparing = batches
+        fps = float(getattr(player.source, "fps", 0.0) or 0.0)
+
+        def prepared_ready(_task_id: str, result) -> None:
+            if self._analysis_gaze_preparing is not batches:
+                return  # Newer samples or another project replaced this work.
+            self._analysis_gaze_preparing = None
+            self._analysis_gaze_prepared = (batches, result)
+            current_page = self._visible_gaze_page()
+            current_key = (
+                self._gaze_source_key(current_page) if current_page is not None else None
+            )
+            if current_key is not None:
+                self._show_loaded_gaze(current_page, current_key)
+
+        def prepare_failed(_task_id: str, error) -> None:
+            if self._analysis_gaze_preparing is batches:
+                self._analysis_gaze_preparing = None
+            _log_analysis_overlay_event(
+                "analysis_source_overlay.failed",
+                level="WARNING",
+                part="epoch_gaze",
+                error=str(error),
+            )
+
+        def submit() -> None:
+            if self._analysis_gaze_preparing is not batches:
+                return
+            self.task_runner.submit(
+                lambda: EpochLabelingController.prepare_gaze_samples(key[2], batches, fps),
+                task_id=f"analysis_epoch_gaze_{uuid4().hex}",
+                on_succeeded=prepared_ready,
+                on_failed=prepare_failed,
+            )
+
+        if sum(map(len, batches)) < _LARGE_GAZE_SAMPLE_COUNT:
+            submit()
+        else:
+            QTimer.singleShot(_LARGE_GAZE_DELAY_MS, submit)
+
+    def _deliver_overlay_context(self, request_key: tuple[str, str, str]) -> None:
+        """Give the Epoch pages the fixations and events that were already read."""
+        project_id, recording_id, _source_id = request_key
+        cached = self._analysis_source_context_cache.get(request_key)
+        if cached is None:
+            return
+        source, events, fixations = cached
+        if str(getattr(source, "kind", "") or "") != "synced_external":
+            return
+        self.epoch_labeling_controller.set_analysis_source_overlay(
+            source.source_id, fixations
+        )
+        gps_controller = self.gps_epoch_controller
+        if (str(gps_controller.current_recording_id or "") == recording_id
+                and str(getattr(gps_controller, "_project_id", "") or "") == project_id):
+            gps_controller.set_analysis_source_overlay(source.source_id, fixations)
+        self._on_epoch_source_events_loaded(
+            project_id, recording_id, source.source_id, events
+        )
+
     def _load_analysis_source_overlay(
         self,
         project_id: str,
@@ -452,28 +655,18 @@ class AnalysisSourceFlowMixin:
         # was still running, allowing a second 20-30 second read to start.
         inflight = self._analysis_source_overlay_inflight
         if inflight is not None and inflight.get("identity") == request_identity:
+            # The rest of the gaze can wait for a page that shows it. A page
+            # that opens meanwhile still needs what has been read already.
+            if inflight.get("context_done"):
+                self._deliver_overlay_context(request_key)
+            self._update_visible_gaze()
             return
         if (
             self._analysis_source_overlay_loaded_key == request_identity
             and request_key in self._analysis_source_gaze_samples
         ):
-            cached_ctx = getattr(self, "_analysis_source_context_cache", {}).get(request_key)
-            if cached_ctx is not None:
-                cached_source, cached_events, cached_fixations = cached_ctx
-                if str(getattr(cached_source, "kind", "") or "") == "synced_external":
-                    self.epoch_labeling_controller.set_analysis_source_overlay(
-                        cached_source.source_id, cached_fixations
-                    )
-                    gps_controller = self.gps_epoch_controller
-                    if (str(gps_controller.current_recording_id or "") == str(recording_id)
-                            and str(getattr(gps_controller, "_project_id", "") or "") == str(project_id)):
-                        gps_controller.set_analysis_source_overlay(cached_source.source_id, cached_fixations)
-                    self._on_epoch_source_events_loaded(
-                        project_id,
-                        recording_id,
-                        cached_source.source_id,
-                        cached_events,
-                    )
+            self._deliver_overlay_context(request_key)
+            self._update_visible_gaze()
             return
         # A different source or analysis context supersedes the previous
         # request.  Keep its worker alive if the runner cannot cancel it, but
@@ -566,6 +759,8 @@ class AnalysisSourceFlowMixin:
                 return bool(value)
 
             for index, row in enumerate(rows or ()):
+                if index and index % 250 == 0:
+                    sleep(0.001)  # Let the GUI thread run; see _add_gaze_samples.
                 try:
                     action_x = float(row.get("action_gaze_x"))
                     action_y = float(row.get("action_gaze_y"))
@@ -940,6 +1135,8 @@ class AnalysisSourceFlowMixin:
                 request_state["tail_pending"] = False
             elif part == "gaze_tail":
                 request_state["tail_pending"] = False
+                request_state.pop("read_near", None)
+                request_state.pop("near", None)
             elif part == "context":
                 request_state["context_done"] = True
             if error is not None and not bool(request_state["error_reported"]):
@@ -1003,8 +1200,10 @@ class AnalysisSourceFlowMixin:
             playback_perf.flush()
             _finish_overlay_part("context")
 
-        def _compute_merged_gaze_samples(source_id: str, samples) -> tuple[GazeSampleView, ...]:
-            """Pure merge of the cached and incoming samples (no store).
+        def _compute_merged_gaze_samples(
+            source_id: str, samples, base=None
+        ) -> tuple[GazeSampleView, ...]:
+            """Pure merge of ``base`` (the cached samples) and new samples (no store).
 
             Runs in the gaze worker: merging and sorting ~10^5 samples on the
             GUI thread stalled the first Review entry for seconds.
@@ -1031,7 +1230,9 @@ class AnalysisSourceFlowMixin:
 
             by_sample = {
                 _sample_key(item, index): item
-                for index, item in enumerate(self._analysis_source_gaze_samples.get(key, ()))
+                for index, item in enumerate(
+                    self._analysis_source_gaze_samples.get(key, ()) if base is None else base
+                )
             }
             incoming = tuple(samples or ())
             has_authoritative_display = any(
@@ -1058,11 +1259,13 @@ class AnalysisSourceFlowMixin:
                 )
             )
 
-        def read_and_merge_gaze_overlay(start_frame_index: int, frame_count: int | None):
+        def read_and_merge_gaze_overlay(
+            start_frame_index: int, frame_count: int | None, base=None
+        ):
             """Worker: read one gaze window and pre-merge it off the GUI thread."""
             payload = read_gaze_overlay(start_frame_index, frame_count)
             try:
-                merged = _compute_merged_gaze_samples(payload[0].source_id, payload[1])
+                merged = _compute_merged_gaze_samples(payload[0].source_id, payload[1], base)
             except Exception:
                 merged = None  # the GUI thread falls back to merging itself
             return payload, merged
@@ -1089,63 +1292,141 @@ class AnalysisSourceFlowMixin:
             ] = merged_samples
             # An empty optional gaze window must not clear an already visible
             # source overlay (and should not create a useless Qt repaint).
-            # Context/events are delivered independently below.
-            if merged_samples:
+            # Context/events are delivered independently below.  Only the small
+            # first window goes to every page; later samples go to the page on
+            # screen, and to the others when they are shown.
+            if merged_samples and int(start) == 0:
                 self.analysis_workspace.aoi_page.set_analysis_source_overlay(
                     source.source_id, merged_samples, None
                 )
                 self.analysis_workspace.aoi_review_page.set_analysis_source_overlay(
                     source.source_id, merged_samples, None
                 )
-            if source.kind == "synced_external" and (gaze_samples or int(start) == 0):
+            if source.kind == "synced_external" and int(start) == 0:
                 self.epoch_labeling_controller.set_analysis_source_gaze_samples(
                     source.source_id,
                     gaze_samples,
-                    replace=(int(start) == 0),
+                    replace=True,
                 )
                 gps_controller = self.gps_epoch_controller
                 if (str(gps_controller.current_recording_id or "") == str(recording_id)
                         and str(getattr(gps_controller, "_project_id", "") or "") == str(project_id)):
                     gps_controller.set_analysis_source_gaze_samples(
-                        source.source_id, gaze_samples, replace=(int(start) == 0)
+                        source.source_id, gaze_samples, replace=True
                     )
             total_frames = int(getattr(source, "total_frames", 0) or 0)
             next_start = int(start) + int(count)
             playback_perf.flush()
-            if total_frames > next_start and int(count) > 0:
+            has_tail = total_frames > next_start and int(count) > 0
+            if source.kind == "synced_external":
+                if int(start) == 0:
+                    request_state["first_batch"] = tuple(gaze_samples)
+                    batches = (request_state["first_batch"],)
+                else:
+                    batches = (request_state["first_batch"], tuple(gaze_samples))
+                self._analysis_gaze_batches[
+                    (str(project_id), str(recording_id), str(source.source_id))
+                ] = (batches, not has_tail)
+            if has_tail:
                 # Mark the bounded initial window as resolved before handing
                 # the tail to the same request.  The tail is owned here and
                 # cannot cause a fresh source-overlay load.
                 request_state["initial_gaze_done"] = True
                 request_state["tail_pending"] = True
-                request_state["tail_submitted"] = True
-
                 def submit_tail() -> None:
                     if not _overlay_request_is_current():
                         # Superseded while waiting: release the tail slot so
                         # the stale request can finish its bookkeeping.
                         _finish_overlay_part("gaze_tail")
                         return
+                    request_state["tail_submitted"] = True
                     self.task_runner.submit(
                         lambda: read_and_merge_gaze_overlay(
                             next_start,
                             total_frames - next_start,
+                            merged_samples,
                         ),
                         task_id=f"analysis_source_overlay_gaze_tail_{uuid4().hex}",
                         on_succeeded=loaded_gaze,
                         on_failed=failed,
                     )
 
-                # The initial window already covers the start of the video;
-                # starting the (large) tail read a moment later keeps it from
-                # competing with the Review fixation/summary loads that the
-                # page needs first.
-                QTimer.singleShot(int(getattr(self, "analysis_gaze_tail_delay_ms", 2500)), submit_tail)
+                def start_tail() -> None:
+                    # The initial window already covers the start of the video,
+                    # and ``read_near`` covers jumps.  Waiting a moment keeps the
+                    # (large) tail read from competing with the loads that the
+                    # page needs first while it opens.
+                    QTimer.singleShot(
+                        int(getattr(self, "analysis_gaze_tail_delay_ms", 2500)),
+                        submit_tail,
+                    )
+
+                def read_near(frame_index: int) -> None:
+                    """Show gaze around a later frame before the tail is ready."""
+                    if (
+                        not next_start <= frame_index < total_frames
+                        or request_state.get("near_busy")
+                    ):
+                        return
+                    first, last = request_state.get("near_range", (0, 0))
+                    if first <= frame_index < last:
+                        return
+                    first = max(next_start, frame_index - _NEAR_GAZE_FRAMES_BEFORE)
+                    last = min(total_frames, first + _NEAR_GAZE_FRAME_COUNT)
+                    request_state["near_busy"] = True
+                    # Also kept for a failed read, so playback does not repeat it
+                    # for every frame. The tail still covers these frames.
+                    request_state["near_range"] = (first, last)
+
+                    def near_done() -> bool:
+                        request_state["near_busy"] = False
+                        return _overlay_request_is_current() and bool(
+                            request_state["tail_pending"]
+                        )
+
+                    def near_loaded(_near_task_id: str, near_result) -> None:
+                        near_payload, near_merged = near_result
+                        if not near_done():
+                            return
+                        if near_merged is not None:
+                            # Kept apart from the cached samples: gap filling at
+                            # the edges of this window must not reach the result.
+                            request_state["near"] = (
+                                near_merged,
+                                (request_state["first_batch"], tuple(near_payload[1])),
+                            )
+                        # Shows this window. If the video has moved on, it also
+                        # reads the window around the new frame.
+                        self._update_visible_gaze()
+
+                    def near_failed(_near_task_id: str, near_error) -> None:
+                        _log_analysis_overlay_event(
+                            "analysis_source_overlay.failed",
+                            level="WARNING",
+                            part="gaze_near",
+                            error=str(near_error),
+                        )
+                        near_done()
+
+                    self.task_runner.submit(
+                        lambda: read_and_merge_gaze_overlay(
+                            first, last - first, merged_samples
+                        ),
+                        task_id=f"analysis_source_overlay_gaze_near_{uuid4().hex}",
+                        on_succeeded=near_loaded,
+                        on_failed=near_failed,
+                    )
+
+                # Only a page that draws gaze starts the tail. Reading it while
+                # a project opened slowed every other step down.
+                request_state["start_tail"] = start_tail
+                request_state["read_near"] = read_near
                 _maybe_finish_overlay_request()
             elif int(start) == 0:
                 _finish_overlay_part("initial_gaze")
             else:
                 _finish_overlay_part("gaze_tail")
+            self._update_visible_gaze()
 
         def failed(task_id: str, error) -> None:
             task_name = str(task_id)
@@ -1205,6 +1486,9 @@ class AnalysisSourceFlowMixin:
         self._sync_sources_inflight_key = refresh_key
 
         def _scan():
+            refresh = getattr(sync_port, "refresh_recording_choices", None)
+            if force and callable(refresh):
+                return tuple(refresh(project_id))
             return tuple(sync_port.list_recording_choices(project_id))
 
         def _applied(_task_id: str, choices) -> None:
@@ -1277,6 +1561,8 @@ class AnalysisSourceFlowMixin:
                 error=err,
             )
 
-    def _refresh_sync_after_analysis_task(self, task_id: str, state: TaskState) -> None:
-        if state is TaskState.SUCCEEDED and task_id.startswith("batch_evt_"):
+    def _refresh_after_detection_task(self, _task_id: str, state: TaskState) -> None:
+        """Show new results of any recording; a stopped batch can leave some too."""
+        if state in {TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED}:
             self._refresh_sync_preview_sources(force=True)
+            self._refresh_overview()

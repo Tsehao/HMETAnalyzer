@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.preprocessing.config import InterpolationConfig
@@ -19,68 +23,106 @@ def _column_names(schema: pa.Schema) -> tuple[str, str, str, str, str]:
     return x_name, y_name, valid_name, interpolated_name, reason_name
 
 
-def _gap_within_max_mask_numpy(t_valid, t_invalid, max_gap_us):
-    """Reference loop: keep ``t`` when a valid neighbour is within ``max_gap_us``."""
-    import numpy as np
-
-    mask = np.zeros(len(t_invalid), dtype=bool)
-    for k, t in enumerate(t_invalid):
-        idx = np.searchsorted(t_valid, t)
-        dist_left = float("inf") if idx == 0 else t - t_valid[idx - 1]
-        dist_right = float("inf") if idx == len(t_valid) else t_valid[idx] - t
-        mask[k] = bool(dist_left <= max_gap_us or dist_right <= max_gap_us)
-    return mask
+# Valid samples used on each side of a gap by the cubic spline.
+_SPLINE_SIDE = 5
+# How far a spline may leave the range of those samples, as a share of the range.
+# Noise beside a long gap can otherwise swing the curve thousands of pixels away.
+_SPLINE_MARGIN = 0.5
 
 
-def _gap_within_max_mask(t_valid, t_invalid, max_gap_us):
-    """Boolean keep-mask over ``t_invalid``; ``hmet_native`` when ``t_valid`` is sorted."""
-    import numpy as np
+@dataclass(frozen=True)
+class GapFill:
+    """Result of :func:`fill_short_gaps`."""
 
-    from headgaze_v01 import native
+    values: np.ndarray
+    filled: np.ndarray
+    # Filled rows where a line replaced the cubic spline: too few neighbours, or
+    # the curve left the range of the surrounding samples.
+    linear_fallback: np.ndarray
 
-    def _numpy():
-        return _gap_within_max_mask_numpy(t_valid, t_invalid, max_gap_us)
 
-    if (
-        native.kernel("gap_within_max_mask") is None
-        or not bool(np.all(t_valid[1:] >= t_valid[:-1]))
-        or bool(np.isnan(t_valid).any())
-    ):
-        return _numpy()
-    t_invalid_f = np.ascontiguousarray(t_invalid, dtype=np.float64)
-    if bool(np.isnan(t_invalid_f).any()):
-        return _numpy()
-    args = (
-        np.ascontiguousarray(t_valid, dtype=np.float64),
-        t_invalid_f,
-        float(max_gap_us),
+def _side(anchors: np.ndarray, t_us: np.ndarray, start: int, step: int, max_gap_us: float) -> list[int]:
+    """Walk away from a gap over up to ``_SPLINE_SIDE`` anchors, never across a long gap."""
+
+    rows = [int(anchors[start])]
+    position = start + step
+    while len(rows) < _SPLINE_SIDE and 0 <= position < len(anchors):
+        row = int(anchors[position])
+        if not 0 < (t_us[row] - t_us[rows[-1]]) * step <= max_gap_us:
+            break
+        rows.append(row)
+        position += step
+    return rows
+
+
+def fill_short_gaps(
+    t_us: np.ndarray,
+    values: np.ndarray,
+    valid: np.ndarray,
+    config: InterpolationConfig,
+) -> GapFill | None:
+    """Fill whole gaps whose surrounding valid samples are close enough in time.
+
+    The gap length is the time between the valid samples on either side.  A
+    longer gap is left untouched from end to end, and so are gaps at the start
+    or end of a recording.  Returns ``None`` for a plugin method.
+    """
+
+    if config.method not in ("linear", "cubic_spline"):
+        return None
+    times = np.asarray(t_us, dtype=np.float64)
+    out = np.array(values, dtype=np.float64)
+    filled = np.zeros(len(times), dtype=bool)
+    fallback = np.zeros(len(times), dtype=bool)
+    usable = valid & np.isfinite(times) & np.isfinite(out).all(axis=1)
+    anchors = np.flatnonzero(usable)
+    missing = np.flatnonzero(~usable)
+    max_gap_us = np.inf if config.max_gap_ms is None else config.max_gap_ms * 1000.0
+    if len(anchors) < 2 or len(missing) == 0:
+        return GapFill(out, filled, fallback)
+
+    after = np.searchsorted(anchors, missing)
+    inside = (after > 0) & (after < len(anchors))
+    missing, after = missing[inside], after[inside]
+    left, right = anchors[after - 1], anchors[after]
+    span = times[right] - times[left]
+    keep = (
+        (span > 0)
+        & (span <= max_gap_us)
+        & (times[missing] > times[left])
+        & (times[missing] < times[right])
     )
-    return native.run("gap_within_max_mask", args, _numpy)
+    missing, after, left, right, span = (
+        item[keep] for item in (missing, after, left, right, span)
+    )
+    weight = ((times[missing] - times[left]) / span)[:, None]
+    out[missing] = out[left] * (1.0 - weight) + out[right] * weight
+    filled[missing] = True
 
+    if config.method == "cubic_spline":
+        from scipy.interpolate import CubicSpline
 
-def _match_sorted_exact(t_col, t_query):
-    """Left searchsorted index of each ``t_query`` in ``t_col``, or -1 without an exact match."""
-    import numpy as np
-
-    from headgaze_v01 import native
-
-    def _numpy():
-        out = np.full(len(t_query), -1, dtype=np.int64)
-        for k, t in enumerate(t_query):
-            idx = int(np.searchsorted(t_col, t))
-            if idx < len(t_col) and t_col[idx] == t:
-                out[k] = idx
-        return out
-
-    if (
-        t_col.dtype == np.int64
-        and t_query.dtype == np.int64
-        and native.kernel("match_sorted_exact") is not None
-        and bool(np.all(t_col[1:] >= t_col[:-1]))
-    ):
-        args = (np.ascontiguousarray(t_col), np.ascontiguousarray(t_query))
-        return native.run("match_sorted_exact", args, _numpy)
-    return _numpy()
+        source = np.asarray(values, dtype=np.float64)
+        for gap in np.unique(after):
+            first, last = np.searchsorted(after, (gap, gap + 1))
+            rows = missing[first:last]
+            before_gap = _side(anchors, times, int(gap) - 1, -1, max_gap_us)
+            after_gap = _side(anchors, times, int(gap), 1, max_gap_us)
+            if len(before_gap) < 2 or len(after_gap) < 2:
+                fallback[rows] = True
+                continue
+            knots = np.array(before_gap[::-1] + after_gap)
+            origin = times[knots[0]]
+            spline = CubicSpline((times[knots] - origin) / 1e6, source[knots])
+            curve = spline((times[rows] - origin) / 1e6)
+            low, high = source[knots].min(axis=0), source[knots].max(axis=0)
+            # The tiny allowance keeps constant data from failing on rounding.
+            margin = (high - low) * _SPLINE_MARGIN + 1e-9 * (1.0 + np.abs(high))
+            if ((curve < low - margin) | (curve > high + margin)).any():
+                fallback[rows] = True
+                continue
+            out[rows] = curve
+    return GapFill(out, filled, fallback)
 
 
 def reconstruct_short_gaps(
@@ -92,7 +134,8 @@ def reconstruct_short_gaps(
 
     The function writes only canonical processed columns
     (``gaze_x_processed_px`` / ``gaze_y_processed_px``), never the raw canonical
-    columns. Reconstructed samples are marked valid through ``preprocess_valid``
+    columns. Pass a whole recording: a gap cut off by the end of the batch cannot
+    be measured and is not filled. Reconstructed samples are marked valid through ``preprocess_valid``
     and ``interpolated`` so quality metrics and downstream detectors agree.
 
     The method is looked up in the preprocessing method registry
@@ -128,175 +171,70 @@ def _reconstruct_short_gaps_impl(
     config: InterpolationConfig,
     carry: GapCarryState,
 ) -> tuple[pa.RecordBatch, GapCarryState, list[dict[str, Any]]]:
-    """Shared linear / cubic-spline gap reconstruction (the original code path)."""
-    if config.method in ("linear", "cubic_spline"):
-        import numpy as np
-        from scipy.interpolate import interp1d, CubicSpline
+    """Fill short gaps in the scene coordinates of one whole recording."""
 
-        x_name, y_name, valid_name, interpolated_name, reason_name = _column_names(batch.schema)
-        if x_name not in batch.schema.names or y_name not in batch.schema.names:
-            return batch, carry, []
-        if valid_name not in batch.schema.names:
-            return batch, carry, []
+    x_name, y_name, valid_name, interpolated_name, reason_name = _column_names(batch.schema)
+    if not {x_name, y_name, valid_name, "t_session_us"} <= set(batch.schema.names):
+        return batch, carry, []
 
-        x_col = batch.column(x_name).to_numpy(zero_copy_only=False)
-        y_col = batch.column(y_name).to_numpy(zero_copy_only=False)
-        t_col = batch.column("t_session_us").to_numpy(zero_copy_only=False)
-        valid_col = batch.column(valid_name).to_numpy(zero_copy_only=False)
-
-        if valid_name == "preprocess_valid":
-            valid_mask = valid_col == 1
-        else:
-            valid_mask = valid_col.astype(bool)
-        valid_indices = np.where(valid_mask)[0]
-        invalid_indices = np.where(~valid_mask)[0]
-
-        if len(invalid_indices) == 0 or len(valid_indices) < 2:
-            return batch, carry, []
-
-        t_valid = t_col[valid_indices].astype(np.float64)
-        x_valid = x_col[valid_indices].astype(np.float64)
-        y_valid = y_col[valid_indices].astype(np.float64)
-
-        # Include last valid sample from previous batch for cross-batch gap reconstruction
-        carry_valid = getattr(carry, "last_valid_sample", None)
-        if carry_valid is not None and isinstance(carry_valid, dict):
-            t_valid = np.concatenate([[float(carry_valid["t"])], t_valid])
-            x_valid = np.concatenate([[float(carry_valid["x"])], x_valid])
-            y_valid = np.concatenate([[float(carry_valid["y"])], y_valid])
-
-        if len(invalid_indices) == 0 or len(t_valid) < 2:
-            if len(valid_indices) > 0:
-                last_vi = valid_indices[-1]
-                carry.last_valid_sample = {
-                    "t": int(t_col[last_vi]),
-                    "x": float(x_col[last_vi]),
-                    "y": float(y_col[last_vi]),
-                }
-            return batch, carry, []
-
-        t_invalid = t_col[invalid_indices]
-
-        if config.max_gap_ms is not None:
-            max_gap_us = config.max_gap_ms * 1000
-            t_invalid = t_invalid[_gap_within_max_mask(t_valid, t_invalid, max_gap_us)]
-
-        if len(t_invalid) == 0:
-            if len(valid_indices) > 0:
-                last_vi = valid_indices[-1]
-                carry.last_valid_sample = {
-                    "t": int(t_col[last_vi]),
-                    "x": float(x_col[last_vi]),
-                    "y": float(y_col[last_vi]),
-                }
-            return batch, carry, []
-
-        if config.method == "linear":
-            x_interp = interp1d(t_valid, x_valid, kind="linear", bounds_error=False, fill_value=np.nan)
-            y_interp = interp1d(t_valid, y_valid, kind="linear", bounds_error=False, fill_value=np.nan)
-            x_new = x_interp(t_invalid)
-            y_new = y_interp(t_invalid)
-        else:
-            if len(t_valid) < 4:
-                x_interp = interp1d(t_valid, x_valid, kind="linear", bounds_error=False, fill_value=np.nan)
-                y_interp = interp1d(t_valid, y_valid, kind="linear", bounds_error=False, fill_value=np.nan)
-                x_new = x_interp(t_invalid)
-                y_new = y_interp(t_invalid)
-            else:
-                cs_x = CubicSpline(t_valid, x_valid, extrapolate=False)
-                cs_y = CubicSpline(t_valid, y_valid, extrapolate=False)
-                x_new = cs_x(t_invalid)
-                y_new = cs_y(t_invalid)
-
-        new_x = np.copy(x_col)
-        new_y = np.copy(y_col)
-        new_valid = np.copy(valid_col).astype(np.int8) if valid_name == "preprocess_valid" else np.copy(valid_col)
-        # Existing flags/reasons (e.g. "gaze_invalid" from the validity filter)
-        # must survive for samples that are not reconstructed; only the
-        # reconstructed samples are rewritten below.
-        new_interpolated = (
-            np.array(
-                [bool(v) if v is not None else False for v in batch.column(interpolated_name).to_pylist()],
-                dtype=bool,
-            )
-            if interpolated_name and interpolated_name in batch.schema.names
-            else None
-        )
-        new_reason: list[str | None] | None = (
-            batch.column(reason_name).to_pylist()
-            if reason_name and reason_name in batch.schema.names
-            else None
-        )
-
-        # Target row per reconstructable sample (-1 = no exact timestamp match),
-        # then write back in the original order so later duplicates win as before.
-        match_idx = _match_sorted_exact(t_col, t_invalid)
-        write_k = np.flatnonzero(~(np.isnan(x_new) | np.isnan(y_new)) & (match_idx >= 0))
-        write_idx = match_idx[write_k]
-        has_sample_id = "sample_id" in batch.schema.names
-        sample_ids = (
-            batch.column("sample_id").take(pa.array(write_idx, type=pa.int64())).to_pylist()
-            if has_sample_id and len(write_k)
-            else []
-        )
-
-        reconstructed: list[dict[str, Any]] = []
-        for j, (k, idx) in enumerate(zip(write_k.tolist(), write_idx.tolist())):
-            t = t_invalid[k]
-            new_x[idx] = x_new[k]
-            new_y[idx] = y_new[k]
-            if valid_name == "preprocess_valid":
-                new_valid[idx] = 1
-            else:
-                new_valid[idx] = True
-            if new_interpolated is not None:
-                new_interpolated[idx] = True
-            if new_reason is not None:
-                new_reason[idx] = "interpolated"
-            if has_sample_id:
-                reconstructed.append({
-                    "sample_id": sample_ids[j],
-                    "t_session_us": int(t),
-                    "method": config.method,
-                })
-
-        # Update carry with latest valid sample
-        final_valid_mask = (new_valid == 1) if valid_name == "preprocess_valid" else new_valid.astype(bool)
-        final_valid_indices = np.where(final_valid_mask)[0]
-        if len(final_valid_indices) > 0:
-            last_vi = final_valid_indices[-1]
-            carry.last_valid_sample = {
-                "t": int(t_col[last_vi]),
-                "x": float(new_x[last_vi]),
-                "y": float(new_y[last_vi]),
-            }
-
-        arrays = []
-        for name, col in zip(batch.schema.names, batch.columns):
-            if name == x_name:
-                arrays.append(pa.array(new_x))
-            elif name == y_name:
-                arrays.append(pa.array(new_y))
-            elif name == valid_name and valid_name == "preprocess_valid":
-                arrays.append(pa.array(new_valid, type=pa.int8()))
-            elif name == valid_name:
-                arrays.append(pa.array(new_valid))
-            elif interpolated_name and name == interpolated_name:
-                arrays.append(pa.array(
-                    new_interpolated if new_interpolated is not None else np.zeros(len(new_valid), dtype=bool),
-                    type=pa.bool_(),
-                ))
-            elif reason_name and name == reason_name:
-                arrays.append(pa.array(
-                    new_reason if new_reason is not None else [None] * len(new_valid),
-                    type=pa.string(),
-                ))
-            else:
-                arrays.append(col)
-
-        return pa.RecordBatch.from_arrays(arrays, schema=batch.schema), carry, reconstructed
-
-    raise HeadGazeError(
-        ErrorCode.NOT_IMPLEMENTED,
-        f"Unsupported interpolation method: '{config.method}'",
+    values = np.column_stack(
+        [
+            batch.column(name).cast(pa.float64()).to_numpy(zero_copy_only=False)
+            for name in (x_name, y_name)
+        ]
     )
+    times = batch.column("t_session_us").cast(pa.float64()).to_numpy(zero_copy_only=False)
+    valid = np.asarray(
+        batch.column(valid_name).cast(pa.int64()).fill_null(0).to_numpy(zero_copy_only=False) == 1
+    )
+    result = fill_short_gaps(times, values, valid, config)
+    if result is None:
+        raise HeadGazeError(
+            ErrorCode.NOT_IMPLEMENTED,
+            f"Unsupported interpolation method: '{config.method}'",
+        )
+    rows = np.flatnonzero(result.filled)
+    if len(rows) == 0:
+        return batch, carry, []
+
+    # Only filled rows change. Flags and reasons of all other rows are kept.
+    filled = pa.array(result.filled)
+    columns = {name: batch.column(name) for name in batch.schema.names}
+    for index, name in enumerate((x_name, y_name)):
+        columns[name] = pa.array(result.values[:, index], from_pandas=True)
+    valid_type = batch.schema.field(valid_name).type
+    columns[valid_name] = pc.if_else(
+        filled, pa.scalar(1).cast(valid_type), columns[valid_name]
+    )
+    if interpolated_name:
+        columns[interpolated_name] = pc.or_(columns[interpolated_name].fill_null(False), filled)
+    if reason_name:
+        columns[reason_name] = pc.if_else(
+            filled, pa.scalar("interpolated", pa.string()), columns[reason_name]
+        )
+    output = pa.RecordBatch.from_arrays(
+        [
+            columns[field.name].cast(field.type)
+            if columns[field.name].type != field.type
+            else columns[field.name]
+            for field in batch.schema
+        ],
+        schema=batch.schema,
+    )
+
+    reconstructed: list[dict[str, Any]] = []
+    if "sample_id" in batch.schema.names:
+        taken = pa.array(rows, type=pa.int64())
+        reconstructed = [
+            {
+                "sample_id": sample_id,
+                "t_session_us": int(time_us),
+                "method": "linear" if linear else config.method,
+            }
+            for sample_id, time_us, linear in zip(
+                batch.column("sample_id").take(taken).to_pylist(),
+                batch.column("t_session_us").take(taken).to_pylist(),
+                result.linear_fallback[rows].tolist(),
+            )
+        ]
+    return output, carry, reconstructed

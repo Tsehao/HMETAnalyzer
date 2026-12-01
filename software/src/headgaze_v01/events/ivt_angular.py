@@ -1,12 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Optional
 import numpy as np
 import pyarrow as pa
 
 from headgaze_v01.api.contracts import InputValidationReport, InspectionIssueDTO
 from headgaze_v01.application.jobs import CancellationToken, ProgressSink
-from headgaze_v01 import native
 from headgaze_v01.domain.enums import Severity
 from headgaze_v01.events.ivt_runs import (
     SAMPLE_FIXATION,
@@ -18,12 +18,41 @@ from headgaze_v01.events.ivt_runs import (
     raise_if_cancelled,
     valid_mask,
 )
+from headgaze_v01.preprocessing.directions import (
+    PROCESSED_DIRECTION_COLUMNS,
+    PROCESSED_DIRECTION_VALID,
+    RAW_DIRECTION_COLUMNS,
+)
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP
 from headgaze_v01.events.protocol import (
     EventDetectionRequest,
     EventDetectionResult,
     EventDetector,
     EventDetectorDescriptor,
 )
+
+
+# Optional input: unit viewing directions from the scene camera. They follow
+# preprocessing and take priority when all three exist.
+SCENE_RAY_COLUMNS = ("scene_ray_x", "scene_ray_y", "scene_ray_z")
+
+
+def direction_columns(names: Iterable[str]) -> tuple[str, ...]:
+    """Return the direction columns used for angular speed, best source first."""
+    available = set(names)
+    if set(SCENE_RAY_COLUMNS) <= available:
+        return SCENE_RAY_COLUMNS
+    if {*PROCESSED_DIRECTION_COLUMNS, PROCESSED_DIRECTION_VALID} <= available:
+        return PROCESSED_DIRECTION_COLUMNS
+    return RAW_DIRECTION_COLUMNS
+
+
+def direction_valid_column(columns: tuple[str, ...]) -> str | None:
+    """Return the validity column of ``columns``; scene rays use gaze validity alone."""
+    return {
+        RAW_DIRECTION_COLUMNS: "left_gaze_direction_valid",
+        PROCESSED_DIRECTION_COLUMNS: PROCESSED_DIRECTION_VALID,
+    }.get(columns)
 
 
 def _classify_angular_chunk(
@@ -34,7 +63,7 @@ def _classify_angular_chunk(
     start: int,
     stop: int,
 ) -> np.ndarray:
-    """NumPy reference for ``hmet_native.ivt_angular_classify`` (pairs i-1, i)."""
+    """Classify the sample pairs (i-1, i) by angular speed."""
     cur = slice(start, stop)
     prev = slice(start - 1, stop - 1)
     out = np.full(stop - start, SAMPLE_NONE, dtype=np.int8)
@@ -65,7 +94,7 @@ class IVTAngularDetector(EventDetector):
     def __init__(self) -> None:
         self._descriptor = EventDetectorDescriptor(
             algorithm_id="ivt_angular",
-            display_name="3D Angular Velocity I-VT Detector",
+            display_name=QT_TRANSLATE_NOOP("HeadGazeCore", "3D Angular Velocity I-VT Detector"),
             version="1.0.0",
             supported_event_types=("fixation", "saccade"),
             detector_kind="algorithm",
@@ -118,14 +147,10 @@ class IVTAngularDetector(EventDetector):
         request: EventDetectionRequest,
         gaze_table_schema: pa.Schema,
     ) -> InputValidationReport:
-        req_cols = [
-            "t_session_us",
-            "gaze_valid",
-            "left_gaze_direction_x",
-            "left_gaze_direction_y",
-            "left_gaze_direction_z",
-            "left_gaze_direction_valid",
-        ]
+        directions = direction_columns(gaze_table_schema.names)
+        req_cols = ["t_session_us", "gaze_valid", *directions]
+        if (valid_column := direction_valid_column(directions)) is not None:
+            req_cols.append(valid_column)
         missing = [c for c in req_cols if c not in gaze_table_schema.names]
         issues: list[InspectionIssueDTO] = []
         if missing:
@@ -155,14 +180,15 @@ class IVTAngularDetector(EventDetector):
         times_us = gaze_table.column("t_session_us").to_numpy()
         valid_name = "preprocess_valid" if "preprocess_valid" in gaze_table.schema.names else "gaze_valid"
         gaze_valid = valid_mask(gaze_table.column(valid_name))
+        dir_names = direction_columns(gaze_table.schema.names)
+        dir_valid_name = direction_valid_column(dir_names)
         dir_valid = (
-            valid_mask(gaze_table.column("left_gaze_direction_valid"))
-            if "left_gaze_direction_valid" in gaze_table.schema.names
+            valid_mask(gaze_table.column(dir_valid_name))
+            if dir_valid_name in gaze_table.schema.names
             else gaze_valid
         )
 
         types = np.full(n, SAMPLE_NONE, dtype=np.int8)
-        dir_names = ("left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z")
         # A missing direction component makes every component NULL, so nothing is classified.
         if all(name in gaze_table.schema.names for name in dir_names):
             usable = gaze_valid & dir_valid
@@ -172,28 +198,13 @@ class IVTAngularDetector(EventDetector):
                 usable &= ~null_mask(column)
                 components.append(np.ascontiguousarray(column.cast(pa.float64()).to_numpy()))
             usable = np.ascontiguousarray(usable)
-            cx, cy, cz = components
-            # The native kernel takes int64 timestamps only; other dtypes stay on NumPy.
-            use_native = times_us.dtype == np.int64
-            times_c = np.ascontiguousarray(times_us) if use_native else times_us
 
             for start in range(1, n, VELOCITY_CHUNK_SIZE):
                 raise_if_cancelled(cancellation, "I-VT angular event detection job cancelled by user")
                 stop = min(n, start + VELOCITY_CHUNK_SIZE)
-
-                def fallback(start: int = start, stop: int = stop) -> np.ndarray:
-                    return _classify_angular_chunk(
-                        components, times_us, usable, vel_thresh, start, stop
-                    )
-
-                if use_native:
-                    types[start:stop] = native.run(
-                        "ivt_angular_classify",
-                        (cx, cy, cz, times_c, usable, vel_thresh, start, stop),
-                        fallback,
-                    )
-                else:
-                    types[start:stop] = fallback()
+                types[start:stop] = _classify_angular_chunk(
+                    components, times_us, usable, vel_thresh, start, stop
+                )
 
             if n > 1 and types[1] != SAMPLE_NONE:
                 types[0] = types[1]

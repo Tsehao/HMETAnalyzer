@@ -343,13 +343,23 @@ class EpochV2Service:
             raise HeadGazeError(ErrorCode.SOURCE_NOT_FOUND, "The selected Epoch section does not exist.")
         state = self._store.load_review_state(request.project_id, request.recording_id)
         rev_key = f"{request.analysis_source_id}::{revision.epoch_revision_id}"
-        rev_entry = dict(state.get(rev_key) or {})
+        rev_entry = self._review_entry(state, request.analysis_source_id, revision.epoch_revision_id)
         sec_map = dict(rev_entry.get("sections") or {})
         sec_map[request.section_id] = str(request.review_status)
         rev_entry["sections"] = sec_map
         state[rev_key] = rev_entry
         self._store.save_review_state(request.project_id, request.recording_id, state)
         return self._revision_dto(revision)
+
+    @staticmethod
+    def _review_entry(state: dict[str, Any], source_id: str, revision_id: str) -> dict[str, Any]:
+        """Review marks of one revision; a shared revision keeps its original key."""
+
+        suffix = f"::{revision_id}"
+        entry = state.get(f"{source_id}{suffix}")
+        if entry is None:
+            entry = next((value for key, value in state.items() if key.endswith(suffix)), None)
+        return dict(entry or {})
 
     def restore_gps_section(self, request: RestoreGpsEpochSectionRequest) -> EpochSectionRevisionDTO:
         active_id = self._store._load_v2_active_revision_id(
@@ -1017,8 +1027,12 @@ class EpochV2Service:
             if revision.epoch_revision_id
             else {}
         )
-        rev_key = f"{revision.analysis_source_id}::{revision.epoch_revision_id}"
-        rev_sec_map = dict((review_state.get(rev_key) or {}).get("sections") or {})
+        rev_sec_map = dict(
+            self._review_entry(
+                review_state, revision.analysis_source_id, revision.epoch_revision_id
+            ).get("sections")
+            or {}
+        )
         is_finalized = revision.status == EpochV2RevisionStatus.FINALIZED
 
         section_dtos: list[EpochSectionDTO] = []

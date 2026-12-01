@@ -1,10 +1,11 @@
 """First-run setup tours: shown while required models or libraries are missing.
 
-A fresh install has none of the third-party models and source libraries; each is
-downloaded from Settings > Model checkpoints.  While any required one is missing,
-SettingsViewModel sets guide_context() so these tours replace the Welcome tour
-and give the Settings page a tour.  Once everything is in place the context is
-cleared and the normal Welcome tour returns.
+A fresh install has none of the third-party models and source libraries; they
+are downloaded from Settings > Model checkpoints, usually with one Batch
+download.  While any required one is missing, SettingsViewModel sets
+guide_context() so these tours replace the Welcome tour and give the Settings
+page a tour.  Once everything is in place the context is cleared and the normal
+Welcome tour returns.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ SETUP_SETTINGS_KEY = "settings.setup"
 
 SETUP_WELCOME_GUIDE = PageGuide(
     page_key=SETUP_WELCOME_KEY,
-    version=1,
+    version=2,
     goal=GuideStep(
         None,
         QT_TRANSLATE_NOOP("Guide", "Download the components first"),
@@ -37,8 +38,8 @@ SETUP_WELCOME_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Open Settings"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Click Settings. It opens on Model checkpoints, where every missing item "
-                        "has a Download button.",
+                        "Click Settings. It opens on Model checkpoints, where Batch download "
+                        "gets every missing item at once.",
                     ),
                 ),
                 GuideStep(
@@ -46,8 +47,9 @@ SETUP_WELCOME_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Download and agree"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Click Download on each item. A window like this one shows the source, "
-                        "size, folder and license. Read it and click I agree to start.",
+                        "Click Batch download, tick the items you need or select all missing "
+                        "items, then read the terms once, tick to confirm and start. Each item "
+                        "can also be downloaded with its own Download button.",
                     ),
                     illustration="consent",
                 ),
@@ -67,14 +69,14 @@ SETUP_WELCOME_GUIDE = PageGuide(
 
 SETUP_SETTINGS_GUIDE = PageGuide(
     page_key=SETUP_SETTINGS_KEY,
-    version=1,
+    version=2,
     goal=GuideStep(
         None,
         QT_TRANSLATE_NOOP("Guide", "Download the missing components"),
         QT_TRANSLATE_NOOP(
             "Guide",
-            "The items marked Missing are needed for analysis. Download each one here; "
-            "this is needed only once per computer.",
+            "The items marked Missing are needed for analysis. Download them once per "
+            "computer with Batch download.",
         ),
     ),
     stages=(
@@ -91,11 +93,12 @@ SETUP_SETTINGS_GUIDE = PageGuide(
                     ),
                 ),
                 GuideStep(
-                    "settings.modelDownload",
-                    QT_TRANSLATE_NOOP("Guide", "Download the models"),
+                    "settings.batchDownload",
+                    QT_TRANSLATE_NOOP("Guide", "Batch download"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Click Download on each model marked Missing. One download runs at a time.",
+                        "Click Batch download, then tick the cards you need or select all missing "
+                        "items. The selected items download one after another in a single batch.",
                     ),
                 ),
                 GuideStep(
@@ -103,17 +106,19 @@ SETUP_SETTINGS_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Read and agree"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Before a download starts, this window shows the source, size, folder and "
-                        "license. Click I agree to start. Some licenses also ask you to tick a box.",
+                        "Read the terms once for the whole batch, tick the confirmations, then "
+                        "click Agree and download. A single item can still be "
+                        "downloaded with its own Download button.",
                     ),
                     illustration="consent",
                 ),
                 GuideStep(
-                    "settings.libraryDownload",
-                    QT_TRANSLATE_NOOP("Guide", "Download the libraries"),
+                    None,
+                    QT_TRANSLATE_NOOP("Guide", "Follow progress"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Do the same for each item under Third-party open-source libraries.",
+                        "Follow progress from the task button at the top right. You can switch "
+                        "pages, but keep HMET open until the batch ends.",
                     ),
                 ),
             ),

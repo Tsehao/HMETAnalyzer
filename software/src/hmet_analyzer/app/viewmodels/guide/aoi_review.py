@@ -45,9 +45,8 @@ AOI_REVIEW_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Move between fixations"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "‹ Prev and Next › step through the fixations in time order. Next low-conf "
-                        "jumps to the next fixation flagged for review. The left and right arrow "
-                        "keys do the same.",
+                        "‹ Prev and Next › step through the fixations in time order. The left and "
+                        "right arrow keys do the same.",
                     ),
                 ),
                 GuideStep(
@@ -75,12 +74,14 @@ AOI_REVIEW_GUIDE = PageGuide(
                 ),
                 GuideStep(
                     "aoiReview.actions",
-                    QT_TRANSLATE_NOOP("Guide", "Confirm, mark or restore"),
+                    QT_TRANSLATE_NOOP("Guide", "Confirm, delete or restore"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
                         "Confirm accepts the fixation for the selected AOI. Delete AOI removes this "
-                        "fixation's AOI but keeps the AOI in the library. Non-fixation and Restore "
-                        "auto sit below these buttons.",
+                        "fixation's AOI but keeps the AOI in the library. Below them, Next low-conf "
+                        "jumps to the next fixation whose score is close to its match cutoff (change "
+                        "the range above the button), and Restore auto brings back the automatic "
+                        "result.",
                     ),
                 ),
                 GuideStep(

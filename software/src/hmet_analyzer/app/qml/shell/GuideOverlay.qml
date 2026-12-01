@@ -72,40 +72,73 @@ Item {
         root.forceActiveFocus()
     }
 
-    // A still picture of the real download consent window (Settings > Model checkpoints),
-    // drawn with demo values and scaled down. It takes no clicks and never takes focus.
+    // A still picture of the batch download dialog (Settings > Model checkpoints), drawn with demo
+    // values at 1:1 within 520 x 400 and scaled down only when the window is narrower. It takes no
+    // clicks and never takes focus.
     Component {
         id: consentIllustration
         Item {
-            // Drawn at 1:1 (520 px wide, like the text) so the text stays sharp; scaled down
-            // only when the window is too narrow for that.
             readonly property real _scale: Math.min(1, width / 520)
             height: Math.round(400 * _scale)
-            FocusScope {
-                focus: false
+            Item {
                 width: 520
                 height: 400
                 scale: parent._scale
                 transformOrigin: Item.TopLeft
-                AssetDownloadConfirmOverlay {
-                    // The card sits 32 px inside this box on every side: 584 x 464 -> 520 x 400.
-                    anchors.fill: undefined
-                    x: -32
-                    y: -32
-                    width: 584
-                    height: 464
-                    color: "transparent"
-                    shown: true
-                    title: qsTr("SAM 2.1 Hiera Tiny Informed Consent")
-                    sourceUrl: "https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt"
-                    upstreamUrl: "https://github.com/facebookresearch/sam2"
-                    sizeText: "148.7 MB"
-                    destinationPath: "…/assets/checkpoints/aoi_mapping_v3/sam2"
-                    licenseBadge: "Apache-2.0"
-                    agreementText: qsTr("Download method: official upstream HTTPS URL, checked by size and SHA-256 before use.
 
-License: Apache-2.0
-Commercial use: permitted under the upstream license terms.")
+                Column {
+                    width: 520
+                    spacing: 14
+
+                    Grid {
+                        width: 520
+                        columns: 3
+                        spacing: 10
+                        DownloadFlipCard {
+                            width: (520 - 20) / 3
+                            interactive: false
+                            name: "SAM 2.1 Hiera Tiny"
+                            usage: qsTr("AOI segmentation")
+                            badgeText: "Apache-2.0"
+                            sizeText: "148.8 MB"
+                            checked: true
+                        }
+                        DownloadFlipCard {
+                            width: (520 - 20) / 3
+                            interactive: false
+                            name: "DINOv2 ViT-B/14"
+                            usage: qsTr("AOI feature extraction")
+                            badgeText: "Apache-2.0"
+                            sizeText: "330.3 MB"
+                            checked: true
+                        }
+                        DownloadFlipCard {
+                            width: (520 - 20) / 3
+                            interactive: false
+                            name: "CoTracker3"
+                            usage: qsTr("Video point tracking")
+                            restricted: true
+                            badgeText: qsTr("Non-commercial")
+                            sizeText: "97.2 MB"
+                        }
+                    }
+
+                    DownloadTermCard {
+                        width: 520
+                        interactive: false
+                        name: "CoTracker3"
+                        license: "CC BY-NC 4.0"
+                        sizeText: "97.2 MB"
+                        restrictions: [qsTr("Non-commercial")]
+                        restricted: true
+                    }
+                    DownloadTermCard {
+                        width: 520
+                        interactive: false
+                        name: "DINOv2 ViT-B/14"
+                        license: "Apache-2.0"
+                        sizeText: "330.3 MB"
+                    }
                 }
             }
             MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }

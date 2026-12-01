@@ -9,7 +9,12 @@ import json
 from pathlib import Path
 from headgaze_v01.api.errors import HeadGazeError
 from headgaze_v01.api.review import ReviewRevisionValidationError
-from hmet_analyzer.application.dto.review import MappingAssignmentView, ReviewFixationContextView, ReviewFixationView
+from hmet_analyzer.application.dto.review import (
+    MappingAssignmentView,
+    ReviewFixationContextView,
+    ReviewFixationView,
+    ReviewHintView,
+)
 from hmet_analyzer.application.errors import UserError
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
 from PySide6.QtCore import QCoreApplication
@@ -267,6 +272,12 @@ class ReviewFixationsMixin:
                 retryable=True,
             ) from error
 
+    @staticmethod
+    def _review_hint_view(hint: object | None) -> ReviewHintView | None:
+        if hint is None:
+            return None
+        return ReviewHintView(kind=hint.kind, gap=hint.gap, score=hint.score, aoi_id=hint.aoi_id)
+
     def get_review_fixations(
         self,
         project_id: str,
@@ -345,6 +356,7 @@ class ReviewFixationsMixin:
                             fixation, "automatic_confidence_class", None
                         ),
                         automatic_reason=getattr(fixation, "automatic_reason", None),
+                        review_hint=self._review_hint_view(getattr(fixation, "review_hint", None)),
                         effective_decision=getattr(fixation, "effective_decision", "AUTO"),
                         effective_aoi_id=getattr(fixation, "effective_aoi_id", None),
                         effective_reason=getattr(fixation, "effective_reason", None),

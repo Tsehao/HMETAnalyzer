@@ -28,6 +28,7 @@ class PreprocessingQualityMetrics(BaseModel):
     valid_samples_before: int = Field(..., ge=0)
     valid_samples_after: int = Field(..., ge=0)
     interpolated_samples: int = Field(0, ge=0)
+    smoothed_samples: int = Field(0, ge=0)
     excluded_samples: int = Field(0, ge=0)
     exclusion_reasons: dict[str, int] = Field(default_factory=dict)
 

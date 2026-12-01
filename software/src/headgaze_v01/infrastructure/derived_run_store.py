@@ -133,7 +133,9 @@ class DerivedRunStore:
         recording_id: RecordingId | str,
         input_data_sha256: str,
         config_sha256: str,
+        algorithm_versions: dict[str, str],
     ) -> Optional[str]:
+        """Find a finished run with the same input, settings and algorithm versions."""
         base_dir = self.preprocessing_base_dir(project_id, recording_id)
         if not base_dir.exists():
             return None
@@ -149,6 +151,8 @@ class DerivedRunStore:
                             data.get("status") == "succeeded"
                             and data.get("input_data_sha256") == input_data_sha256
                             and data.get("config_sha256") == config_sha256
+                            # Runs saved before versions were recorded never match.
+                            and data.get("algorithm_versions") == algorithm_versions
                         ):
                             return child.name
                     except Exception:

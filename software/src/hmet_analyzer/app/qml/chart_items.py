@@ -248,6 +248,10 @@ class _AxisChartItem(QQuickPaintedItem):
         """Draw linear axes, or log axes when both minimum bounds are given."""
         log_axes = x_min is not None and y_min is not None
         font = make_ui_font(pixel_size=10, family=self._font_family or None)
+        # Dense characters such as 峰 run together when a title is smaller than this.
+        title_font = make_ui_font(pixel_size=12, family=self._font_family or None)
+        title_metrics = QFontMetricsF(title_font)
+        title_line = title_metrics.height()
         painter.setFont(font)
         metrics = QFontMetricsF(font)
         x_ticks = _decade_ticks(x_min, x_max) if log_axes else _axis_ticks(x_max)
@@ -255,10 +259,10 @@ class _AxisChartItem(QQuickPaintedItem):
         y_texts = [_tick_text(value) for value in y_ticks]
         tick_width = max(metrics.horizontalAdvance(text) for text in y_texts)
         line = metrics.height()
-        left = line + tick_width + 8.0
+        left = title_line + tick_width + 8.0
         right = self.width() - 8.0
         top = 6.0
-        bottom = self.height() - (2.0 * line + 5.0)
+        bottom = self.height() - (line + title_line + 5.0)
         plot = QRectF(left, top, max(1.0, right - left), max(1.0, bottom - top))
 
         def x_at(value: float) -> float:
@@ -285,7 +289,7 @@ class _AxisChartItem(QQuickPaintedItem):
         for value, text in zip(y_ticks, y_texts):
             y = y_at(value)
             painter.drawText(
-                QRectF(line, y - line / 2, tick_width + 3.0, line),
+                QRectF(title_line, y - line / 2, tick_width + 3.0, line),
                 Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                 text,
             )
@@ -299,20 +303,25 @@ class _AxisChartItem(QQuickPaintedItem):
                 continue
             painter.drawText(QRectF(text_left, plot.bottom() + 2.0, width + 1.0, line), text)
             previous_right = text_left + width
+        painter.setFont(title_font)
         painter.drawText(
-            QRectF(plot.left(), plot.bottom() + line + 3.0, plot.width(), line),
+            QRectF(plot.left(), plot.bottom() + line + 3.0, plot.width(), title_line),
             Qt.AlignmentFlag.AlignHCenter,
             x_label,
         )
         painter.save()
-        painter.translate(line / 2, plot.center().y())
+        # Whole pixels keep the rotated strokes sharp.
+        painter.translate(round(title_line / 2), round(plot.center().y()))
         painter.rotate(-90)
         painter.drawText(
-            QRectF(-plot.height() / 2 - 8.0, -line / 2, plot.height() + 16.0, line),
+            QRectF(-plot.height() / 2 - 8.0, -title_line / 2, plot.height() + 16.0, title_line),
             Qt.AlignmentFlag.AlignCenter,
-            metrics.elidedText(y_label, Qt.TextElideMode.ElideRight, plot.height() + 16.0),
+            title_metrics.elidedText(
+                y_label, Qt.TextElideMode.ElideRight, plot.height() + 16.0
+            ),
         )
         painter.restore()
+        painter.setFont(font)
         return plot
 
     def _draw_empty(self, painter: QPainter, plot: QRectF) -> None:

@@ -45,10 +45,22 @@ from headgaze_v01.application.aoi.library_schema import (
     encode_aoi_library_dicts,
     read_aoi_library_file,
 )
+from headgaze_v01.application.sync_result_files import (
+    ALIGNMENT_FILE,
+    SIDECAR_DIR,
+    TRANSFER_DIR,
+    SyncFile,
+    dataset_sidecar,
+    datasets_need_alignment,
+    orphaned_sidecars,
+    recording_sync_roots,
+    saved_alignments,
+)
 from headgaze_v01.domain.ids import IdKind, new_ulid, validate_id
 from headgaze_v01.domain.manifests import ProjectManifest
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import ensure_path_budget
+from headgaze_v01.application.aoi.models import PUBLISHED_MAPPING_FILE_NAME
 from headgaze_v01.application.aoi.source_artifact_paths import source_aoi_dirs
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
@@ -60,6 +72,9 @@ _INDEX_SCHEMA_VERSION = 1
 _TOKEN_TTL_SECONDS = 15 * 60
 _JSON_MAX_BYTES = 16 * 1024 * 1024
 _METADATA_SUFFIXES = {".json", ".jsonl"}
+# Recording-level sync results, listed under the original scene. Each covers
+# several files, so it has no single path.
+_SYNC_KINDS = frozenset({"sync_alignment", "sync_leftover"})
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +122,31 @@ class _ArtifactRecord:
 
     dto: AnalysisSourceArtifactDTO
     path: Path | None = None
+
+
+class _MetadataScan:
+    """File listings and resolved folders shared by the checks of one read.
+
+    Create one per read and drop it afterwards. Never keep one across requests
+    or across a file change: a delete must look at the real files again.
+    """
+
+    def __init__(self) -> None:
+        self._files: dict[Path, tuple[Path, ...]] = {}
+        self._folders: dict[Path, Path] = {}
+
+    def files(self, root: Path) -> tuple[Path, ...]:
+        files = self._files.get(root)
+        if files is None:
+            files = self._files[root] = RecordingManagementService._metadata_files(root)
+        return files
+
+    def resolve_folder(self, folder: Path) -> Path:
+        resolved = self._folders.get(folder)
+        if resolved is None:
+            # A failure is not stored, so every file of the folder still reports it.
+            resolved = self._folders[folder] = folder.resolve(strict=True)
+        return resolved
 
 
 class RecordingManagementService:
@@ -181,8 +221,9 @@ class RecordingManagementService:
         source_catalog = self._sources.list_sources(
             self._list_sources_request(request.project_id, request.recording_id)
         ).sources
+        scan = _MetadataScan()
         source_plans = tuple(
-            self._source_plan(request.project_id, request.recording_id, source)
+            self._source_plan(request.project_id, request.recording_id, source, scan=scan)
             for source in source_catalog
         )
         source_items = tuple(self._source_item(plan) for plan in source_plans)
@@ -191,6 +232,7 @@ class RecordingManagementService:
                 request.project_id,
                 request.recording_id,
                 recording_dir,
+                scan=scan,
             )
         )
         blocked_reasons = list(
@@ -438,6 +480,12 @@ class RecordingManagementService:
                 source_root,
             )
         )
+        if source_id == "original_scene":
+            records.extend(
+                self._enumerate_sync_artifacts(
+                    request.project_id, request.recording_id, recording_dir
+                )
+            )
         records.extend(
             self._enumerate_owned_statistics_datasets(
                 request.project_id,
@@ -470,6 +518,10 @@ class RecordingManagementService:
                 (item.dto.deletable or item.dto.kind == "aoi_library_reference")
                 and item.path is not None
             )
+        ) + sum(
+            item.dto.size_bytes
+            for item in records
+            if item.dto.kind in _SYNC_KINDS and item.dto.deletable
         )
         protected_size = self._unique_record_size(
             item.path
@@ -554,13 +606,24 @@ class RecordingManagementService:
 
         recording_dir = self._recording_dir(request.project_id, request.recording_id)
         project_dir = self._project_dir(request.project_id)
+        # Read again at command time, like the owner checks of other results.
+        sync_files = {
+            item.kind: self._sync_artifact_files(
+                request.project_id, request.recording_id, recording_dir, item.kind
+            )
+            for item in selected
+            if item.kind in _SYNC_KINDS
+        }
         operation_id = f"trash_{new_ulid()}"
         trash_root = self._trash_root(
             request.project_id,
             operation_id,
             "source_artifacts",
             request.recording_id,
-            planned_labels=(item.artifact_id for item in selected),
+            planned_labels=(
+                *(item.artifact_id for item in selected if item.kind not in _SYNC_KINDS),
+                *(f"{kind}_{file.label}" for kind, files in sync_files.items() for file in files),
+            ),
         )
         moved: list[_MoveRecord] = []
         aoi_pointer = recording_dir / "derived" / "aoi"
@@ -571,6 +634,7 @@ class RecordingManagementService:
         epoch_pointer = recording_dir / "derived" / "epochs" / "active_revision.json"
         e2_pointer = recording_dir / "derived" / "e2" / "active.json"
         graph_path = recording_dir / "derived" / "aoi" / "review" / "mapping_graph.json"
+        published_path = recording_dir / "derived" / "aoi" / PUBLISHED_MAPPING_FILE_NAME
         events_active_pointer = recording_dir / "derived" / "events" / "active.json"
         event_runs_active_pointer = recording_dir / "derived" / "event_runs" / "active.json"
         snapshots = {
@@ -580,6 +644,7 @@ class RecordingManagementService:
                 epoch_pointer,
                 e2_pointer,
                 graph_path,
+                published_path,
                 events_active_pointer,
                 event_runs_active_pointer,
             )
@@ -612,6 +677,7 @@ class RecordingManagementService:
             }
             if deleted_mv_ids:
                 self._cleanup_mapping_graph_versions(graph_path, deleted_mv_ids)
+                self._cleanup_published_mapping(published_path, "version_id", deleted_mv_ids)
             deleted_ev_ids = {
                 item.artifact_id.split(":", 1)[1]
                 for item in selected
@@ -621,6 +687,12 @@ class RecordingManagementService:
                 for ev_ptr in (events_active_pointer, event_runs_active_pointer):
                     self._cleanup_event_active_pointer(ev_ptr, request.analysis_source_id, deleted_ev_ids)
             for item in selected:
+                if item.kind in _SYNC_KINDS:
+                    moved.extend(
+                        self._move_to_trash(file.path, trash_root, f"{item.kind}_{file.label}")
+                        for file in sync_files[item.kind]
+                    )
+                    continue
                 path = self._artifact_path_from_inventory(
                     request.project_id,
                     request.recording_id,
@@ -651,16 +723,20 @@ class RecordingManagementService:
                 moved_bytes=sum(item.size_bytes for item in moved),
                 reclaimed_bytes=0,
             )
-            self._update_index_after_artifact_delete(
-                request.project_id,
-                request.recording_id,
-                request.analysis_source_id,
-                selected_ids=set(artifact_ids),
-                deleted_kinds={item.kind for item in selected},
-                moved_bytes=receipt.moved_bytes,
-                deleted_count=receipt.deleted_artifact_count,
-                recording_dir=recording_dir,
-            )
+            if sync_files:
+                # Alignments also decide which unfinished sync sources are listed.
+                self._drop_index_entries(request.project_id, request.recording_id)
+            else:
+                self._update_index_after_artifact_delete(
+                    request.project_id,
+                    request.recording_id,
+                    request.analysis_source_id,
+                    selected_ids=set(artifact_ids),
+                    deleted_kinds={item.kind for item in selected},
+                    moved_bytes=receipt.moved_bytes,
+                    deleted_count=receipt.deleted_artifact_count,
+                    recording_dir=recording_dir,
+                )
             return receipt
         except Exception as error:
             self._rollback_moves(moved)
@@ -787,9 +863,15 @@ class RecordingManagementService:
                 key=str,
             )
         )
+        published_path = (
+            self._recording_dir(request.project_id, request.recording_id)
+            / "derived"
+            / "aoi"
+            / PUBLISHED_MAPPING_FILE_NAME
+        )
         old_metadata_bytes = {
             path: self._read_bytes(path)
-            for path in metadata_paths
+            for path in (*metadata_paths, published_path)
         }
         try:
             for plan in plans:
@@ -798,6 +880,9 @@ class RecordingManagementService:
                     request.recording_id,
                     str(plan.source.source_id),
                 )
+            self._cleanup_published_mapping(
+                published_path, "analysis_source_id", set(source_ids)
+            )
             for plan in plans:
                 assert plan.root is not None
                 moved.append(self._move_to_trash(plan.root, trash_root, plan.source.source_id))
@@ -1892,6 +1977,93 @@ class RecordingManagementService:
                 )
         return records
 
+    def _sync_artifact_files(
+        self, project_id: str, recording_id: str, recording_dir: Path, kind: str
+    ) -> tuple[SyncFile, ...]:
+        roots = recording_sync_roots(self._store, project_id, recording_id, recording_dir)
+        if kind == "sync_leftover":
+            return orphaned_sidecars(roots)
+        if datasets_need_alignment(roots):
+            raise HeadGazeError(
+                ErrorCode.SOURCE_DELETE_BLOCKED,
+                "An older synced dataset still needs this time alignment.",
+                recoverable=True,
+            )
+        return saved_alignments(roots).files
+
+    def _enumerate_sync_artifacts(
+        self, project_id: str, recording_id: str, recording_dir: Path
+    ) -> list[_ArtifactRecord]:
+        """List the time alignment, and files left behind by deleted datasets.
+
+        All alignments are one entry: the Sync page confirms a saved automatic
+        result again, so deleting only its confirmed copy would bring it back.
+        """
+
+        roots = recording_sync_roots(self._store, project_id, recording_id, recording_dir)
+        alignments = saved_alignments(roots)
+        leftovers = orphaned_sidecars(roots)
+        needed = datasets_need_alignment(roots)
+        entries = (
+            (
+                "sync_alignment",
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Time alignment")),
+                alignments.files,
+                [folder / ALIGNMENT_FILE for folder in alignments.folders],
+                ["confirmed:true"] if alignments.confirmed else [],
+                CoreText(
+                    QT_TRANSLATE_NOOP(
+                        "HeadGazeCore",
+                        "An older synced dataset has no copy of this alignment. Delete that dataset first.",
+                    )
+                )
+                if needed
+                else None,
+            ),
+            (
+                "sync_leftover",
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Files of deleted datasets")),
+                leftovers,
+                [file.path for file in leftovers],
+                [],
+                None,
+            ),
+        )
+        records: list[_ArtifactRecord] = []
+        for kind, name, files, dated, tags, protected_reason in entries:
+            if not files:
+                continue
+            newest = max(
+                (path.stat().st_mtime for path in dated if path.exists()), default=None
+            )
+            records.append(
+                _ArtifactRecord(
+                    AnalysisSourceArtifactDTO(
+                        artifact_id=f"{kind}:{recording_id}",
+                        project_id=project_id,
+                        recording_id=recording_id,
+                        analysis_source_id="original_scene",
+                        kind=kind,
+                        display_name=name,
+                        root_relative_path="sync",
+                        created_at_utc=(
+                            datetime.fromtimestamp(newest, timezone.utc).isoformat()
+                            if newest is not None
+                            else ""
+                        ),
+                        file_count=sum(
+                            self._tree_file_count(file.path) if file.path.is_dir() else 1
+                            for file in files
+                        ),
+                        size_bytes=sum(self._tree_size(file.path) for file in files),
+                        deletable=protected_reason is None,
+                        protected_reason=protected_reason,
+                        dependencies=tags,
+                    ),
+                )
+            )
+        return records
+
     def _enumerate_owned_statistics_datasets(
         self,
         project_id: str,
@@ -2183,6 +2355,16 @@ class RecordingManagementService:
         RecordingManagementService._write_json_atomic(path, graph)
 
     @staticmethod
+    def _cleanup_published_mapping(path: Path, field: str, deleted_ids: set[str]) -> None:
+        """Remove the published record when it names a deleted version or source."""
+
+        if not deleted_ids or not path.is_file() or path.is_symlink():
+            return
+        pointer = RecordingManagementService._read_json(path)
+        if isinstance(pointer, dict) and str(pointer.get(field) or "") in deleted_ids:
+            path.unlink()
+
+    @staticmethod
     def _cleanup_event_active_pointer(path: Path, source_id: str, deleted_run_ids: set[str]) -> None:
         if not deleted_run_ids or not path.is_file() or path.is_symlink():
             return
@@ -2211,6 +2393,9 @@ class RecordingManagementService:
         recording_dir = self._recording_dir(project_id, recording_id)
         project_dir = self._project_dir(project_id)
         roots: list[Path] = []
+        sidecar = dataset_sidecar(source_root) if source_root is not None else None
+        if sidecar is not None:
+            roots.append(sidecar)
         for aoi_root in source_aoi_dirs(recording_dir, source_id):
             if aoi_root.exists() and not aoi_root.is_symlink():
                 roots.append(aoi_root)
@@ -2354,7 +2539,14 @@ class RecordingManagementService:
 
         return ListAnalysisSourcesRequest(project_id=project_id, recording_id=recording_id)
 
-    def _source_plan(self, project_id: str, recording_id: str, source: Any) -> _SourcePlan:
+    def _source_plan(
+        self,
+        project_id: str,
+        recording_id: str,
+        source: Any,
+        *,
+        scan: _MetadataScan | None = None,
+    ) -> _SourcePlan:
         if str(source.source_id) == "original_scene":
             return _SourcePlan(source=source, root=None, size_bytes=0, blocked_reasons=(
                 "original_scene is protected from individual source deletion.",
@@ -2369,7 +2561,9 @@ class RecordingManagementService:
                     f"No safe source-owned package was found for '{source.source_id}'.",
                 ),
             )
-        dependencies = tuple(self._source_dependencies(project_id, recording_id, source, root))
+        dependencies = tuple(
+            self._source_dependencies(project_id, recording_id, source, root, scan=scan)
+        )
         core_size = self._tree_size(root)
         owned_size = self._unique_record_size(
             dependency.path
@@ -2496,6 +2690,8 @@ class RecordingManagementService:
         recording_id: str,
         source: Any,
         source_root: Path,
+        *,
+        scan: _MetadataScan | None = None,
     ) -> Iterable[_DependencyRecord]:
         source_id = str(source.source_id)
         recording_dir = self._recording_dir(project_id, recording_id)
@@ -2601,6 +2797,7 @@ class RecordingManagementService:
             recording_id,
             source_id,
             excluded_roots=tuple(owned_roots),
+            scan=scan,
         ):
             if reference.path is not None:
                 try:
@@ -2807,6 +3004,8 @@ class RecordingManagementService:
         project_id: str,
         recording_id: str,
         recording_dir: Path,
+        *,
+        scan: _MetadataScan | None = None,
     ) -> Iterable[_DependencyRecord]:
         project_dir = self._project_dir(project_id)
         manifest_path = project_dir / "project.json"
@@ -2905,6 +3104,7 @@ class RecordingManagementService:
             # to trash as one unit, so internal metadata cannot dangle.
             excluded_roots=tuple(excluded_roots),
             recording_reference=True,
+            scan=scan,
         ):
             if reference.dependency_id in {
                 "project:last_active_recording",
@@ -2927,8 +3127,32 @@ class RecordingManagementService:
         *,
         excluded_roots: tuple[Path, ...] = (),
         recording_reference: bool = False,
+        scan: _MetadataScan | None = None,
     ) -> Iterable[_DependencyRecord]:
-        """Find explicit source/recording pins without scanning binary data."""
+        """Find explicit source/recording pins without scanning binary data.
+
+        Without ``scan`` the files are listed again, as deletes require.
+        """
+
+        scan = scan or _MetadataScan()
+        excluded: set[Path] = set()
+        for root_path in excluded_roots:
+            try:
+                excluded.add(root_path.resolve())
+            except OSError:
+                continue
+        excluded_folders: dict[Path, bool] = {}
+
+        def is_excluded(resolved: Path) -> bool:
+            if resolved in excluded:
+                return True
+            folder = resolved.parent
+            nested = excluded_folders.get(folder)
+            if nested is None:
+                nested = excluded_folders[folder] = folder in excluded or any(
+                    parent in excluded for parent in folder.parents
+                )
+            return nested
 
         project_dir = self._project_dir(project_id)
         # Scan project metadata and every recording's derived namespace. A
@@ -2947,10 +3171,18 @@ class RecordingManagementService:
             if root.is_file():
                 file_candidates = (root,)
             elif root.is_dir():
-                file_candidates = self._metadata_files(root)
+                file_candidates = scan.files(root)
             else:
                 continue
             for path in file_candidates:
+                # Folders can be junctions; a file that is not a symlink is its
+                # real folder plus its name, so only folders are resolved.
+                try:
+                    resolved = scan.resolve_folder(path.parent) / path.name
+                except OSError:
+                    resolved = None
+                if resolved is not None and is_excluded(resolved):
+                    continue
                 if path.is_symlink():
                     continue
                 if path.parent == project_dir / "derived" and path.name == _INDEX_FILE:
@@ -2964,10 +3196,9 @@ class RecordingManagementService:
                     # active source metadata for dependency planning.
                     continue
                 try:
-                    resolved = path.resolve(strict=True)
-                    if resolved in seen or any(
-                        self._is_nested(resolved, root_path) for root_path in excluded_roots
-                    ):
+                    if resolved is None:
+                        raise OSError(f"Cannot resolve '{path.parent}'.")
+                    if resolved in seen:
                         continue
                     seen.add(resolved)
                     if path.stat().st_size > _JSON_MAX_BYTES:
@@ -3195,7 +3426,7 @@ class RecordingManagementService:
         except ValueError as error:
             raise HeadGazeError(ErrorCode.INVALID_ARGUMENT, str(error)) from error
         projects_dir = self._store.workspace_root / "projects"
-        # Projects may live in a registered named folder (e.g. projects/AIS-SUB6).
+        # Projects may live in a registered named folder (e.g. projects/My_Project).
         project_dir = self._store.project_path(valid_project_id)
         if project_dir.is_symlink() or not project_dir.is_dir():
             raise HeadGazeError(
@@ -3919,6 +4150,14 @@ class RecordingManagementService:
         _stat_token(rec_derived / "mk" / "r", include_children=True)
         _stat_token(rec_derived / "statistics")
         _stat_token(rec_derived / "statistics" / "datasets", include_children=True)
+
+        # Sync results
+        for root in recording_sync_roots(self._store, project_id, recording_id, recording_dir):
+            _stat_token(root, include_children=True)
+            for folder in (root, *sorted(p for p in root.iterdir() if p.is_dir())):
+                _stat_token(folder / ALIGNMENT_FILE)
+                _stat_token(folder / TRANSFER_DIR, include_children=True)
+                _stat_token(folder / TRANSFER_DIR / SIDECAR_DIR, include_children=True)
         return hasher.hexdigest()
 
     def _read_index(self, project_id: str) -> dict[str, Any]:

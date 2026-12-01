@@ -120,21 +120,37 @@ def _plan_detection_frames(
     return detect_for
 
 
+# Rough cost of each pass per fixation, used only for progress and time left.
+# Measured on one 2,962-fixation recording (RTX 3070 Ti): reference matching
+# took about 1.06 s per fixation; YOLO detection took about 4 minutes in all.
+# The custom model uses the same V3 pipeline as reference matching, but its own
+# cost has not been measured.
+_PASS_PROGRESS_WEIGHTS: dict[AoiStrategyKind, float] = {
+    AoiStrategyKind.REFERENCE_V3: 1.0,
+    AoiStrategyKind.CUSTOM_YOLO_SEG: 1.0,
+    AoiStrategyKind.PRETRAINED_YOLO: 0.08,
+}
+
+
 def _fixation_progress_units(
     pass_index: int,
     fraction: float,
     fixation_count: int,
-    pass_count: int,
+    pass_weights: Sequence[float],
 ) -> tuple[int, int]:
-    """Map a pass-local fraction onto cumulative fixation units across all passes.
+    """Map a pass-local fraction onto cumulative progress units across all passes.
 
-    Returns ``(done_units, total_units)`` where ``total_units`` is
-    ``fixation_count * pass_count`` (at least 1).
+    Each pass fills a share of the total given by its weight. Returns
+    ``(done_units, total_units)`` where ``total_units`` is
+    ``fixation_count * len(pass_weights)`` (at least 1).
     """
-    fixations = max(0, int(fixation_count))
-    total_units = max(1, fixations * max(1, int(pass_count)))
+    weights = tuple(float(value) for value in pass_weights) or (1.0,)
+    total_units = max(1, max(0, int(fixation_count)) * len(weights))
     clamped = min(1.0, max(0.0, float(fraction)))
-    done_units = int(round((int(pass_index) + clamped) * fixations))
+    if fixation_count <= 0:
+        return 0, total_units
+    done_weight = sum(weights[:pass_index]) + weights[pass_index] * clamped
+    done_units = int(round(done_weight / sum(weights) * total_units))
     return min(max(0, done_units), total_units), total_units
 
 
@@ -262,6 +278,7 @@ class CompositeAoiMappingService:
         if AoiStrategyKind.PRETRAINED_YOLO in plan.strategies:
             pass_kinds.append(AoiStrategyKind.PRETRAINED_YOLO)
         pass_index_by_kind = {kind: idx for idx, kind in enumerate(pass_kinds)}
+        pass_weights = tuple(_PASS_PROGRESS_WEIGHTS[kind] for kind in pass_kinds)
         total_units = max(1, fixation_total * max(1, len(pass_kinds)))
 
         def _report(pass_index: int, fraction: float, label: str) -> None:
@@ -269,7 +286,7 @@ class CompositeAoiMappingService:
                 return
             clamped = min(1.0, max(0.0, float(fraction)))
             done_units, units_total = _fixation_progress_units(
-                pass_index, clamped, fixation_total, len(pass_kinds)
+                pass_index, clamped, fixation_total, pass_weights
             )
             fixation_done = int(round(clamped * fixation_total))
             progress(done_units, units_total, f"{label} · fixation {fixation_done}/{fixation_total}")

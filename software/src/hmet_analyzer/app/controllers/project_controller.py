@@ -26,9 +26,6 @@ from hmet_analyzer.application.ports.project_port import ProjectPort, ProjectVie
 from hmet_analyzer.app.state.project_context import ProjectContextManager
 from hmet_analyzer.app.workers.task_runner import TaskHandle, TaskRunner
 
-# Default page size of the Bridge recording listing.
-_RECORDING_PAGE_SIZE = 50
-
 
 class ProjectController(QObject):
     """Bridge between Project GUI pages and application layer ports."""
@@ -149,7 +146,9 @@ class ProjectController(QObject):
             recs = list_lightweight(project_id)
         else:
             recs = self.data_port.list_recordings(project_id)
-        rec_id = self._first_browser_recording_id(project_id, recs, list_lightweight)
+        # The analysis browsers sort by recording id, so their top row is the
+        # smallest id; the project listing is newest first.
+        rec_id = min((r.recording_id for r in recs), default=None)
 
         data_version = None
         if rec_id is not None:
@@ -173,19 +172,6 @@ class ProjectController(QObject):
             data_version=data_version,
         )
 
-
-    def _first_browser_recording_id(self, project_id: str, recs, list_lightweight) -> str | None:
-        """Return the top row of the analysis browsers, which sort by recording id.
-
-        The project listing is newest-first and paged, so its first row differs.
-        """
-        ids = [r.recording_id for r in recs]
-        page = recs
-        lister = list_lightweight if callable(list_lightweight) else self.data_port.list_recordings
-        while len(page) == _RECORDING_PAGE_SIZE:
-            page = lister(project_id, limit=_RECORDING_PAGE_SIZE, offset=len(ids))
-            ids.extend(r.recording_id for r in page)
-        return min(ids) if ids else None
 
     def _apply_project_snapshot(self, snapshot) -> None:
         prj, recs, context = snapshot

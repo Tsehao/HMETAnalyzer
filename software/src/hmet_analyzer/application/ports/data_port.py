@@ -13,16 +13,16 @@ class DataPort(Protocol):
     def list_recordings(
         self,
         project_id: str,
-        limit: int = 50,
+        limit: int | None = None,
         offset: int = 0,
     ) -> list[RecordingDetailView]:
-        """Return paginated recordings for a project."""
+        """Return a project's recordings: all of them unless ``limit`` is given."""
         ...
 
     def list_recordings_lightweight(
         self,
         project_id: str,
-        limit: int = 50,
+        limit: int | None = None,
         offset: int = 0,
     ) -> list[RecordingDetailView]:
         """Return fast manifest-only recordings for project activation without source scanning."""

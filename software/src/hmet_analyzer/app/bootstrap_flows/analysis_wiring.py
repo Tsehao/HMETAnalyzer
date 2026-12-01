@@ -122,6 +122,9 @@ class AnalysisWiringMixin:
         self.review_controller.review_session_published.connect(
             self._on_page7_review_published
         )
+        self.review_controller.review_session_publish_failed.connect(
+            self._on_page7_review_publish_failed
+        )
         self.review_controller.error_occurred.connect(
             self._on_page7_review_settlement_error
         )
@@ -136,6 +139,18 @@ class AnalysisWiringMixin:
         aoi_frame_ctrl = self.aoi_frame_controller
 
         workspace.sub_page_changed.connect(self._on_analysis_sub_page_changed)
+        # Connected second, so it runs after the new page's own activation.
+        workspace.sub_page_changed.connect(lambda _index: self._schedule_visible_gaze())
+        for player in (
+            aoi_frame_ctrl,
+            self.epoch_labeling_controller,
+            self.gps_epoch_controller,
+        ):
+            player.frame_ready.connect(
+                lambda presentation, player=player: self._on_gaze_frame_shown(
+                    player, presentation
+                )
+            )
 
         aoi_ctrl.aois_loaded.connect(aoi_page.set_aois)
         aoi_ctrl.fixation_attribution_preflight_started.connect(

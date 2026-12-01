@@ -46,6 +46,8 @@ from hmet_analyzer.application.services.hardware_profile_service import (
     build_adaptive_capability_profile,
 )
 from hmet_analyzer.app.controllers.settings_controller import SettingsController
+from hmet_analyzer.app.controllers.download_queue_controller import DownloadQueueController
+from hmet_analyzer.infrastructure.download_consent_log import DownloadConsentLog
 from hmet_analyzer.infrastructure.v01.cancellation_adapter import V01CancellationBridge
 from hmet_analyzer.infrastructure.v01.data_adapter import V01DataAdapter
 from hmet_analyzer.infrastructure.v01.engine_factory import create_engine
@@ -401,6 +403,14 @@ class ApplicationBootstrap(
         self._analysis_source_gaze_samples: dict[
             tuple[str, str, str], tuple[GazeSampleView, ...]
         ] = {}
+        # The same samples as raw read batches for the Epoch pages, and whether
+        # the rest of the recording has been read too.
+        self._analysis_gaze_batches: dict[
+            tuple[str, str, str], tuple[tuple[tuple[GazeSampleView, ...], ...], bool]
+        ] = {}
+        # Latest batches converted for the Epoch pages, and the ones in progress.
+        self._analysis_gaze_prepared: tuple[object, object] | None = None
+        self._analysis_gaze_preparing: object | None = None
         self._analysis_source_context_cache: dict[
             tuple[str, str, str], tuple[object, tuple[EventItemView, ...], tuple[object, ...]]
         ] = {}
@@ -500,6 +510,14 @@ class ApplicationBootstrap(
             self.settings_controller.model_links_persisted.connect(
                 self._on_model_links_persisted
             )
+        # Batch download queue: one download at a time, driven by the settings controller.
+        self.download_queue = DownloadQueueController(
+            start=self._start_queued_download,
+            cancel=self._cancel_queued_download,
+        )
+        self.settings_controller.asset_download_bytes.connect(self.download_queue.on_bytes)
+        self.settings_controller.asset_download_result.connect(self.download_queue.on_result)
+        self.download_consent_log = DownloadConsentLog()
         settings_vm = SettingsViewModel(
             self.language_manager,
             controller=self.settings_controller,
@@ -511,7 +529,10 @@ class ApplicationBootstrap(
             model_import_catalog_loader=self.model_import_port.load_catalog,
             model_import_port=self.model_import_port,
             about_info_provider=collect_core_about_metadata,
+            download_queue=self.download_queue,
+            consent_recorder=self.download_consent_log.append,
         )
+        self.settings_vm = settings_vm
         self.settings_workspace = QmlPageHost(
             None,
             QML_PAGES_DIR / "SettingsPage.qml",
@@ -979,6 +1000,7 @@ class ApplicationBootstrap(
             self.settings_workspace.back_btn.clicked.connect(self.router.return_from_settings)
         # Lazy per-project data loads keyed on primary-route entry.
         self.router.route_changed.connect(self._on_primary_route_changed)
+        self.router.route_changed.connect(lambda *_routes: self._schedule_visible_gaze())
 
     def open_existing_project(
         self,
@@ -1046,6 +1068,31 @@ class ApplicationBootstrap(
             return False
         return True
 
+    def _start_queued_download(self, item: Any) -> bool:
+        """Start one batch item through the settings controller (the queue never does)."""
+        payload = dict(getattr(item, "payload", None) or {})
+        target_root = str(payload.get("target_root", "") or "")
+        persist = bool(payload.get("persist_download_root", False))
+        if getattr(item, "kind", "") == "library":
+            return bool(
+                self.settings_controller.download_third_party_source(
+                    str(payload.get("component_id", "") or ""),
+                    target_root=target_root,
+                    revision=str(payload.get("revision", "") or ""),
+                    persist_download_root=persist,
+                )
+            )
+        return bool(
+            self.settings_controller.download_model_asset(
+                payload.get("entry"),
+                target_root=target_root,
+                persist_download_root=persist,
+            )
+        )
+
+    def _cancel_queued_download(self) -> bool:
+        return bool(self.settings_controller.cancel_active_download())
+
     def shutdown(self, timeout_ms: int = 2000) -> bool:
         """Stop UI-owned playback/segmentation work before closing the app.
 
@@ -1074,6 +1121,10 @@ class ApplicationBootstrap(
             shutdown = getattr(controller, "shutdown", None)
             if callable(shutdown):
                 shutdown()
+        # Before the task runner: a running download is cancelled and no next item starts.
+        download_queue = getattr(self, "download_queue", None)
+        if download_queue is not None:
+            download_queue.shutdown()
         success = self.task_runner.shutdown(timeout_ms=timeout_ms)
         signal_audit = getattr(self, "_signal_audit", None)
         if signal_audit is not None:

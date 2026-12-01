@@ -254,6 +254,11 @@ class WeightedMappingV3ModelAssetResolver:
         )
 
 
+# Progress steps per run. Whole percents moved only once every ~30 fixations.
+_PROGRESS_SCALE = 10_000
+_PROGRESS_BEFORE_SAVE = 9_900
+
+
 class _RunProgress:
     """Adapt phase-style unit progress to the existing TaskRunner callback."""
 
@@ -261,7 +266,7 @@ class _RunProgress:
         self._callback = callback
         self._fixations_done = 0
         self._fixations_total = 0
-        self._last_percent = 0
+        self._last_units = 0
 
     def _fixation_suffix(self) -> str:
         if self._fixations_total > 0:
@@ -270,10 +275,10 @@ class _RunProgress:
 
     def phase(self, label: str) -> None:
         if self._callback is not None:
-            self._callback(self._last_percent, 100, f"{label}{self._fixation_suffix()}")
+            self._callback(self._last_units, _PROGRESS_SCALE, f"{label}{self._fixation_suffix()}")
 
     def reserve_units(self, count: int, phase: str, fixation_id: str = "") -> None:
-        """Emit a phase label. Percent is driven only by finished fixations, so ``count`` is unused."""
+        """Emit a phase label. Progress is driven only by finished fixations, so ``count`` is unused."""
         _ = count
         self.phase(f"{phase} {fixation_id}".strip())
 
@@ -291,20 +296,22 @@ class _RunProgress:
         if phase == "FIXATION_COMPLETED" and completed is not None and total is not None:
             self._fixations_done = int(completed)
             self._fixations_total = int(total)
-            percent = min(99, int(self._fixations_done * 100 / max(1, self._fixations_total)))
-            self._last_percent = max(self._last_percent, percent)
+            units = int(self._fixations_done * _PROGRESS_SCALE / max(1, self._fixations_total))
+            self._last_units = max(self._last_units, min(_PROGRESS_BEFORE_SAVE, units))
         suffix = f" {fixation_id}" if fixation_id else ""
         if completed is not None and total is not None:
             suffix += f" {completed}/{total}"
         if frame_index is not None:
             suffix += f" frame {int(frame_index)}"
         if self._callback is not None:
-            self._callback(self._last_percent, 100, f"{phase}{suffix}{self._fixation_suffix()}")
+            self._callback(
+                self._last_units, _PROGRESS_SCALE, f"{phase}{suffix}{self._fixation_suffix()}"
+            )
 
     def finish(self) -> None:
-        self._last_percent = 100
+        self._last_units = _PROGRESS_SCALE
         if self._callback is not None:
-            self._callback(100, 100, "COMPLETED")
+            self._callback(_PROGRESS_SCALE, _PROGRESS_SCALE, "COMPLETED")
 
 
 class WeightedMappingV3Service:

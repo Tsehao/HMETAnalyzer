@@ -29,6 +29,9 @@ from PySide6.QtCore import QCoreApplication
 PHOTO_MAX_IMAGE_SIDE_PX = 12_000
 PHOTO_MAX_IMAGE_PIXELS = 48_000_000
 PHOTO_CHECKPOINT_VERSION = 1
+# Training a small YOLO model from the photos is not built yet. An AOI saved in
+# that mode would stay untrained and be skipped by mapping, so the mode is off.
+PHOTO_YOLO_AVAILABLE = False
 
 
 class PhotoMatchMode(str, Enum):
@@ -353,13 +356,13 @@ def match_mode_rules(confirmed_count: int) -> dict[str, Any]:
         "confirmed_count": int(confirmed_count),
         "allow_existing_reference": True,
         "existing_requires_primary": confirmed_count > 1,
-        "allow_yolo_training": confirmed_count >= 2,
+        "allow_yolo_training": PHOTO_YOLO_AVAILABLE and confirmed_count >= 2,
         # A single photo keeps the original single-reference strategy; this
         # iteration does not extend training to one image.
         "allow_yolo_single_photo": False,
         "small_sample_hint": (
             QCoreApplication.translate("PhotoMatchMode", "There are few reference images; after training the model may overfit, miss or misdetect objects.")
-            if 2 <= confirmed_count <= 9
+            if PHOTO_YOLO_AVAILABLE and 2 <= confirmed_count <= 9
             else ""
         ),
     }

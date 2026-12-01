@@ -24,6 +24,11 @@ Item {
     readonly property bool hot: enabled && (hover.hovered || forceHover)
     readonly property bool hasError: errorText !== ""
 
+    function focusField() {
+        field.forceActiveFocus()
+        field.cursorPosition = field.length
+    }
+
     implicitWidth: 200
     implicitHeight: column.implicitHeight
     opacity: enabled ? 1 : 0.45

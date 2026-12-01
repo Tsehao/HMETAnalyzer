@@ -12,22 +12,8 @@ Item {
 
     required property var vm
 
-    // First-run setup tour anchors (viewmodels/guide/setup.py): the first row that still needs a download.
-    readonly property int _firstModelDownload: {
-        const rows = root.vm.modelCheckpoints
-        for (let i = 0; i < rows.length; ++i)
-            if (rows[i].missing === true && rows[i].downloadable === true && rows[i].optional !== true)
-                return i
-        return -1
-    }
-    readonly property int _firstLibraryDownload: {
-        const rows = root.vm.thirdPartySources
-        for (let i = 0; i < rows.length; ++i)
-            if (rows[i].present !== true)
-                return i
-        return -1
-    }
     GuideTarget { key: "settings.downloadFolder"; target: downloadFolderRow }
+    GuideTarget { key: "settings.batchDownload"; target: batchDownloadButton }
 
     readonly property var syncModes: [
         { "text": qsTr("Full-sample mapping (recommended)"), "value": "cross_fixation_keyframe_mast3r" },
@@ -875,6 +861,19 @@ Item {
                             variant: "ghost"
                             size: "sm"
                             onClicked: root.vm.resetSectionDefaults("model_import")
+                        },
+                        Button {
+                            id: batchDownloadButton
+                            objectName: "settingsBatchDownloadButton"
+                            text: qsTr("Batch download")
+                            icon: "download"
+                            variant: "primary"
+                            size: "sm"
+                            enabled: root.vm.missingDownloadCount > 0 && !root.vm.downloadBusy && !root.vm.modelScanBusy
+                            onClicked: {
+                                dialog.returnItem = batchDownloadButton
+                                root.vm.openBatchDownload()
+                            }
                         }
                     ]
 
@@ -923,7 +922,6 @@ Item {
                         }
                     }
 
-                    Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
 
                     Column {
                         width: parent.width
@@ -933,13 +931,11 @@ Item {
                             model: root.vm.modelCheckpoints
                             delegate: Rectangle {
                                 required property var modelData
-                                required property int index
-                                // Outside the RowLayout so it takes no layout slot.
-                                GuideTarget {
-                                    key: index === root._firstModelDownload ? "settings.modelDownload" : ""
-                                    target: modelDownloadButton
-                                }
                                 readonly property bool isDownloading: root.vm.activeDownloadKey === modelData.asset_key
+                                // Batch queue state of this row: queued, running, failed, done, skipped, stopped or "".
+                                // Installed or linked by hand since: the old batch result no longer applies.
+                                readonly property string queueState: modelData.missing === true
+                                    ? (root.vm.downloadQueueStates[modelData.asset_key] || "") : ""
                                 width: parent.width
                                 height: rowLayout.implicitHeight + 2 * Theme.sp2
                                 radius: Theme.rMd
@@ -996,18 +992,26 @@ Item {
                                     }
 
                                     Badge {
-                                        text: modelData.status || ""
-                                        tone: modelData.tone || "neutral"
+                                        text: queueState === "queued" ? qsTr("Waiting")
+                                              : queueState === "failed" ? qsTr("Failed")
+                                              : (modelData.status || "")
+                                        tone: queueState === "failed" ? "danger"
+                                              : queueState === "queued" ? "neutral"
+                                              : (modelData.tone || "neutral")
                                     }
 
+                                    // A queued row has no button of its own: the batch owns it until it finishes.
                                     Button {
                                         id: modelDownloadButton
-                                        visible: !isDownloading && modelData.missing === true && modelData.downloadable === true
+                                        visible: !isDownloading && queueState !== "queued" && modelData.missing === true && modelData.downloadable === true
                                         text: qsTr("Download")
                                         variant: "secondary"
                                         size: "sm"
                                         enabled: !root.vm.downloadBusy && !root.vm.modelScanBusy
-                                        onClicked: root.vm.requestModelDownload(modelData.asset_key)
+                                        onClicked: {
+                                            dialog.returnItem = modelDownloadButton
+                                            root.vm.requestModelDownload(modelData.asset_key)
+                                        }
                                     }
 
                                     Button {
@@ -1029,6 +1033,7 @@ Item {
 
                                     IconButton {
                                         visible: !isDownloading && modelData.linked === true
+                                        enabled: !root.vm.downloadBusy && !root.vm.modelScanBusy
                                         icon: "x"
                                         size: 28
                                         tooltip: qsTr("Clear link")
@@ -1039,7 +1044,6 @@ Item {
                         }
                     }
 
-                    Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
 
                     RowLayout {
                         width: parent.width
@@ -1065,12 +1069,9 @@ Item {
                             model: root.vm.thirdPartySources
                             delegate: Rectangle {
                                 required property var modelData
-                                required property int index
-                                GuideTarget {
-                                    key: index === root._firstLibraryDownload ? "settings.libraryDownload" : ""
-                                    target: libraryDownloadButton
-                                }
                                 readonly property bool isDownloading: root.vm.activeDownloadKey === modelData.item_key
+                                readonly property string queueState: modelData.present !== true
+                                    ? (root.vm.downloadQueueStates[modelData.item_key] || "") : ""
                                 width: parent.width
                                 height: libRowLayout.implicitHeight + 2 * Theme.sp2
                                 radius: Theme.rMd
@@ -1127,18 +1128,26 @@ Item {
                                     }
 
                                     Badge {
-                                        text: modelData.status || ""
-                                        tone: modelData.tone || "neutral"
+                                        text: queueState === "queued" ? qsTr("Waiting")
+                                              : queueState === "failed" ? qsTr("Failed")
+                                              : (modelData.status || "")
+                                        tone: queueState === "failed" ? "danger"
+                                              : queueState === "queued" ? "neutral"
+                                              : (modelData.tone || "neutral")
                                     }
 
+                                    // A queued row has no button of its own: the batch owns it until it finishes.
                                     Button {
                                         id: libraryDownloadButton
-                                        visible: !isDownloading && modelData.present !== true
+                                        visible: !isDownloading && queueState !== "queued" && modelData.present !== true
                                         text: qsTr("Download")
                                         variant: "secondary"
                                         size: "sm"
                                         enabled: !root.vm.downloadBusy && !root.vm.modelScanBusy
-                                        onClicked: root.vm.requestThirdPartyDownload(modelData.component_id)
+                                        onClicked: {
+                                            dialog.returnItem = libraryDownloadButton
+                                            root.vm.requestThirdPartyDownload(modelData.component_id)
+                                        }
                                     }
 
                                     Button {
@@ -1167,21 +1176,13 @@ Item {
         }
     }
 
-    AssetDownloadConfirmOverlay {
-        shown: root.vm.consentModalOpen
-        title: root.vm.consentTitle
-        sourceUrl: root.vm.consentUrl
-        upstreamUrl: root.vm.consentUpstreamUrl
-        sizeText: root.vm.consentSizeText
-        destinationPath: root.vm.consentDestination
-        licenseBadge: root.vm.consentLicense
-        agreementText: root.vm.consentAgreementText
-        requireConsentCheckbox: root.vm.consentRequireCheckbox
-        consentCheckboxText: root.vm.consentCheckboxText
-        onDeclined: root.vm.declineAssetDownload()
-        onAgreed: root.vm.agreeAssetDownload()
-        onChangeFolderRequested: root.vm.browseModelDownloadRoot()
-        onOpenUrlRequested: (url) => root.vm.openExternalUrl(url)
+    // Batch download dialog: covers the page, so it is declared last. Opens from the Batch download
+    // button, a row's Download button, or the setup tour; closes itself through the view model.
+    DownloadBatchDialog {
+        id: dialog
+        anchors.fill: parent
+        vm: root.vm
+        shown: root.vm.downloadDialogOpen
     }
 
     // In-page document viewer modal for THIRD_PARTY_NOTICES.md / CITATION.cff / LICENSE

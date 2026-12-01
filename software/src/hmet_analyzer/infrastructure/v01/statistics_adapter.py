@@ -83,6 +83,7 @@ _READINESS_REASONS: dict[str, str] = {
     "NO_EVENTS": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "No usable event run"),
     "SOURCE_UNAVAILABLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The current analysis source is unavailable"),
     "SOURCE_INCOMPATIBLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The video or source does not match the frozen snapshot"),
+    "SOURCE_NO_EVENTS": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The current analysis source has no event data for Statistics. Select the full synced source; if there is none, run Sync mapping again"),
     "EPOCH_UNKNOWN": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The Epoch V2 catalogue was not read"),
     "EPOCH_UNAVAILABLE": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "The Epoch V2 catalogue is unavailable"),
     "EPOCH_READ_ERROR": QT_TRANSLATE_NOOP("V01StatisticsAdapter", "Reading Epoch intervals failed (this is not the same as having no intervals)"),
@@ -229,7 +230,7 @@ class V01StatisticsAdapter(StatisticsPort):
 
     def list_participants(self, project_id: str) -> tuple[ParticipantChoiceView, ...]:
         try:
-            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=500, offset=0)).recordings
+            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=None)).recordings
             grouped: dict[str, list[object]] = {}
             labels: dict[str, str] = {}
             for item in recordings:
@@ -252,7 +253,7 @@ class V01StatisticsAdapter(StatisticsPort):
         self, project_id: str, participant_id: str
     ) -> tuple[RecordingStatisticsSourceView, ...]:
         try:
-            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=500, offset=0)).recordings
+            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=None)).recordings
             selected = [
                 item for item in recordings
                 if self._participant_key(
@@ -274,7 +275,7 @@ class V01StatisticsAdapter(StatisticsPort):
         attribute of each pinned snapshot instead of a required entry filter.
         """
         try:
-            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=500, offset=0)).recordings
+            recordings = self._engine.list_recordings(ListRecordingsRequest(project_id=project_id, limit=None)).recordings
             return self._build_recording_source_views(project_id, recordings)
         except HeadGazeError as error:
             raise map_v01_error(error) from error
@@ -436,6 +437,7 @@ class V01StatisticsAdapter(StatisticsPort):
         except Exception:
             review = None
         aoi_mapping = None
+        aoi_reviewed_source_id = ""
         recording_dir = self._engine.recording_path(project_id, recording_id)
         graph_path = recording_dir / "derived" / "aoi" / "review" / "mapping_graph.json"
         approved_version = None
@@ -522,6 +524,9 @@ class V01StatisticsAdapter(StatisticsPort):
                     ),
                 )
             else:
+                aoi_reviewed_source_id = self._reviewed_source_id(
+                    project_id, recording_id, analysis_sources, active_source_id
+                )
                 aoi_mapping = AoiMappingSourceView(
                     recording_id=recording_id,
                     mapping_lineage_revision_id="UNAPPROVED_MAPPING",
@@ -779,6 +784,7 @@ class V01StatisticsAdapter(StatisticsPort):
             event_candidates=event_candidates,
             source_available=source_available,
             source_artifacts_compatible=source_artifacts_compatible,
+            source_events_available=default_snapshot is not None,
             epoch_v2=epoch_v2,
         )
         aoi_ready = bool(
@@ -824,7 +830,30 @@ class V01StatisticsAdapter(StatisticsPort):
             readiness_code=readiness_code,
             readiness_reason=readiness_reason,
             aoi_ready=aoi_ready,
+            aoi_reviewed_source_id=aoi_reviewed_source_id,
         )
+
+    def _reviewed_source_id(
+        self, project_id: str, recording_id: str, analysis_sources, active_source_id: str
+    ) -> str:
+        """Return another source whose AOI review is published, or ``""``."""
+
+        for source in analysis_sources:
+            source_id = str(getattr(source, "source_id", "") or "")
+            if not source_id or source_id == active_source_id:
+                continue
+            try:
+                version = self._engine.get_approved_mapping_version_for_recording(
+                    project_id, recording_id, source_id
+                )
+            except Exception:
+                # Only a hint: it must never hide the recording itself.
+                continue
+            if version is not None and str(
+                getattr(version, "analysis_source_id", "") or "original_scene"
+            ) == source_id:
+                return source_id
+        return ""
 
     @staticmethod
     def _readiness_for_source(
@@ -832,6 +861,7 @@ class V01StatisticsAdapter(StatisticsPort):
         event_candidates,
         source_available: bool = True,
         source_artifacts_compatible: bool = True,
+        source_events_available: bool = True,
         epoch_v2: EpochV2CatalogView | None = None,
     ) -> tuple[str, str]:
         """Return the one primary readiness finding for a recording/source.
@@ -848,6 +878,8 @@ class V01StatisticsAdapter(StatisticsPort):
             return "SOURCE_UNAVAILABLE", _readiness_reason("SOURCE_UNAVAILABLE")
         if not source_artifacts_compatible:
             return "SOURCE_INCOMPATIBLE", _readiness_reason("SOURCE_INCOMPATIBLE")
+        if not source_events_available:
+            return "SOURCE_NO_EVENTS", _readiness_reason("SOURCE_NO_EVENTS")
         if epoch_v2 is None:
             return "EPOCH_UNKNOWN", _readiness_reason("EPOCH_UNKNOWN")
         status = str(getattr(epoch_v2, "status", "") or "").strip()
@@ -1078,7 +1110,11 @@ class V01StatisticsAdapter(StatisticsPort):
             )
 
             adapter = V01AnalysisSourceAdapter(self._engine)
-            return tuple(adapter._view(item) for item in response.sources)
+            return tuple(
+                adapter._view(item)
+                for item in response.sources
+                if getattr(item, "selectable", True)
+            )
         except Exception:
             return ()
 

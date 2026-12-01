@@ -205,6 +205,7 @@ Rectangle {
         // Task centre button (mockup .task-center). Opens the popup panel hosted by ShellView.
         Rectangle {
             id: taskBtn
+            objectName: "taskCentreButton"
             anchors.verticalCenter: parent.verticalCenter
             height: 34
             width: taskRow.width + 2 * 12
@@ -237,7 +238,8 @@ Rectangle {
                 spacing: 8
                 StatusDot {
                     anchors.verticalCenter: parent.verticalCenter
-                    status: shell.taskCount > 0 ? "running" : "none"
+                    // A failed batch download (nothing active) shows the error dot.
+                    status: shell.taskAlert ? "error" : (shell.taskCount > 0 ? "running" : "none")
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter

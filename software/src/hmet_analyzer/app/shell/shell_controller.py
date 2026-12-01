@@ -12,10 +12,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
-from typing import Protocol
+from typing import Any, Protocol
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP, Property, QCoreApplication, QObject, QTimer, QUrl, Signal, Slot
 
+from hmet_analyzer.app.controllers.download_queue_controller import PYTORCH_KEY
 from hmet_analyzer.app.i18n import AppLanguage
 from hmet_analyzer.app.navigation.route_ids import PrimaryRoute
 from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
@@ -264,6 +265,8 @@ class ShellController(QObject):
     alertActionRequested = Signal()
     exportStateChanged = Signal()
     exportCurrentResultsRequested = Signal()
+    # Batch agreed in Settings: count plus global start point (ShellView animates it).
+    downloadLaunchRequested = Signal(int, float, float)
     # Tooltip text + button rectangle in top-bar coordinates (empty text hides it).
     # The 52 px top-bar widget would clip a QML tooltip, so ShellView shows a QToolTip.
     topBarTooltipRequested = Signal(str, float, float, float, float)
@@ -312,6 +315,10 @@ class ShellController(QObject):
         self._export_hint = ""
         self._app_version = _app_version_text()
         self._brand_icon_url = _brand_icon_url()
+        self._download_queue: Any = None
+        self._download_summary: dict[str, Any] = {}
+        self._task_alert = False
+        self._activity_running = 0
 
         self._notice_timer = QTimer(self)
         self._notice_timer.setSingleShot(True)
@@ -364,6 +371,8 @@ class ShellController(QObject):
         self._build_strings()
         self._refresh_nav()
         self._refresh_current_key()
+        # Download rows and the summary build their text with self.tr when read.
+        self._refresh_tasks()
 
     # ------------------------------------------------------------------
     # Derived state
@@ -402,7 +411,7 @@ class ShellController(QObject):
                     "text": label(key, self._language),
                     "icon": icon,
                     "status": self._step_status.get(status_key, "") if status_key else "",
-                    "count": self._running_count if key == "run-monitor" else 0,
+                    "count": self._activity_running if key == "run-monitor" else 0,
                     "children": [
                         {"key": child, "text": label(child, self._language)}
                         for child in children
@@ -461,15 +470,188 @@ class ShellController(QObject):
             self.projectChanged.emit()
 
     def _refresh_tasks(self) -> None:
-        rows = activity_task_rows(self._activity_bar)
+        activity = activity_task_rows(self._activity_bar)
+        for row in activity:
+            row.update(kind="task", indeterminate=False, canSkip=False, canRetry=row["state"] == "failed")
+        downloads = self._download_task_rows()
+        live = [row for row in activity if row["state"] in ("running", "queued")]
+        other = [row for row in activity if row["state"] not in ("running", "queued")]
+        rows = [*live, *downloads, *other]
+        summary = self._compute_download_summary()
+        alert = not live and self._compute_task_alert()
+        changed = False
         if rows != self._tasks:
             self._tasks = rows
+            changed = True
+        if summary != self._download_summary:
+            self._download_summary = summary
+            changed = True
+        if alert != self._task_alert:
+            self._task_alert = alert
+            changed = True
+        if changed:
             self.tasksChanged.emit()
-        running = sum(1 for row in rows if row["state"] == "running")
+        activity_running = sum(1 for row in activity if row["state"] == "running")
+        if activity_running != self._activity_running:
+            self._activity_running = activity_running
+            self._refresh_nav()
+        running = activity_running + sum(
+            1 for row in downloads if row["state"] in ("running", "queued")
+        )
         if running != self._running_count:
             self._running_count = running
             self.taskCountChanged.emit()
-            self._refresh_nav()
+            self._build_strings()
+
+    # ------------------------------------------------------------------
+    # Batch download rows and summary
+    # ------------------------------------------------------------------
+    def set_download_queue(self, queue: Any) -> None:
+        """Attach the batch download queue; without one the shell shows activity only."""
+        if self._download_queue is queue:
+            return
+        if self._download_queue is not None:
+            self._download_queue.changed.disconnect(self._refresh_tasks)
+        self._download_queue = queue
+        if queue is not None:
+            queue.changed.connect(self._refresh_tasks)
+        self._refresh_tasks()
+
+    def _download_task_rows(self) -> list[dict]:
+        if self._download_queue is None:
+            return []
+        rows: list[dict] = []
+        for item in self._download_queue.items():
+            state = str(item.state)
+            rows.append(
+                {
+                    "id": f"download:{item.key}",
+                    "kind": "download",
+                    "title": QCoreApplication.translate("SettingsViewModel", str(item.name)),
+                    "detail": self._download_detail(item),
+                    "state": state,
+                    "progress": 1.0 if state == "done" else float(item.progress),
+                    "indeterminate": bool(
+                        state == "running"
+                        and (int(item.total_bytes) <= 0 or item.phase in ("verifying", "extracting"))
+                    ),
+                    "canSkip": state == "running",
+                    "canRetry": state == "failed",
+                }
+            )
+        return rows
+
+    def _download_detail(self, item: Any) -> str:
+        state = str(item.state)
+        if state == "queued":
+            return self.tr("Waiting to download")
+        if state == "running":
+            if item.phase == "verifying":
+                return self.tr("Verifying…")
+            if item.phase == "extracting":
+                return self.tr("Extracting…")
+            done_mb = float(item.done_bytes) / (1024.0 * 1024.0)
+            if int(item.total_bytes) > 0:
+                total_mb = float(item.total_bytes) / (1024.0 * 1024.0)
+                return self.tr("{done:.1f} / {total:.1f} MB").format(done=done_mb, total=total_mb)
+            return self.tr("{done:.1f} MB downloaded").format(done=done_mb)
+        if state == "done":
+            if item.key == PYTORCH_KEY:
+                return self.tr("Installed; takes effect after restart")
+            return self.tr("Downloaded")
+        if state == "skipped":
+            return self.tr("Skipped")
+        if state == "stopped":
+            return self.tr("Stopped")
+        if state == "failed":
+            return self._failure_text(str(item.reason or ""))
+        return ""
+
+    def _failure_text(self, reason: str) -> str:
+        if reason == "network_error":
+            return self.tr("Network problem; check the connection and retry")
+        if reason == "disk_full":
+            return self.tr("Not enough disk space")
+        if reason == "permission_error":
+            return self.tr("The folder is not writable")
+        if reason in ("hash_mismatch", "size_mismatch"):
+            return self.tr("The file failed the checksum or size check")
+        if reason == "unsafe_url":
+            return self.tr("The download address was refused")
+        return self.tr("Download failed")
+
+    def _compute_download_summary(self) -> dict[str, Any]:
+        queue = self._download_queue
+        items = tuple(queue.items()) if queue is not None else ()
+        if not items:
+            return {
+                "visible": False,
+                "active": False,
+                "clean": False,
+                "title": "",
+                "detail": "",
+                "progress": 0.0,
+                "canStop": False,
+                "canRetry": False,
+                "retryText": "",
+                "restartHint": "",
+            }
+        active = bool(queue.active)
+        total = len(items)
+        counts = {state: sum(1 for item in items if item.state == state)
+                  for state in ("done", "failed", "skipped", "stopped")}
+        resumable = sum(1 for item in items if item.state == "stopped" and item.resumable)
+        finished = sum(counts.values())
+        progress_total = 0.0
+        for item in items:
+            if item.state in counts:
+                progress_total += 1.0
+            elif item.state == "running":
+                progress_total += float(item.progress) * 0.95
+        if active:
+            title = self.tr("Downloading item {index} of {total}").format(
+                index=min(total, finished + 1), total=total
+            )
+            detail = self.tr("You can switch pages; please keep the app open")
+        else:
+            if counts["done"] == total:
+                title = self.tr("All downloads finished")
+            elif queue.fatal_reason == "disk_full":
+                title = self.tr("Download stopped: not enough disk space")
+            elif queue.fatal_reason == "permission_error":
+                title = self.tr("Download stopped: folder is not writable")
+            else:
+                title = self.tr("Batch download ended")
+            parts: list[str] = []
+            if counts["done"]:
+                parts.append(self.tr("{count} succeeded").format(count=counts["done"]))
+            if counts["failed"]:
+                parts.append(self.tr("{count} failed").format(count=counts["failed"]))
+            if counts["skipped"]:
+                parts.append(self.tr("{count} skipped").format(count=counts["skipped"]))
+            if counts["stopped"]:
+                parts.append(self.tr("{count} stopped").format(count=counts["stopped"]))
+            detail = self.tr(", ").join(parts)
+        restarted = any(item.key == PYTORCH_KEY and item.state == "done" for item in items)
+        retry_possible = (not active) and (counts["failed"] > 0 or resumable > 0)
+        return {
+            "visible": True,
+            "active": active,
+            "clean": (not active) and counts["done"] == total,
+            "title": title,
+            "detail": detail,
+            "progress": float(progress_total) / float(total),
+            "canStop": active,
+            "canRetry": retry_possible,
+            "retryText": self.tr("Retry unfinished items") if resumable > 0 else self.tr("Retry failed items"),
+            "restartHint": self.tr("PyTorch is installed. Restart HMET to use it.") if (restarted and not active) else "",
+        }
+
+    def _compute_task_alert(self) -> bool:
+        queue = self._download_queue
+        if queue is None or queue.active:
+            return False
+        return any(item.state == "failed" for item in queue.items())
 
     # ------------------------------------------------------------------
     # Properties (QML)
@@ -508,8 +690,17 @@ class ShellController(QObject):
 
     @Property(int, notify=taskCountChanged)
     def taskCount(self) -> int:
-        """Running tasks (the bar has no queue yet, so running + queued equals running)."""
+        """Running activity tasks plus running and queued batch downloads."""
         return self._running_count
+
+    @Property("QVariantMap", notify=tasksChanged)
+    def downloadSummary(self) -> dict:
+        return dict(self._download_summary)
+
+    @Property(bool, notify=tasksChanged)
+    def taskAlert(self) -> bool:
+        """True when nothing is active and at least one download failed."""
+        return self._task_alert
 
     @Property(str, notify=footerTextChanged)
     def footerText(self) -> str:
@@ -683,10 +874,49 @@ class ShellController(QObject):
             self._task_dismissed_at = perf_counter()
             self._set_task_centre_open(False)
 
+    def _task_row(self, index: int) -> dict | None:
+        if 0 <= int(index) < len(self._tasks):
+            return self._tasks[int(index)]
+        return None
+
+    @Slot(int)
+    def skipTask(self, index: int) -> None:
+        """Skip the running download row; activity rows have no skip."""
+        row = self._task_row(index)
+        if row is None or row.get("kind") != "download" or not row.get("canSkip"):
+            return
+        if self._download_queue is not None:
+            self._download_queue.skip_current()
+
     @Slot(int)
     def retryTask(self, index: int) -> None:
-        # Retry is not wired to a backend yet; record the request only.
+        row = self._task_row(index)
+        if row is not None and row.get("kind") == "download":
+            if row.get("canRetry") and self._download_queue is not None:
+                self._download_queue.retry(str(row["id"])[len("download:"):])
+            return
+        # Activity retry is not wired to a backend yet; record the request only.
         log_event("ui.task_retry_requested", "Task retry requested from task centre", level="INFO", index=index)
+
+    @Slot()
+    def stopDownloads(self) -> None:
+        if self._download_queue is not None:
+            self._download_queue.stop_all()
+
+    @Slot()
+    def retryDownloads(self) -> None:
+        if self._download_queue is not None:
+            self._download_queue.retry_unfinished()
+
+    @Slot(float, float, float, float)
+    def openTaskCentre(self, x: float, y: float, width: float, height: float) -> None:
+        """Open the task panel at the button; unlike toggleTaskCentre it never closes it."""
+        self._task_anchor = (float(x), float(y), float(width), float(height))
+        self._set_task_centre_open(True)
+
+    @Slot(int, float, float)
+    def launchDownloads(self, count: int, gx: float, gy: float) -> None:
+        self.downloadLaunchRequested.emit(int(count), float(gx), float(gy))
 
     @Slot(str, str)
     def notify(self, tone: str, text: str) -> None:

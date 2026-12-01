@@ -6,7 +6,6 @@ import pyarrow as pa
 
 from headgaze_v01.api.contracts import InputValidationReport, InspectionIssueDTO
 from headgaze_v01.application.jobs import CancellationToken, ProgressSink
-from headgaze_v01 import native
 from headgaze_v01.domain.enums import Severity
 from headgaze_v01.events.ivt_runs import (
     SAMPLE_FIXATION,
@@ -34,7 +33,7 @@ def _classify_spatial_chunk(
     start: int,
     stop: int,
 ) -> np.ndarray:
-    """NumPy reference for ``hmet_native.ivt_spatial_classify`` (pairs i, i+1)."""
+    """Classify the sample pairs (i, i+1) by pixel speed."""
     cur = slice(start, stop)
     nxt = slice(start + 1, stop + 1)
     out = np.full(stop - start, SAMPLE_NONE, dtype=np.int8)
@@ -141,10 +140,8 @@ class IVTSpatialDetector(EventDetector):
         for start in range(0, n - 1, VELOCITY_CHUNK_SIZE):
             raise_if_cancelled(cancellation, "I-VT spatial event detection job cancelled by user")
             stop = min(n - 1, start + VELOCITY_CHUNK_SIZE)
-            types[start:stop] = native.run(
-                "ivt_spatial_classify",
-                (x, y, times_f, gaze_valid, v_threshold, start, stop),
-                lambda: _classify_spatial_chunk(x, y, times_f, gaze_valid, v_threshold, start, stop),
+            types[start:stop] = _classify_spatial_chunk(
+                x, y, times_f, gaze_valid, v_threshold, start, stop
             )
 
         # Last sample inherits the type of its predecessor.

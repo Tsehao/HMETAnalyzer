@@ -4,6 +4,7 @@ import csv
 from datetime import datetime, timezone
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
+from dataclasses import asdict
 import hashlib
 import json
 import logging
@@ -55,13 +56,28 @@ from headgaze_v01.application.event_input_resolution import (
     resolve_frame_mapping,
 )
 from headgaze_v01.application.jobs import CancellationToken, ProgressSink
+from headgaze_v01.application.saccade_angles import (
+    load_scene_camera,
+    pixel_run_saccade_angles,
+    with_scene_rays,
+)
 from headgaze_v01.domain.enums import JobStatus
 from headgaze_v01.domain.ids import IdKind, ProjectId, RecordingId, new_event_run_id, new_ulid, validate_id
 from headgaze_v01.domain.manifests import EventRunManifest
+from headgaze_v01.events.ivt_angular import (
+    SCENE_RAY_COLUMNS,
+    direction_columns,
+    direction_valid_column,
+)
+from headgaze_v01.preprocessing.directions import (
+    PROCESSED_DIRECTION_COLUMNS,
+    PROCESSED_DIRECTION_VALID,
+)
 from headgaze_v01.events.protocol import EventDetectionRequest, EventDetectionResult, EventDetector
 from headgaze_v01.events.registry import EventDetectorRegistry, create_default_registry
 from headgaze_v01.events.vendor import VENDOR_EVENT_CONVERTER_VERSION
 from headgaze_v01.infrastructure.derived_run_store import DerivedRunStore
+from headgaze_v01.preprocessing.models import PreprocessingQualityMetrics
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import create_sibling_temp_path, ensure_path_budget
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
@@ -133,12 +149,16 @@ class EventService:
 
     def list_detectors(self, request: Optional[ListDetectorsRequest] = None) -> DetectorListResponse:
         available_columns = set()
+        empty_columns: set[str] = set()
+        recording_dir: Path | None = None
         if request and request.project_id and request.recording_id:
             try:
-                parquet_path = self.store.recording_path(ProjectId(request.project_id), RecordingId(request.recording_id)) / "gaze_samples.parquet"
+                recording_dir = self.store.recording_path(ProjectId(request.project_id), RecordingId(request.recording_id))
+                parquet_path = recording_dir / "gaze_samples.parquet"
                 if parquet_path.exists():
-                    schema = pq.read_schema(parquet_path)
-                    available_columns = set(schema.names)
+                    metadata = pq.read_metadata(parquet_path)
+                    available_columns = set(metadata.schema.to_arrow_schema().names)
+                    empty_columns = self._empty_columns(metadata)
             except Exception:
                 pass
 
@@ -153,7 +173,18 @@ class EventService:
                 if missing:
                     availability = "unavailable"
                     unavailable_reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording lacks fields required by the algorithm: {value}"), value=', '.join(missing))
-            
+                elif empty := [col for col in desc.requires_columns if col in empty_columns]:
+                    availability = "unavailable"
+                    unavailable_reason = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording has no data in fields required by the algorithm: {value}"), value=', '.join(empty))
+                if (
+                    unavailable_reason is not None
+                    and desc.algorithm_id == "ivt_angular"
+                    and recording_dir is not None
+                    and load_scene_camera(recording_dir) is not None
+                ):
+                    # The scene camera gives true directions without 3D gaze columns.
+                    availability, unavailable_reason = "available", None
+
             dtos.append(
                 DetectorDescriptorDTO(
                     algorithm_id=desc.algorithm_id,
@@ -169,6 +200,27 @@ class EventService:
                 )
             )
         return DetectorListResponse(detectors=dtos)
+
+    @staticmethod
+    def _empty_columns(metadata: pq.FileMetaData) -> set[str]:
+        """Return columns whose values are all null, using footer statistics only."""
+
+        nulls: dict[str, int] = defaultdict(int)
+        unknown: set[str] = set()
+        for group_index in range(metadata.num_row_groups):
+            group = metadata.row_group(group_index)
+            for column_index in range(group.num_columns):
+                column = group.column(column_index)
+                statistics = column.statistics
+                if statistics is None or not statistics.has_null_count:
+                    unknown.add(column.path_in_schema)
+                else:
+                    nulls[column.path_in_schema] += statistics.null_count
+        return {
+            name
+            for name, count in nulls.items()
+            if metadata.num_rows > 0 and count == metadata.num_rows and name not in unknown
+        }
 
     def resolve_input(
         self,
@@ -235,6 +287,8 @@ class EventService:
             "gaze_y_processed_px",
             "preprocess_valid",
         }
+        if detector.descriptor.algorithm_id == "ivt_angular":
+            needed_cols.update({*PROCESSED_DIRECTION_COLUMNS, PROCESSED_DIRECTION_VALID})
         if detector.descriptor.algorithm_id == "vendor":
             # Native-event artifacts preserve the vendor's event-level
             # amplitude and derive peak velocity across its onset/offset
@@ -266,6 +320,8 @@ class EventService:
             rec_dir=rec_dir,
             gaze_table=gaze_table,
         )
+        if detector.descriptor.algorithm_id == "ivt_angular":
+            gaze_table = with_scene_rays(gaze_table, rec_dir)
 
         return parquet_path, input_data_sha256, gaze_table
 
@@ -512,6 +568,21 @@ class EventService:
             manifest_dict["warnings"] = result.warnings
             manifest_dict["raw_labels_summary"] = result.raw_labels_summary
             manifest_dict["parameters"] = request.parameters
+            if request.algorithm_id == "ivt_angular":
+                # Directions decide every angular speed, so keep how they were made.
+                directions = direction_columns(gaze_table.column_names)
+                uses_scene_rays = directions == SCENE_RAY_COLUMNS
+                manifest_dict["angle_source"] = {
+                    SCENE_RAY_COLUMNS: "scene_camera",
+                    PROCESSED_DIRECTION_COLUMNS: "left_gaze_direction_processed",
+                }.get(directions, "left_gaze_direction")
+                camera = (
+                    load_scene_camera(self.store.recording_path(project_id, recording_id))
+                    if uses_scene_rays
+                    else None
+                )
+                if camera is not None:
+                    manifest_dict["scene_camera"] = asdict(camera)
             manifest_dict["artifact_files"] = artifact_info
             manifest_dict["status"] = "completed"
             manifest_dict["schema_version"] = EVENT_RUN_SCHEMA_VERSION_V2
@@ -827,7 +898,11 @@ class EventService:
             values = [str(row["coordinate_space"]) for row in rows if row.get("coordinate_space")]
             return Counter(values).most_common(1)[0][0] if values else "unknown"
 
+        direction_names = direction_columns(gaze_table.column_names)
+
         def angular_kinematics(rows: list[dict]) -> tuple[float | None, float | None]:
+            valid_name = direction_valid_column(direction_names)
+
             def unit(v: tuple[float, float, float]) -> tuple[float, float, float] | None:
                 norm = math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
                 if norm <= 0.0:
@@ -838,17 +913,15 @@ class EventService:
                 row
                 for row in rows
                 if _is_valid(row)
-                and bool(row.get("left_gaze_direction_valid", True))
-                and all(row.get(key) is not None for key in (
-                    "left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z"
-                ))
+                and (valid_name is None or bool(row.get(valid_name, True)))
+                and all(row.get(key) is not None for key in direction_names)
             ]
             if len(valid) < 2:
                 return None, None
             start = valid[0]
             end = valid[-1]
-            start_vec = unit(tuple(float(start[key]) for key in ("left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z")))
-            end_vec = unit(tuple(float(end[key]) for key in ("left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z")))
+            start_vec = unit(tuple(float(start[key]) for key in direction_names))
+            end_vec = unit(tuple(float(end[key]) for key in direction_names))
             if start_vec is None or end_vec is None:
                 return None, None
             dot = max(-1.0, min(1.0, sum(a * b for a, b in zip(start_vec, end_vec))))
@@ -860,8 +933,8 @@ class EventService:
                 dt_s = (int(current["t_session_us"]) - int(previous["t_session_us"])) / 1_000_000.0
                 if dt_s <= 0:
                     continue
-                previous_vec = unit(tuple(float(previous[key]) for key in ("left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z")))
-                current_vec = unit(tuple(float(current[key]) for key in ("left_gaze_direction_x", "left_gaze_direction_y", "left_gaze_direction_z")))
+                previous_vec = unit(tuple(float(previous[key]) for key in direction_names))
+                current_vec = unit(tuple(float(current[key]) for key in direction_names))
                 if previous_vec is None or current_vec is None:
                     continue
                 pair_dot = max(-1.0, min(1.0, sum(a * b for a, b in zip(previous_vec, current_vec))))
@@ -947,7 +1020,10 @@ class EventService:
                 if detector_id == "ivt_angular":
                     amplitude, peak = angular_kinematics(rows)
                     amp_unit, peak_unit = "deg", "deg/s"
-                    source = "ivt_angular_direction_vectors"
+                    source = {
+                        SCENE_RAY_COLUMNS: "ivt_angular_scene_camera",
+                        PROCESSED_DIRECTION_COLUMNS: "ivt_angular_processed_direction_vectors",
+                    }.get(direction_names, "ivt_angular_direction_vectors")
                 elif detector_id == "ivt_spatial":
                     amplitude, peak = spatial_kinematics(rows)
                     amp_unit, peak_unit = "px", "px/s"
@@ -1277,11 +1353,50 @@ class EventService:
                 saccade_peak_velocities = []
                 saccade_amplitude_unit = None
                 saccade_peak_velocity_unit = None
+        if saccade_amplitude_unit == "px" and saccade_peak_velocity_unit == "px/s":
+            # Stored values stay in pixels; the true angles are published beside them.
+            angles = pixel_run_saccade_angles(
+                run_dir, self.store.recording_path(project_id, recording_id)
+            )
+            if angles is not None:
+                saccade_amplitudes_deg, saccade_peak_velocities_deg_s = angles
+        elif saccade_amplitude_unit == saccade_peak_velocity_unit == "vendor_raw":
+            gaze_path = self.store.recording_path(project_id, recording_id) / "gaze_samples.parquet"
+            try:
+                in_degrees = self._vendor_values_in_degrees(pq.read_schema(gaze_path))
+            except (OSError, pa.ArrowException):
+                in_degrees = False
+            if in_degrees:
+                # Already angular: only the unit was missing from the run's table.
+                saccade_amplitudes_deg = list(saccade_amplitudes)
+                saccade_peak_velocities_deg_s = list(saccade_peak_velocities)
+
+        preprocessing_counts: dict[str, int] | None = None
+        if input_kind == "preprocessed" and input_preprocess_run_id:
+            try:
+                metrics = PreprocessingQualityMetrics.model_validate_json(
+                    (
+                        self.derived_store.preprocessing_run_dir(
+                            project_id, recording_id, input_preprocess_run_id
+                        )
+                        / "quality_metrics.json"
+                    ).read_text(encoding="utf-8")
+                )
+                preprocessing_counts = {
+                    "excluded": metrics.excluded_samples,
+                    "interpolated": metrics.interpolated_samples,
+                }
+                # Runs from before this count existed cannot say how many changed.
+                if "smoothed_samples" in metrics.model_fields_set:
+                    preprocessing_counts["smoothed"] = metrics.smoothed_samples
+            except (OSError, ValueError):
+                preprocessing_counts = None
 
         return EventRunQASummary(
             project_id=request.project_id,
             recording_id=request.recording_id,
             event_run_id=request.event_run_id,
+            preprocessing_counts=preprocessing_counts,
             algorithm_id=manifest.get("detector_id") or manifest.get("algorithm_id", "unknown"),
             algorithm_version=manifest.get("detector_version") or manifest.get("algorithm_version", "unknown"),
             input_data_kind=input_kind,
@@ -1312,6 +1427,15 @@ class EventService:
             saccade_amplitude_unit=saccade_amplitude_unit,
             saccade_peak_velocities=saccade_peak_velocities[:5000],
             saccade_peak_velocity_unit=saccade_peak_velocity_unit,
+        )
+
+    @staticmethod
+    def _vendor_values_in_degrees(schema: pa.Schema) -> bool:
+        """Whether the import recorded the device values as deg and deg/s."""
+        metadata = schema.metadata or {}
+        return (
+            metadata.get(b"vendor_amplitude_unit") == b"deg"
+            and metadata.get(b"vendor_velocity_unit") == b"deg/s"
         )
 
     def _native_qa_cache_key(self, gaze_path: Path) -> tuple[str, int, int] | None:
@@ -1421,16 +1545,7 @@ class EventService:
         # published under the explicit deg fields too, so the main-sequence
         # scatter labels real units instead of "vendor_raw".  Values are not
         # converted: the native fields are angular to begin with.
-        schema_metadata = table.schema.metadata or {}
-        native_amplitude_unit = (
-            schema_metadata.get(b"vendor_amplitude_unit", b"").decode("utf-8", "replace")
-        )
-        native_velocity_unit = (
-            schema_metadata.get(b"vendor_velocity_unit", b"").decode("utf-8", "replace")
-        )
-        kinematics_in_deg = (
-            native_amplitude_unit == "deg" and native_velocity_unit == "deg/s"
-        )
+        kinematics_in_deg = self._vendor_values_in_degrees(table.schema)
         rows = table.to_pylist()
         groups = list(loaded.groups)
         event_counts: dict[str, int] = Counter(group.event_type for group in groups)

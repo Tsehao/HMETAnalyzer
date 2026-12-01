@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPoint, QRect, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QResizeEvent
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QToolTip, QWidget
@@ -22,6 +22,8 @@ _PANEL_PAD_X = 12
 _PANEL_PAD_TOP = 6
 _PANEL_GAP_Y = 12
 _CLOSE_SAFETY_MS = 220
+# Python-side guarantee that the batch fly-in overlay hides, even if the QML never reports back.
+_LAUNCH_SAFETY_MS = 4000
 _SURFACE_COLOR = QColor("#FFFFFF")
 
 
@@ -59,7 +61,9 @@ class _OverlayEventFilter(QObject):
         self._view = view
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        view = self._view
+        view = getattr(self, "_view", None)
+        if view is None:  # the window closed while the task panel was open
+            return False
         etype = event.type()
         parent_widget = view._parent_widget
 
@@ -175,6 +179,25 @@ class ShellView(QObject):
         self._log_errors("ShellAlertOverlay.qml", self.alert_overlay)
         self.alert_overlay.hide()
 
+        # Batch fly-in: transparent to the mouse, never takes focus, hidden except while it runs.
+        self.launch_overlay: QQuickWidget | None = None
+        self._launch_rect: tuple[float, float, float, float] | None = None
+        if parent_widget is not None:
+            self.launch_overlay = QQuickWidget(self.engine, parent_widget)
+            self.launch_overlay.setObjectName("qmlShellDownloadLaunch")
+            self.launch_overlay.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            self.launch_overlay.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, True)
+            self.launch_overlay.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            self.launch_overlay.setClearColor(Qt.GlobalColor.transparent)
+            self.launch_overlay.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+            self.launch_overlay.setSource(QUrl.fromLocalFile(str(shell_dir / "DownloadLaunchOverlay.qml")))
+            self._log_errors("DownloadLaunchOverlay.qml", self.launch_overlay)
+            self.launch_overlay.hide()
+        self._launch_safety = QTimer(self)
+        self._launch_safety.setSingleShot(True)
+        self._launch_safety.setInterval(_LAUNCH_SAFETY_MS)
+        self._launch_safety.timeout.connect(self._finish_launch)
+
         self._overlay_filter = _OverlayEventFilter(self)
         self._overlay_filter_installed = False
 
@@ -200,11 +223,18 @@ class ShellView(QObject):
         alert_root = self.alert_overlay.rootObject()
         if alert_root is not None and hasattr(alert_root, "closeFinished"):
             alert_root.closeFinished.connect(self._finish_hide_alert_overlay)
+        launch_root = self.launch_overlay.rootObject() if self.launch_overlay is not None else None
+        if launch_root is not None:
+            if hasattr(launch_root, "labelDone"):
+                launch_root.labelDone.connect(self._on_launch_label_done)
+            if hasattr(launch_root, "finished"):
+                launch_root.finished.connect(self._finish_launch)
 
         self.controller.collapsedChanged.connect(self._apply_sidebar_width)
         self.controller.taskCentreOpenChanged.connect(self._sync_task_popup)
         self.controller.alertChanged.connect(self._sync_alert_overlay)
         self.controller.topBarTooltipRequested.connect(self._show_top_bar_tooltip)
+        self.controller.downloadLaunchRequested.connect(self._on_download_launch)
 
         self.guide_overlay: QQuickWidget | None = None
         if guide is not None:
@@ -304,6 +334,7 @@ class ShellView(QObject):
             return
         popup_w, popup_h, pad_x, pad_top = self._panel_dimensions()
         self.task_popup.resize(popup_w, popup_h)
+        self._sync_task_popup_surface()
 
         ax, ay, aw, ah = self.controller.task_anchor
         card_w = popup_w - 2 * pad_x
@@ -400,6 +431,18 @@ class ShellView(QObject):
         self._install_overlay_filter()
         self.task_popup.show()
         self.task_popup.raise_()
+        self._sync_task_popup_surface()
+
+    def _sync_task_popup_surface(self) -> None:
+        """Keep the popup's render surface the same size as the widget.
+
+        The panel can grow while it is hidden (a batch adds many rows).  Its surface then kept
+        the old size when the popup was shown, and Qt stretched the picture to fill the widget.
+        """
+        popup = self.task_popup
+        if popup.isVisible() and popup.quickWindow().size() != popup.size():
+            QCoreApplication.sendEvent(popup, QResizeEvent(popup.size(), popup.quickWindow().size()))
+            popup.update()
 
     def _resize_alert_overlay(self) -> None:
         if self._parent_widget is not None:
@@ -432,12 +475,84 @@ class ShellView(QObject):
         self.alert_overlay.raise_()
         self.alert_overlay.setFocus()
 
+    # -- batch download fly-in ---------------------------------------------
+    def _reduce_motion(self) -> bool:
+        theme = self.engine.singletonInstance("Theme", "Theme")
+        return bool(theme.property("reduceMotion")) if theme is not None else False
+
+    def _task_button_rect(self) -> tuple[float, float, float, float] | None:
+        """The task button in top-bar coordinates (the same frame toggleTaskCentre uses)."""
+        root_obj = self.top_bar.rootObject()
+        if root_obj is None:
+            return None
+        button = root_obj.findChild(QObject, "taskCentreButton")
+        if button is None:
+            return None
+        rect = button.mapRectToScene(button.boundingRect())
+        if rect.width() <= 0 or rect.height() <= 0:
+            return None
+        return (rect.x(), rect.y(), rect.width(), rect.height())
+
+    def _on_download_launch(self, count: int, gx: float, gy: float) -> None:
+        """Fly the batch label to the task button, then open the task panel.
+
+        The top bar hidden: nothing happens. No parent view, reduce motion, or no button: the panel
+        opens at once, without animation.
+        """
+        # With a parent window, a top bar that is not visible means the chrome is hidden: do nothing.
+        if self._parent_widget is not None and not self.top_bar.isVisible():
+            return
+        rect = self._task_button_rect()
+        if rect is None:
+            self.controller.openTaskCentre(*self.controller.task_anchor)
+            return
+        if self.launch_overlay is None or self._parent_widget is None or self._reduce_motion():
+            self.controller.openTaskCentre(*rect)
+            return
+        root_obj = self.launch_overlay.rootObject()
+        if root_obj is None:
+            self.controller.openTaskCentre(*rect)
+            return
+
+        overlay = self.launch_overlay
+        overlay.setGeometry(self._parent_widget.rect())
+        bx, by, bw, bh = rect
+        top_left = self.top_bar.mapToGlobal(QPoint(int(round(bx)), int(round(by))))
+        target = overlay.mapFromGlobal(top_left)
+        start = overlay.mapFromGlobal(QPoint(int(round(gx)), int(round(gy))))
+        self._launch_rect = rect
+        root_obj.setProperty("count", int(count))
+        root_obj.setProperty("startX", float(start.x()))
+        root_obj.setProperty("startY", float(start.y()))
+        root_obj.setProperty("targetX", float(target.x()))
+        root_obj.setProperty("targetY", float(target.y()))
+        root_obj.setProperty("targetW", float(bw))
+        root_obj.setProperty("targetH", float(bh))
+        self._launch_safety.start()
+        overlay.show()
+        overlay.raise_()
+        QMetaObject.invokeMethod(root_obj, "play")
+
+    def _on_launch_label_done(self) -> None:
+        if self._launch_rect is None:
+            return
+        self.controller.openTaskCentre(*self._launch_rect)
+        if self.launch_overlay is not None:
+            self.launch_overlay.raise_()
+
+    def _finish_launch(self) -> None:
+        self._launch_safety.stop()
+        self._launch_rect = None
+        if self.launch_overlay is not None and self.launch_overlay.isVisible():
+            self.launch_overlay.hide()
+
     def set_chrome_visible(self, visible: bool) -> None:
         self.sidebar.setVisible(visible)
         self.top_bar.setVisible(visible)
         if not visible:
             self._close_safety_timer.stop()
             self._alert_close_timer.stop()
+            self._finish_launch()
             self.controller.dismissTaskCentre()
             self.controller.dismissAlert()
             self._remove_overlay_filter()

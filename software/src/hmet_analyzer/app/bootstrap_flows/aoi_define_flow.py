@@ -227,6 +227,7 @@ class AoiDefineFlowMixin:
 
         source_key = (project_id, recording_id, source_id)
         self._analysis_source_gaze_samples.pop(source_key, None)
+        self._analysis_gaze_batches.pop(source_key, None)
 
         review_page = self.analysis_workspace.aoi_review_page
         if str(getattr(review_page, "_page6_current_recording_id", "") or "") == recording_id:

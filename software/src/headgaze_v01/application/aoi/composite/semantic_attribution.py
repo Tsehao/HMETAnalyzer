@@ -14,6 +14,7 @@ from headgaze_v01.application.aoi.composite.contracts import (
 )
 from headgaze_v01.application.aoi.composite.pretrained_provider import DetectedObject
 from headgaze_v01.application.aoi.composite.source_inputs import CanonicalGazeSample
+from headgaze_v01.application.aoi.review_hint import DOMINANT_OBJECT_REASON_PREFIX
 
 
 @dataclass(frozen=True)
@@ -380,7 +381,7 @@ def map_semantic_aoi(
                 aoi_id=aoi_matches[0][0].aoi_id,
                 native_status="NOT_MATCHED",
                 native_score=best_matching_raw.avg_match_score,
-                reason=f"Dominant detection '{top_raw.raw_class}' ({top_raw.avg_match_score:.2f}) beats library match '{best_matching_raw.raw_class}' ({best_matching_raw.avg_match_score:.2f})",
+                reason=f"{DOMINANT_OBJECT_REASON_PREFIX} '{top_raw.raw_class}' ({top_raw.avg_match_score:.2f}) beats library match '{best_matching_raw.raw_class}' ({best_matching_raw.avg_match_score:.2f})",
                 raw_class=top_raw.raw_class,
             ),
         )

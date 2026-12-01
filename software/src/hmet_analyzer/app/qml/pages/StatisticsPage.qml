@@ -533,6 +533,8 @@ Item {
                                         Text {
                                             Layout.fillWidth: true
                                             text: modelData.blockingReason || ""
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
                                             color: modelData.ready ? Theme.textSecondary : root.errFg
                                             font.family: Theme.fontFamily

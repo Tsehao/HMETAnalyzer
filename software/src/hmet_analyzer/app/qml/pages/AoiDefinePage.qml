@@ -42,13 +42,46 @@ Item {
         subtitle: qsTr("Mark areas of interest on scene frames and map fixations onto them")
 
         headerActions: [
-            Row {
-                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                spacing: Theme.sp4
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("AOIS"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold; font.capitalization: Theme.groupCapitalization }
-                    Text { text: String(root.vm.aois.length); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold; font.features: { "tnum": 1 } }
+            // AOI count: a quiet framed readout, as tall as the small buttons beside it.
+            Rectangle {
+                objectName: "aoiCountReadout"
+                implicitWidth: aoiCountRow.implicitWidth + 2 * Theme.sp2
+                width: implicitWidth
+                implicitHeight: runMonitorButton.controlHeight
+                height: implicitHeight
+                radius: Theme.rMd
+                color: Theme.bgSubtle
+                border.width: 1
+                border.color: Theme.borderDefault
+
+                Row {
+                    id: aoiCountRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "layers"
+                        size: 14
+                        color: Theme.textSecondary
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("AOIS")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsControlSm
+                        font.weight: Theme.weightMedium
+                        font.capitalization: Theme.groupCapitalization
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: String(root.vm.aois.length)
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsControlSm
+                        font.weight: Theme.weightSemibold
+                        font.features: { "tnum": 1 }
+                    }
                 }
             },
             Button {
@@ -237,8 +270,9 @@ Item {
                         objectName: "aoiPhotoButton"
                         Layout.fillWidth: true
                         text: qsTr("Photo")
-                        variant: "secondary"
+                        variant: enabled ? "secondary" : "muted"
                         size: "sm"
+                        enabled: root.vm.photoAoiAvailable
                         onClicked: root.vm.newPhotoAoi()
                     }
                     Button {

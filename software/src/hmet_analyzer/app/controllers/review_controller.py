@@ -82,6 +82,7 @@ class ReviewController(QObject):
     review_fixation_commit_finished = Signal(object)  # FixationReviewCommitResult
     review_session_summary_loaded = Signal(object)  # ReviewSessionSummaryView
     review_session_published = Signal(object)  # PublishReviewSessionResult
+    review_session_publish_failed = Signal(object)  # UserError, whatever its code
     timestamp_hovered = Signal(float)   # timestamp_ms
     error_occurred = Signal(object)     # UserError
 
@@ -2896,14 +2897,14 @@ class ReviewController(QObject):
         """Publish the reviewed head as the recording's mapping record (L2)."""
         publisher = getattr(self.review_port, "publish_review_session", None)
         if not callable(publisher):
-            self.error_occurred.emit(
-                UserError(
-                    code="REVIEW_PUBLISH_UNAVAILABLE",
-                    title=self.tr("Publishing unavailable"),
-                    message=self.tr("The current review data source provides no publishing interface."),
-                    retryable=False,
-                )
+            unavailable = UserError(
+                code="REVIEW_PUBLISH_UNAVAILABLE",
+                title=self.tr("Publishing unavailable"),
+                message=self.tr("The current review data source provides no publishing interface."),
+                retryable=False,
             )
+            self.review_session_publish_failed.emit(unavailable)
+            self.error_occurred.emit(unavailable)
             return
         self._review_publish_generation += 1
         generation = self._review_publish_generation
@@ -2922,14 +2923,14 @@ class ReviewController(QObject):
 
         def failed(_task_id: str, error) -> None:
             if generation == self._review_publish_generation:
-                self.error_occurred.emit(
-                    self._as_review_error(
-                        error,
-                        code="REVIEW_PUBLISH_FAILED",
-                        title=self.tr("Cannot publish review results"),
-                        retryable=False,
-                    )
+                review_error = self._as_review_error(
+                    error,
+                    code="REVIEW_PUBLISH_FAILED",
+                    title=self.tr("Cannot publish review results"),
+                    retryable=False,
                 )
+                self.review_session_publish_failed.emit(review_error)
+                self.error_occurred.emit(review_error)
 
         if self._task_runner is None:
             try:

@@ -69,7 +69,7 @@ No model weights are committed to git. Each file's expected byte size and SHA-25
 | --- | --- | --- | --- |
 | `MASt3R_ViTLarge_BaseDecoder_512_catmlpdpt_metric.pth` (2.75 GB) | Video synchronisation | [naver/mast3r](https://github.com/naver/mast3r) | CC BY-NC-SA 4.0, non-commercial |
 | `scaled_offline.pth` | Video synchronisation (point tracking) | [facebookresearch/co-tracker](https://github.com/facebookresearch/co-tracker) | CC BY-NC 4.0, non-commercial |
-| `dinov2_vitb14_pretrain.pth` | AOI mapping (features) | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Check upstream license |
+| `dinov2_vitb14_pretrain.pth` | AOI mapping (features) | [facebookresearch/dinov2](https://github.com/facebookresearch/dinov2) | Apache-2.0 |
 | `sam2.1_hiera_tiny.pt` | Frame AOI (interactive segmentation) | [facebookresearch/sam2](https://github.com/facebookresearch/sam2) | Apache-2.0 |
 | `superpoint_v1.pth` | AOI mapping (keypoints) | [magicleap/SuperPointPretrainedNetwork](https://github.com/magicleap/SuperPointPretrainedNetwork) | Non-commercial research license, **do not redistribute** |
 | `superpoint_lightglue_v0-1_arxiv.pth` | AOI mapping (matching) | [cvg/LightGlue](https://github.com/cvg/LightGlue) | Apache-2.0 |
@@ -82,14 +82,14 @@ See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for complete license not
 **Download in-app or link offline:**
 
 1. Start HMET Analyzer and open **Settings → Model checkpoints**.
-2. For any missing weight file or third-party GitHub dependency, click **Download**, inspect the official upstream URL, license notice, and target destination in the confirmation dialog, and click **I agree** to download and verify SHA-256 automatically.
+2. Click **Batch download** at the top right, select the items you need and click **Next**. Review the terms of every selected item, tick the confirmations, and start the downloads. They run one at a time; follow, skip, stop or retry them from the task button at the top right. To download a single item, use its own **Download** button. Model weights and PyTorch are verified by SHA-256; FFmpeg and the source archives come directly from their GitHub projects without a separate checksum. Each agreement is recorded only on this computer.
 3. For air-gapped or offline environments, place downloaded weights in any folder and click **Scan folder…** or **Link…**; HMET verifies size and SHA-256 before activating each asset.
 
 The AOI page displays a **Resources incomplete** badge when optional or required weights are missing, while allowing any feature whose weights are already verified to run.
 
 ## 6. Optional: Rust kernels (`hmet_native`) and MASt3R CUDA extension
 
-- **Rust acceleration (`hmet_native`):** Speeds up I-VT event classification, preprocessing smoothing/interpolation, and AOI mask RLE/IoU geometry. Windows `.exe` builds can bundle it automatically (`build_windows_exe.py --build-native`); source users can compile it or rely on the built-in NumPy fallback. See [software/native/hmet_native/README.md](../software/native/hmet_native/README.md).
+- **Rust kernels (`hmet_native`):** Used for AOI mask RLE, bounding box/area and IoU calculations. Event detection and preprocessing do not use them. Windows `.exe` builds can bundle it automatically (`build_windows_exe.py --build-native`); source users can compile it or rely on the built-in NumPy fallback. See [software/native/hmet_native/README.md](../software/native/hmet_native/README.md).
 - **MASt3R `curope` CUDA extension:** Optional compiled kernels live under `software/materials/sync_mapping/mast3r/dust3r/croco/models/curope/setup.py` (requires CUDA toolkit and MSVC build tools). When absent, MASt3R automatically uses the slower PyTorch fallback path.
 
 ## 7. Optional: offline maps for GPS Epoch
@@ -115,6 +115,8 @@ Synchronisation and AOI mapping automatically select execution tiers from **free
 | `1.5 – 2.8 GiB` | low | YOLO and DINOv2 on GPU, LightGlue on CPU, SAM2 skipped; Photo & YOLO AOI available |
 | `2.8 – 3.6 GiB` | medium | LightGlue also on GPU; faster Photo & YOLO AOI |
 | `≥ 3.6 GiB` | medium+ / high | SAM2 on GPU; **all features enabled, including Frame AOI** |
+
+Photo AOI is temporarily unavailable at every tier, so new Photo AOIs cannot be created for now.
 
 Reference development system: Intel Core i7-12700KF, 32 GB RAM, RTX 3070 Ti (8 GB). For long recordings, prefer keyframe mode on the Sync page; dense per-sample matching across long videos is slower.
 

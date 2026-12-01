@@ -56,6 +56,9 @@ class AnalysisController(QObject):
     preprocessing_config_loaded = Signal(object)  # PreprocessingConfigView
     preprocessing_config_saved = Signal(object)   # ProvenanceView
     error_occurred = Signal(object)           # UserError
+    # Only failures of event detection: UserError, failed recording ids (empty = not started).
+    # ``error_occurred`` also carries unrelated background errors.
+    detection_failed = Signal(object, list)
     progress_changed = Signal(ProgressView)
     task_state_changed = Signal(str, object)
     task_cancelled = Signal(str)
@@ -130,6 +133,19 @@ class AnalysisController(QObject):
     def validate_preprocessing_config(self, config: PreprocessingConfigView) -> list[UserError]:
         return self.prep_port.validate_config(config)
 
+    def _reject_detection(self, error: UserError) -> None:
+        """Report that a detection the user asked for could not start."""
+        self.error_occurred.emit(error)
+        self.detection_failed.emit(error, [])
+
+    def _emit_detection_failed(
+        self, project_id: str, error: UserError, recording_ids: list[str]
+    ) -> None:
+        """Report a failed run, unless its project is no longer open."""
+        context = self.context_mgr.current_context
+        if context is not None and context.project_id == project_id:
+            self.detection_failed.emit(error, recording_ids)
+
     def start_scoped_pipeline(self, command: EventExtractionCommand) -> TaskHandle | None:
         """Validate checked recording targets and dispatch the selected scope."""
         project_id = command.project_id
@@ -142,7 +158,7 @@ class AnalysisController(QObject):
                 self.tr("Select a project and a recording first."),
                 False,
             )
-            self.error_occurred.emit(error)
+            self._reject_detection(error)
             return None
 
         # 1. Validate detector availability (fail-closed)
@@ -155,13 +171,13 @@ class AnalysisController(QObject):
                 self.tr("Cannot get the algorithm list: {exc}").format(exc=exc),
                 False,
             )
-            self.error_occurred.emit(err)
+            self._reject_detection(err)
             return None
 
         det = next((d for d in detectors if d.algorithm_id == command.detector_id), None)
         if not det or getattr(det, "availability", "available") != "available":
             reason = getattr(det, "unavailable_reason", None) if det else self.tr("The algorithm is not registered or supported in the current environment.")
-            self.error_occurred.emit(UserError(
+            self._reject_detection(UserError(
                 "DETECTOR_UNAVAILABLE",
                 self.tr("Detector unavailable"),
                 reason or self.tr("Algorithm {detector_id} is not available in the current mode or environment.").format(detector_id=command.detector_id),
@@ -179,11 +195,11 @@ class AnalysisController(QObject):
                 self.tr("Cannot get the recording readiness: {exc}").format(exc=exc),
                 False,
             )
-            self.error_occurred.emit(err)
+            self._reject_detection(err)
             return None
 
         if not eligibility:
-            self.error_occurred.emit(UserError(
+            self._reject_detection(UserError(
                 "NO_ELIGIBLE_RECORDINGS",
                 self.tr("No ready recordings"),
                 self.tr("The current project has no usable recording data."),
@@ -200,7 +216,7 @@ class AnalysisController(QObject):
         if scope.mode == ProcessingScopeMode.SELECTED:
             recording_ids = tuple(scope.recording_ids)
             if not recording_ids:
-                self.error_occurred.emit(UserError(
+                self._reject_detection(UserError(
                     "NO_RECORDINGS_SELECTED",
                     self.tr("No runnable recordings"),
                     self.tr("Select at least one recording that contains gaze data."),
@@ -209,7 +225,7 @@ class AnalysisController(QObject):
                 return None
             non_ready = [rid for rid in recording_ids if not ready_map.get(str(rid), False)]
             if non_ready:
-                self.error_occurred.emit(UserError(
+                self._reject_detection(UserError(
                     "RECORDING_NOT_ELIGIBLE",
                     self.tr("Recording not ready"),
                     self.tr("Recording {value} has no usable gaze data.").format(value=', '.join(non_ready)),
@@ -223,7 +239,7 @@ class AnalysisController(QObject):
                     r_det = next((d for d in det_list if d.algorithm_id == command.detector_id), None)
                     if not r_det or getattr(r_det, "availability", "available") != "available":
                         reason = getattr(r_det, "unavailable_reason", None) or self.tr("Required data fields missing")
-                        self.error_occurred.emit(UserError(
+                        self._reject_detection(UserError(
                             "DETECTOR_UNAVAILABLE",
                             self.tr("Detector unavailable"),
                             self.tr("Algorithm {detector_id} is not available for recording {rid}: {reason}").format(detector_id=command.detector_id, rid=rid, reason=reason),
@@ -231,7 +247,7 @@ class AnalysisController(QObject):
                         ))
                         return None
                 except Exception as exc:
-                    self.error_occurred.emit(UserError(
+                    self._reject_detection(UserError(
                         "DETECTOR_QUERY_FAILED",
                         self.tr("Detector query failed"),
                         self.tr("Cannot check algorithm availability for recording {rid}: {exc}").format(rid=rid, exc=exc),
@@ -252,7 +268,7 @@ class AnalysisController(QObject):
                 )
                 return self._task_handles.get(batch_task_id)
 
-        self.error_occurred.emit(UserError(
+        self._reject_detection(UserError(
             "INVALID_PROCESSING_SCOPE",
             self.tr("Invalid processing scope"),
             self.tr("Select at least one recording."),
@@ -271,7 +287,7 @@ class AnalysisController(QObject):
                 self.tr("Select a recording first."),
                 False,
             )
-            self.error_occurred.emit(error)
+            self._reject_detection(error)
             return None
 
         explicit_scope = (
@@ -291,14 +307,14 @@ class AnalysisController(QObject):
                 self.tr("The recording is not selected in the current project."),
                 False,
             )
-            self.error_occurred.emit(error)
+            self._reject_detection(error)
             return None
 
         # Validate preprocessing config
         issues = self.validate_preprocessing_config(command.preprocessing_config)
         if issues:
             self.set_step_state("preprocessing", StepState.NEEDS_ATTENTION)
-            self.error_occurred.emit(issues[0])
+            self._reject_detection(issues[0])
             return None
 
         task_id = f"pipeline_{uuid4().hex}"
@@ -311,8 +327,10 @@ class AnalysisController(QObject):
         self._last_pipeline_command = frozen_command
         context_key = (frozen_command.project_id, frozen_command.recording_id)
 
-        self.set_step_state("preprocessing", StepState.RUNNING)
-        self.set_step_state("event_detection", StepState.RUNNING)
+        # Step states describe the recording on screen, which may not be the one that runs.
+        if self._context_key == context_key:
+            self.set_step_state("preprocessing", StepState.RUNNING)
+            self.set_step_state("event_detection", StepState.RUNNING)
 
         def _pipeline_fn() -> EventRunDetailView:
             def _progress(view: ProgressView) -> None:
@@ -351,15 +369,19 @@ class AnalysisController(QObject):
         def _on_failed(tid: str, err: UserError):
             self._task_handles.pop(tid, None)
             self.task_state_changed.emit(tid, TaskState.FAILED)
-            if self._context_key != context_key or not self._context_is_ready():
-                return
-            self.set_step_state("event_detection", StepState.NEEDS_ATTENTION)
-            self.error_occurred.emit(err)
+            current = self._context_key == context_key and self._context_is_ready()
+            if current:
+                self.set_step_state("event_detection", StepState.NEEDS_ATTENTION)
+                self.error_occurred.emit(err)
+            # The run may belong to a checked recording that is not on screen.
+            self._emit_detection_failed(context_key[0], err, [context_key[1]])
 
         def _on_cancelled(tid: str) -> None:
             self._task_handles.pop(tid, None)
             self.task_state_changed.emit(tid, TaskState.CANCELLED)
             self.task_cancelled.emit(tid)
+            # A cancel that arrives after the result was saved still leaves a new run.
+            self.load_visual_event_runs(*context_key)
             if self._context_key != context_key or not self._context_is_ready():
                 return
             self.set_step_state("preprocessing", StepState.READY)
@@ -384,7 +406,7 @@ class AnalysisController(QObject):
         use :meth:`start_pipeline` with an :class:`EventExtractionCommand`.
         """
         if not self._request_matches_ready_context(request):
-            self.error_occurred.emit(UserError(
+            self._reject_detection(UserError(
                 "ANALYSIS_CONTEXT_NOT_READY", self.tr("Analysis not ready"),
                 self.tr("Select a recording first."), False,
             ))
@@ -393,7 +415,7 @@ class AnalysisController(QObject):
             validation = self.event_port.validate_request(request)
         except UserError as error:
             self.set_step_state("event_detection", StepState.NEEDS_ATTENTION)
-            self.error_occurred.emit(error)
+            self._reject_detection(error)
             return None
         if not validation.valid:
             error = validation.issues[0] if validation.issues else UserError(
@@ -401,7 +423,7 @@ class AnalysisController(QObject):
                 self.tr("The current parameters or data do not meet the selected detector's requirements."), True,
             )
             self.set_step_state("event_detection", StepState.NEEDS_ATTENTION)
-            self.error_occurred.emit(error)
+            self._reject_detection(error)
             return None
 
         cmd = EventExtractionCommand(
@@ -892,7 +914,7 @@ class AnalysisController(QObject):
         source_mode: EventSourceMode = EventSourceMode.RECOMPUTE,
     ) -> str:
         if self.event_batch_service is None:
-            self.error_occurred.emit(UserError(
+            self._reject_detection(UserError(
                 "NO_BATCH_SERVICE",
                 self.tr("No batch service"),
                 self.tr("The batch processing service is not ready; batch event detection cannot start."),
@@ -982,34 +1004,41 @@ class AnalysisController(QObject):
             self._task_handles.pop(tid, None)
             self._last_batch_run_id = batch_run_id
             self._last_batch_project_id = project_id
-            self.task_state_changed.emit(tid, TaskState.SUCCEEDED)
-            self.progress_changed.emit(ProgressView(
-                task_id=tid,
-                stage=self.tr("Batch processing"),
-                completed=1,
-                total=1,
-                percent=100.0,
-                message=self.tr("Batch processing finished"),
-            ))
             batch_port = getattr(self.event_batch_service, "batch_port", None)
-            batch = (
-                batch_port.get_batch_run(project_id, batch_run_id)
-                if batch_port is not None
-                else None
+            batch = None
+            if batch_port is not None:
+                try:
+                    batch = batch_port.get_batch_run(project_id, batch_run_id)
+                except Exception as exc:  # noqa: BLE001 - the task must still end
+                    self.error_occurred.emit(exc if isinstance(exc, UserError) else UserError(
+                        "BATCH_RECORD_LOAD_FAILED",
+                        self.tr("Reading the batch result failed"),
+                        str(exc),
+                        True,
+                    ))
+            # Progress marks a task as running, so the final state is always sent last.
+            all_failed = batch is not None and batch.status == "FAILED"
+            self.task_state_changed.emit(
+                tid, TaskState.FAILED if all_failed else TaskState.SUCCEEDED
             )
             if batch is not None and batch.status in {"COMPLETED_WITH_ISSUES", "FAILED"}:
-                self.error_occurred.emit(UserError(
-                    "BATCH_COMPLETED_WITH_ISSUES"
-                    if batch.status == "COMPLETED_WITH_ISSUES"
-                    else "BATCH_FAILED",
-                    self.tr("Completed with issues")
-                    if batch.status == "COMPLETED_WITH_ISSUES"
-                    else self.tr("Batch processing failed"),
-                    self.tr("Some recordings failed and can be retried from the persisted batch result.")
-                    if batch.status == "COMPLETED_WITH_ISSUES"
-                    else self.tr("All recordings failed; review the persisted batch result and retry."),
+                failed = [r for r in batch.recording_results if r.status == "FAILED"]
+                reason = next((r.error_message for r in failed if r.error_message), "")
+                message = self.tr("{failed} of {total} recordings failed.").format(
+                    failed=len(failed), total=len(batch.recording_results)
+                )
+                error = UserError(
+                    "BATCH_FAILED" if all_failed else "BATCH_COMPLETED_WITH_ISSUES",
+                    self.tr("Batch processing failed")
+                    if all_failed
+                    else self.tr("Completed with issues"),
+                    f"{message} {reason}".strip(),
                     True,
-                ))
+                )
+                self.error_occurred.emit(error)
+                self._emit_detection_failed(
+                    project_id, error, [str(r.recording_id) for r in failed]
+                )
             _refresh_completed_batch_runs(batch_run_id)
             current = self.context_mgr.current_context
             if (
@@ -1023,6 +1052,9 @@ class AnalysisController(QObject):
             self._task_handles.pop(tid, None)
             self.task_state_changed.emit(tid, TaskState.FAILED)
             self.error_occurred.emit(error)
+            self._emit_detection_failed(project_id, error, [])
+            # Recordings finished before the failure keep their results.
+            _refresh_completed_batch_runs(tid)
 
         def _on_batch_cancelled(tid: str) -> None:
             self._task_handles.pop(tid, None)
@@ -1030,14 +1062,6 @@ class AnalysisController(QObject):
             self._last_batch_project_id = project_id
             self.task_state_changed.emit(tid, TaskState.CANCELLED)
             self.task_cancelled.emit(tid)
-            self.progress_changed.emit(ProgressView(
-                task_id=tid,
-                stage=self.tr("Batch processing"),
-                completed=1,
-                total=1,
-                percent=100.0,
-                message=self.tr("Batch processing cancelled"),
-            ))
             _refresh_completed_batch_runs(tid)
 
         self.task_state_changed.emit(task_id, TaskState.RUNNING)

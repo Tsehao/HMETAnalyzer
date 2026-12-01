@@ -13,6 +13,7 @@ Item {
     property string text: qsTr("Run detection")
     property string runState: "idle"          // idle | running | done | error
     property real progress: 0                 // 0..1, used while running
+    property bool indeterminate: false        // running without a known progress: a moving segment
     property string runningText: qsTr("Running %1%")
     property string doneText: qsTr("Done")
     property string errorText: qsTr("Run failed")
@@ -57,7 +58,18 @@ Item {
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.45
 
+    readonly property bool _unknown: indeterminate && _visual === "running"
+    property real _slide: 0                   // position of the moving segment, 0..1
+
     onRunStateChanged: _doneElapsed = false
+
+    NumberAnimation on _slide {
+        from: 0
+        to: 1
+        duration: Theme.motion.loopPulse
+        loops: Animation.Infinite
+        running: root._unknown && root.visible && !Theme.reduceMotion
+    }
 
     Timer {
         id: resetTimer
@@ -108,10 +120,13 @@ Item {
             Rectangle {
                 id: fill
                 readonly property int _inset: root._bordered ? 1 : 0
-                x: _inset
+                readonly property real _track: parent.width - 2 * _inset
+                // Reduce motion shows a still segment.
+                x: _inset + (root._unknown && !Theme.reduceMotion ? root._slide * _track * 0.7 : 0)
                 y: _inset
                 height: parent.height - 2 * _inset
-                width: root._visual === "running" ? (parent.width - 2 * _inset) * Math.max(0, Math.min(1, root.progress)) : 0
+                width: root._visual !== "running" ? 0
+                       : _track * (root._unknown ? 0.3 : Math.max(0, Math.min(1, root.progress)))
                 color: root._secondary ? Theme.primarySubtle : Theme.textOnPrimary
                 opacity: root._secondary ? 1 : 0.18
                 Behavior on width { NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
@@ -151,7 +166,10 @@ Item {
         Text {
             id: runLabel
             anchors.centerIn: parent
-            text: root.runningText.arg(Math.round(Math.max(0, Math.min(1, root.progress)) * 100))
+            // Some pages pass fixed text without a percentage.
+            text: root.runningText.indexOf("%1") >= 0
+                  ? root.runningText.arg(Math.round(Math.max(0, Math.min(1, root.progress)) * 100))
+                  : root.runningText
             opacity: 0
             color: root._fgColor
             font.family: Theme.fontFamily
