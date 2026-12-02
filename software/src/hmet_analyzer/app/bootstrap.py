@@ -39,6 +39,8 @@ from hmet_analyzer.infrastructure.qsettings_preferences_store import QSettingsAp
 from hmet_analyzer.infrastructure.v01.model_import_adapter import V01ModelImportAdapter
 from hmet_analyzer.application.services.app_settings_service import AppSettingsService
 from headgaze_v01 import HeadGazeEngine
+from headgaze_v01.api.errors import HeadGazeError
+from headgaze_v01.api.model_assets import apply_pending_pytorch
 from headgaze_v01.api.runtime import collect_core_about_metadata
 from hmet_analyzer.application.services.hardware_info_service import probe_hardware
 from hmet_analyzer.application.services.hardware_profile_service import (
@@ -87,6 +89,7 @@ from hmet_analyzer.infrastructure.v01.current_results_export_adapter import (
 )
 from hmet_analyzer.infrastructure.v01.statistics_adapter import V01StatisticsAdapter
 from hmet_analyzer.app.controllers.aoi_controller import AoiController
+from hmet_analyzer.app.controllers.photo_model_controller import PhotoModelController
 from hmet_analyzer.app.controllers.recording_batch_controller import RecordingBatchController
 from hmet_analyzer.infrastructure.v01.recording_batch_adapter import V01RecordingBatchAdapter
 from hmet_analyzer.app.controllers.aoi_tracking_controller import AoiTrackingController
@@ -122,6 +125,10 @@ from hmet_analyzer.app.bootstrap_flows._shared import (
     ProjectOpenStageEvent,
 )  # noqa: F401
 from PySide6.QtCore import QCoreApplication
+
+
+# Late enough not to compete with startup and opening the first project.
+_STARTUP_HARDWARE_CHECK_MS = 8000
 
 
 class ApplicationBootstrap(
@@ -187,6 +194,8 @@ class ApplicationBootstrap(
             model_asset_overrides=self._model_asset_overrides(),
         )
         self.engine.update_third_party_links(self._third_party_link_overrides())
+        # Must run before anything imports torch, while its files can be replaced.
+        apply_pending_pytorch()
         self.project_port = V01ProjectAdapter(self.engine)
         self.import_port = V01ImportAdapter(self.engine)
         self.data_port = V01DataAdapter(self.engine)
@@ -264,6 +273,11 @@ class ApplicationBootstrap(
             task_runner=self.task_runner,
             cancellation_factory=V01CancellationBridge,
             source_port=self.analysis_source_port,
+        )
+        self.photo_model_controller = PhotoModelController(
+            port=self.aoi_port,
+            task_runner=self.task_runner,
+            cancellation_factory=V01CancellationBridge,
         )
         self.aoi_tracking_controller = AoiTrackingController(
             port=self.aoi_port,
@@ -533,6 +547,7 @@ class ApplicationBootstrap(
             consent_recorder=self.download_consent_log.append,
         )
         self.settings_vm = settings_vm
+        settings_vm.hardwareSnapshotReady.connect(self._refresh_adaptive_profile)
         self.settings_workspace = QmlPageHost(
             None,
             QML_PAGES_DIR / "SettingsPage.qml",
@@ -616,6 +631,17 @@ class ApplicationBootstrap(
         """Forward a completed real startup stage to the splash callback."""
         if self._progress_callback is not None:
             self._progress_callback(float(fraction), text)
+
+    def project_folder(self, project_id: str) -> Path | None:
+        """Folder of a project in the open workspace, or None for an invalid id.
+
+        The project list page cannot be used for this: opening a project from
+        the Welcome page never loads that list.
+        """
+        try:
+            return Path(self.engine.project_path(project_id))
+        except HeadGazeError:
+            return None
 
     def create_aoi_photo_controller(
         self, draft_directory: str | Path, *, parent=None
@@ -710,10 +736,10 @@ class ApplicationBootstrap(
     def _probe_and_cache_hardware(self):
         """Probe once and persist the snapshot to the runtime folder.
 
-        Used as the settings workspace's hardware probe: manual refreshes
-        and the first-launch automatic probe both land here, so a successful
-        probe always refreshes the cache.  A failed probe raises into the
-        workspace worker, which keeps the previous (cached) values visible.
+        Used as the settings page's hardware check, so every successful check
+        refreshes the cache.  It runs on a background thread and must not touch
+        the interface: ``hardwareSnapshotReady`` updates the adaptive profile on
+        the GUI thread.  After a failed check the previous values stay visible.
         """
         from hmet_analyzer.application.services.hardware_info_service import (
             hardware_cache_path,
@@ -724,7 +750,6 @@ class ApplicationBootstrap(
         save_hardware_snapshot_cache(
             hardware_cache_path(self.workspace_root), snapshot
         )
-        self._refresh_adaptive_profile(snapshot)
         return snapshot
 
     def _wire_hardware_cache(self) -> None:
@@ -732,8 +757,9 @@ class ApplicationBootstrap(
 
         First launch (no runtime cache): the automatic probe starts off the
         GUI thread immediately — foreground loading is never blocked — and
-        the result renders + caches when it arrives.  Later launches read
-        the cached snapshot instantly and annotate it as cached.
+        the result renders + caches when it arrives.  Later launches show
+        the cached snapshot at once, then check again in the background,
+        because FFmpeg, PyTorch or the driver may have changed since.
         """
         from hmet_analyzer.application.services.hardware_info_service import (
             hardware_cache_path,
@@ -744,6 +770,7 @@ class ApplicationBootstrap(
         if cached is not None:
             self.settings_workspace.show_cached_hardware(cached)
             self._refresh_adaptive_profile(cached)
+            self.settings_vm.schedule_hardware_refresh(_STARTUP_HARDWARE_CHECK_MS)
             return
         self.settings_workspace.auto_refresh_hardware_when_unprobed()
 
@@ -1113,6 +1140,7 @@ class ApplicationBootstrap(
             batch_ctrl.cancel_active_batch()
         for controller in (
             self.aoi_controller,
+            self.photo_model_controller,
             self.aoi_tracking_controller,
             self.sync_preview_controller,
             self.aoi_frame_controller,

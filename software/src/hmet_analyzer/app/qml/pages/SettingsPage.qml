@@ -759,10 +759,11 @@ Item {
                             tone: "info"
                         },
                         Button {
-                            text: qsTr("Refresh probe")
+                            text: root.vm.hardwareRefreshing ? qsTr("Checking…") : qsTr("Refresh probe")
                             icon: "refresh"
                             variant: "secondary"
                             size: "sm"
+                            enabled: !root.vm.hardwareRefreshing
                             onClicked: root.vm.refreshHardware()
                         }
                     ]
@@ -1070,7 +1071,10 @@ Item {
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool isDownloading: root.vm.activeDownloadKey === modelData.item_key
-                                readonly property string queueState: modelData.present !== true
+                                // PyTorch only: the installed CPU build can be replaced by the GPU build.
+                                readonly property bool canReplace: modelData.replace_with_cuda === true
+                                readonly property bool needsDriver: modelData.needs_driver === true
+                                readonly property string queueState: modelData.present !== true || canReplace
                                     ? (root.vm.downloadQueueStates[modelData.item_key] || "") : ""
                                 width: parent.width
                                 height: libRowLayout.implicitHeight + 2 * Theme.sp2
@@ -1092,13 +1096,14 @@ Item {
                                         Row {
                                             spacing: Theme.sp2
                                             Text {
-                                                text: modelData.name || ""
+                                                text: modelData.display_name || modelData.name || ""
                                                 color: Theme.textPrimary
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: Theme.fsLabel
                                                 font.weight: Font.Medium
                                             }
                                             Badge {
+                                                visible: text !== ""
                                                 text: modelData.revision_short || ""
                                                 tone: "neutral"
                                             }
@@ -1119,6 +1124,16 @@ Item {
                                             font.pixelSize: Theme.fsMicro
                                         }
 
+                                        Text {
+                                            visible: text !== "" && !isDownloading
+                                            width: parent.width
+                                            wrapMode: Text.WordWrap
+                                            text: modelData.hint || ""
+                                            color: Theme.textSecondary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fsCaption
+                                        }
+
                                         ProgressBar {
                                             visible: isDownloading
                                             width: parent.width
@@ -1136,11 +1151,42 @@ Item {
                                               : (modelData.tone || "neutral")
                                     }
 
+                                    Button {
+                                        visible: needsDriver && !isDownloading && queueState !== "queued"
+                                        text: qsTr("Get driver")
+                                        variant: "secondary"
+                                        size: "sm"
+                                        onClicked: root.vm.openDriverPage()
+                                    }
+
+                                    Button {
+                                        visible: needsDriver && !isDownloading && queueState !== "queued"
+                                        text: root.vm.hardwareRefreshing ? qsTr("Checking…") : qsTr("Check again")
+                                        variant: "secondary"
+                                        size: "sm"
+                                        enabled: !root.vm.hardwareRefreshing && !root.vm.downloadBusy
+                                        onClicked: root.vm.refreshHardware()
+                                    }
+
+                                    Button {
+                                        id: cpuBuildButton
+                                        visible: modelData.can_use_cpu === true && !isDownloading && queueState !== "queued"
+                                        text: qsTr("Use CPU build")
+                                        variant: "secondary"
+                                        size: "sm"
+                                        enabled: !root.vm.downloadBusy && !root.vm.modelScanBusy
+                                        onClicked: {
+                                            dialog.returnItem = cpuBuildButton
+                                            root.vm.requestPytorchCpuDownload()
+                                        }
+                                    }
+
                                     // A queued row has no button of its own: the batch owns it until it finishes.
                                     Button {
                                         id: libraryDownloadButton
-                                        visible: !isDownloading && queueState !== "queued" && modelData.present !== true
-                                        text: qsTr("Download")
+                                        visible: !isDownloading && queueState !== "queued" && !needsDriver
+                                                 && (modelData.present !== true || canReplace)
+                                        text: canReplace ? qsTr("Switch to GPU build") : qsTr("Download")
                                         variant: "secondary"
                                         size: "sm"
                                         enabled: !root.vm.downloadBusy && !root.vm.modelScanBusy

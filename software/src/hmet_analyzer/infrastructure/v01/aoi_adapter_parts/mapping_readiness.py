@@ -13,6 +13,7 @@ from typing import (
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts._shared import logger
 
 from headgaze_v01.api.errors import HeadGazeError
+from headgaze_v01.api.text import CoreText
 from hmet_analyzer.application.dto.aoi import (
     AoiCompositeFixationView,
     AoiCompositePreflightView,
@@ -25,6 +26,9 @@ from hmet_analyzer.infrastructure.v01.cancellation_adapter import to_v01_cancell
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
 from hmet_analyzer.application.core_text import translate_core
 from PySide6.QtCore import QCoreApplication
+
+# Same English text as the planner's photo warning (headgaze_v01 plan_service.py).
+_CORE_PHOTO_LEFT_OUT = "Photo AOI '{name}' was left out: {state}"
 
 
 class MappingReadinessMixin:
@@ -219,10 +223,28 @@ class MappingReadinessMixin:
             if strategy_counts.get("REFERENCE_V3", 0) > 0:
                 summary_parts.append(QCoreApplication.translate("MappingReadinessMixin", "Reference {value}").format(value=strategy_counts['REFERENCE_V3']))
             if strategy_counts.get("CUSTOM_YOLO_SEG", 0) > 0:
-                summary_parts.append(QCoreApplication.translate("MappingReadinessMixin", "Self-trained {value}").format(value=strategy_counts['CUSTOM_YOLO_SEG']))
+                summary_parts.append(QCoreApplication.translate("MappingReadinessMixin", "Photo YOLO {value}").format(value=strategy_counts['CUSTOM_YOLO_SEG']))
             if strategy_counts.get("PRETRAINED_YOLO", 0) > 0:
                 summary_parts.append(QCoreApplication.translate("MappingReadinessMixin", "Semantic {value}").format(value=strategy_counts['PRETRAINED_YOLO']))
             summary = " · ".join(summary_parts) if summary_parts else QCoreApplication.translate("MappingReadinessMixin", "No enabled AOI")
+
+            # Core's photo warnings are plain str after validation, so they are not translated.
+            # Rebuild them here from the excluded rows (translatable), and drop Core's copies.
+            photo_rows = [
+                row for row in preflight.excluded_bindings
+                if row.get("strategy_kind") == "CUSTOM_YOLO_SEG"
+            ]
+            core_photo_texts = {
+                str(CoreText(_CORE_PHOTO_LEFT_OUT, name=row.get("name", ""), state=row.get("status", "")))
+                for row in photo_rows
+            }
+            warnings = [str(w) for w in preflight.warnings if str(w) not in core_photo_texts]
+            warnings.extend(
+                QCoreApplication.translate(
+                    "MappingReadinessMixin", "Photo AOI '{name}' is skipped: its photo model is not ready."
+                ).format(name=row.get("name", ""))
+                for row in photo_rows
+            )
 
             return AoiCompositePreflightView(
                 ready=preflight.can_run,
@@ -238,7 +260,7 @@ class MappingReadinessMixin:
                 ),
                 model_asset_ids=tuple(preflight.model_asset_ids),
                 blocking_errors=tuple(preflight.blocking_errors),
-                warnings=tuple(preflight.warnings),
+                warnings=tuple(warnings),
                 strategy_summary=summary,
                 prepared_scope=preflight.model_dump(),
                 message="; ".join(preflight.blocking_errors) if preflight.blocking_errors else "",

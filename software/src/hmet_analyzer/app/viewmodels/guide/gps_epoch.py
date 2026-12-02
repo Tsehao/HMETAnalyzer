@@ -27,9 +27,8 @@ GPS_EPOCH_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Switch between the tabs"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "GPS Epoch is the tab you are on. Labels goes back to the labelling page, "
-                        "Review opens the check page, and Experiment design, the fourth tab, is "
-                        "where factors and levels are defined.",
+                        "You are on GPS Epoch. Frame Epoch goes back to labelling by video frame "
+                        "and Review opens the check page.",
                     ),
                 ),
                 GuideStep(
@@ -37,9 +36,9 @@ GPS_EPOCH_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Define Factors & Levels first"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Drawing unlocks once at least one Factor and Level exist. Until then this "
-                        "panel shows a card to create them here. Afterwards it shows the Auto-bind "
-                        "target that new zones receive.",
+                        "Drawing unlocks once a factor has a level. Add them with + at the bottom "
+                        "of the Factor and Level lists in this panel. The chosen pair is the "
+                        "Auto-bind target that new zones receive.",
                     ),
                 ),
             ),

@@ -34,6 +34,10 @@ from headgaze_v01.api.contracts import (
 )
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.jobs import CancellationToken, ProgressSink
+from headgaze_v01.application.external_video_link import (
+    linked_external_video,
+    load_external_video_link,
+)
 from headgaze_v01.application.media_resolver import (
     resolve_external_video,
     stems_from_provider,
@@ -976,7 +980,13 @@ class VideoSyncService:
             else None
         )
         reason = None if action else "External/action video is missing from this recording."
+        link = load_external_video_link(recording_path)
+        link_state = "none"
+        if link is not None:
+            link_state = "linked" if linked_external_video(recording_path) is not None else "missing"
         return SyncVideoPairDTO(
+            external_video_link=link_state,
+            linked_file_name=link.file_name if link is not None else None,
             project_id=request.project_id,
             recording_id=request.recording_id,
             scene=scene,

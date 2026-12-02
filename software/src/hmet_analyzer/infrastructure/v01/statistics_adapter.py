@@ -991,6 +991,12 @@ class V01StatisticsAdapter(StatisticsPort):
                 )
 
         design = getattr(revision, "design", None) or project_design
+        if getattr(design, "design_revision_id", None) == getattr(
+            project_design, "design_revision_id", ""
+        ):
+            # Factors and levels can be added to the current design later, so a
+            # revision's own copy may lack ones that other recordings use.
+            design = project_design
         factors = tuple(
             EpochV2FactorView(
                 factor_id=str(getattr(factor, "factor_id", "") or ""),

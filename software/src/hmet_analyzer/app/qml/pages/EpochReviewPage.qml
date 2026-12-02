@@ -4,7 +4,6 @@ import HmetItems
 import Theme
 import components
 import "templates" as Templates
-import "epoch"
 
 // Workbench page 10 (Epoch › Review): dual scene video + GPS context verification
 // of auto-computed geofence intervals and manual backup intervals before publishing.
@@ -62,80 +61,61 @@ Item {
         showRecords: root.activeTab === 2
         inspectorWidth: root.activeTab === 2 ? 356 : 0
 
-        headerTabs: Tabs {
+        headerTabs: EpochModeSwitch {
             id: reviewTabs
-            model: [
-                { text: qsTr("Labels") },
-                { text: qsTr("GPS Epoch") },
-                { text: qsTr("Review") },
-                { text: qsTr("Experiment design") }
-            ]
+            active: root.vm.pageVisible
             currentIndex: root.activeTab
             onActivated: (idx) => {
-                if (idx === 0) {
+                if (idx === 0)
                     root.vm.openEpochLabels()
-                    currentIndex = root.activeTab
-                    return
-                }
-                if (idx === 1) {
+                else if (idx === 1)
                     root.vm.openGpsEpoch()
-                    currentIndex = root.activeTab
-                    return
-                }
-                root.activeTab = idx
+                else
+                    root.activeTab = idx
             }
         }
 
-        headerActions: [
-            Row {
-                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                spacing: Theme.sp3
-                visible: root.activeTab === 2
+        headerActions: RowLayout {
+            // One row, every item centred on the same line.
+            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+            spacing: Theme.sp2
 
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("STATUS"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text {
-                        text: root.vm.isFinalized ? qsTr("Published") : qsTr("Draft")
-                        color: root.vm.isFinalized ? Theme.success : Theme.textPrimary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold
+            HeaderStats {
+                visible: root.activeTab === 2
+                Layout.leftMargin: Theme.sp2
+                Layout.rightMargin: Theme.sp2
+                items: [
+                    {
+                        label: qsTr("STATUS"),
+                        value: root.vm.isFinalized ? qsTr("Published") : qsTr("Draft"),
+                        tone: root.vm.isFinalized ? "success" : ""
+                    },
+                    {
+                        label: qsTr("REVIEWED"),
+                        value: root.vm.confirmedIntervalCount + " / " + root.vm.totalIntervalCount,
+                        tone: "primary"
+                    },
+                    {
+                        label: qsTr("FLAGGED"),
+                        value: root.vm.flaggedIntervalCount,
+                        tone: root.vm.flaggedIntervalCount > 0 ? "warning" : ""
                     }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("REVIEWED"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text {
-                        text: root.vm.confirmedIntervalCount + " / " + root.vm.totalIntervalCount
-                        color: Theme.primary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold
-                        font.features: { "tnum": 1 }
-                    }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("FLAGGED"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text {
-                        text: String(root.vm.flaggedIntervalCount)
-                        color: root.vm.flaggedIntervalCount > 0 ? Theme.warning : Theme.textPrimary
-                        font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold
-                        font.features: { "tnum": 1 }
-                    }
-                }
-            },
+                ]
+            }
             Button {
                 visible: root.activeTab === 2
                 text: qsTr("← GPS Epoch")
                 variant: "secondary"
                 size: "sm"
                 onClicked: root.vm.openGpsEpoch()
-            },
+            }
             Button {
                 text: qsTr("Manage versions…")
-                icon: "folder"
-                variant: "ghost"
+                variant: "secondary"
                 size: "sm"
                 onClicked: root.vm.manageVersions()
             }
-        ]
+        }
 
         records: RecordList {
             anchors.fill: parent
@@ -566,15 +546,10 @@ Item {
                     onSeekRequested: (sec) => root.vm.seekSeconds(sec)
                 }
             }
-
-            EpochDesignTab {
-                anchors.fill: parent
-                visible: root.activeTab === 3
-                vm: root.vm
-            }
         }
 
-        // Right Inspector: 1) Interval Queue, 2) Selected Interval Verification & Edit
+        // Top: the interval queue (filling the room) and the selected interval with its
+        // factor and level. Bottom (inspectorControls): frames, nudges and review actions.
         inspector: [
             // Section 1: Interval Review Queue
             Column {
@@ -619,7 +594,7 @@ Item {
                         Text {
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            text: qsTr("No epochs computed yet for this recording. Run Compute Epochs in GPS Epoch or label intervals in Labels first.")
+                            text: qsTr("No epochs computed yet for this recording. Run Compute Epochs in GPS Epoch or label intervals in Frame Epoch first.")
                             color: "#78350F"
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -653,56 +628,72 @@ Item {
                     }
                 }
 
-                Column {
+                // The list fills the room above the selected interval and the controls.
+                Flickable {
+                    objectName: "intervalList"
+                    readonly property real freeHeight: wb.inspectorTopRoom
+                        - (intervalQueue.implicitHeight - height)
+                        - (verifyPanel.visible ? verifyPanel.height + 1 + 2 * Theme.sp4 : 0)
+                    visible: root.vm.reviewIntervals.length > 0
                     width: parent.width
-                    spacing: 5
-                    Repeater {
-                        model: root.vm.reviewIntervals
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property bool sel: String(modelData.id || "") === root.vm.selectedIntervalId
-                            width: parent.width
-                            height: 46
-                            radius: Theme.rMd
-                            color: sel ? Theme.primarySubtle : (rowHover.hovered ? Theme.bgSubtle : Theme.bgSurface)
-                            border.width: 1
-                            border.color: sel ? Theme.primaryBorder : Theme.borderDefault
+                    height: Math.max(Math.min(intervalListCol.implicitHeight, 150), freeHeight)
+                    contentWidth: width
+                    contentHeight: intervalListCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
-                            HoverHandler { id: rowHover }
-                            TapHandler { onTapped: root.vm.selectInterval(modelData.id) }
+                    Column {
+                        id: intervalListCol
+                        width: parent.width
+                        spacing: 5
+                        Repeater {
+                            model: root.vm.reviewIntervals
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool sel: String(modelData.id || "") === root.vm.selectedIntervalId
+                                width: parent.width
+                                height: 46
+                                radius: Theme.rMd
+                                color: sel ? Theme.primarySubtle : (rowHover.hovered ? Theme.bgSubtle : Theme.bgSurface)
+                                border.width: 1
+                                border.color: sel ? Theme.primaryBorder : Theme.borderDefault
 
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.sp2
-                                anchors.rightMargin: Theme.sp2
-                                spacing: 6
+                                HoverHandler { id: rowHover }
+                                TapHandler { onTapped: root.vm.selectInterval(modelData.id) }
 
-                                Rectangle { width: 8; height: 8; radius: 4; color: modelData.colorHex || "#5E9BB8" }
-                                Column {
-                                    Layout.fillWidth: true
-                                    spacing: 1
-                                    RowLayout {
-                                        width: parent.width
-                                        spacing: 4
-                                        Text {
-                                            text: (modelData.indexLabel || "") + " · " + (modelData.conditionCode || modelData.conditionName || "")
-                                            elide: Text.ElideRight
-                                            color: sel ? Theme.primary : Theme.textPrimary
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fsLabel
-                                            font.weight: Font.DemiBold
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Theme.sp2
+                                    anchors.rightMargin: Theme.sp2
+                                    spacing: 6
+
+                                    Rectangle { width: 8; height: 8; radius: 4; color: modelData.colorHex || "#5E9BB8" }
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        RowLayout {
+                                            width: parent.width
+                                            spacing: 4
+                                            Text {
+                                                text: (modelData.indexLabel || "") + " · " + (modelData.conditionCode || modelData.conditionName || "")
+                                                elide: Text.ElideRight
+                                                color: sel ? Theme.primary : Theme.textPrimary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fsLabel
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Badge { text: modelData.origin || "Manual"; tone: modelData.originTone || "neutral" }
                                         }
-                                        Badge { text: modelData.origin || "Manual"; tone: modelData.originTone || "neutral" }
+                                        Text {
+                                            text: modelData.rangeText || ""
+                                            color: Theme.textSecondary
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: 11
+                                            font.features: { "tnum": 1 }
+                                        }
                                     }
-                                    Text {
-                                        text: modelData.rangeText || ""
-                                        color: Theme.textSecondary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 11
-                                        font.features: { "tnum": 1 }
-                                    }
+                                    Badge { text: modelData.stateLabel || "Pending"; tone: modelData.stateTone || "neutral" }
                                 }
-                                Badge { text: modelData.stateLabel || "Pending"; tone: modelData.stateTone || "neutral" }
                             }
                         }
                     }
@@ -793,6 +784,14 @@ Item {
                             enabled: !root.vm.isFinalized
                             model: root.vm.factorOptions
                             currentIndex: root.optionIndexForValue(root.vm.factorOptions, root.vm.draftFactorId)
+                            manageable: true
+                            busy: root.vm.designBusy
+                            menuMinWidth: 230
+                            addLabel: qsTr("Add factor")
+                            addPlaceholder: qsTr("Factor name, e.g. Road type")
+                            removeTooltip: qsTr("Remove factor")
+                            onAddRequested: (name) => root.vm.addFactor(name, "review")
+                            onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
                             onActivated: (idx) => {
                                 const opts = root.vm.factorOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -811,9 +810,18 @@ Item {
                         }
                         Select {
                             width: parent.width
-                            enabled: !root.vm.isFinalized
+                            enabled: !root.vm.isFinalized && root.vm.draftFactorId !== ""
                             model: root.vm.draftLevelOptions
                             currentIndex: root.optionIndexForValue(root.vm.draftLevelOptions, root.vm.draftLevelId)
+                            manageable: true
+                            busy: root.vm.designBusy
+                            menuAlign: "right"
+                            menuMinWidth: 230
+                            addLabel: qsTr("Add level")
+                            addPlaceholder: qsTr("Level name, e.g. Highway")
+                            removeTooltip: qsTr("Remove level")
+                            onAddRequested: (name) => root.vm.addLevel(root.vm.draftFactorId, name, "review")
+                            onRemoveRequested: (idx) => root.vm.removeLevel(root.vm.draftFactorId, root.vm.draftLevelOptions[idx].value)
                             onActivated: (idx) => {
                                 const opts = root.vm.draftLevelOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -823,17 +831,61 @@ Item {
                     }
                 }
 
-                // Frame range steppers + quick boundary nudges
+            }
+        ]
+
+        inspectorControls: [
+            Column {
+                id: verifyControls
+                width: parent ? parent.width : 324
+                visible: root.vm.hasSelectedInterval
+                spacing: wb.controlSpacing
+
+                // Frame range steppers; the ±5 frame nudges sit on the label rows
                 RowLayout {
                     width: parent.width
                     spacing: Theme.sp2
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 3
-                        Text { text: qsTr("START FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold }
+                        spacing: wb.controlLabelGap
+                        // Label with the ±5 frame nudges on its right.
+                        RowLayout {
+                            width: parent.width
+                            spacing: 2
+                            Text { Layout.fillWidth: true; text: qsTr("START FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            Repeater {
+                                model: [-5, 5]
+                                delegate: Rectangle {
+                                    required property int modelData
+                                    width: nudgeText.implicitWidth + 8
+                                    height: 16
+                                    radius: 3
+                                    opacity: root.vm.isFinalized ? 0.45 : 1.0
+                                    color: nudgeHover.hovered && !root.vm.isFinalized ? Theme.bgHover : Theme.bgSurface
+                                    border.width: 1
+                                    border.color: Theme.borderDefault
+                                    Text {
+                                        id: nudgeText
+                                        anchors.centerIn: parent
+                                        text: (modelData > 0 ? "+" : "−") + Math.abs(modelData) + "f"
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        font.features: { "tnum": 1 }
+                                    }
+                                    HoverHandler { id: nudgeHover }
+                                    TapHandler {
+                                        enabled: !root.vm.isFinalized
+                                        onTapped: root.vm.nudgeDraftStart(modelData)
+                                    }
+                                }
+                            }
+                        }
                         Stepper {
                             width: parent.width
+                            size: "sm"
                             enabled: !root.vm.isFinalized
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
@@ -844,53 +896,49 @@ Item {
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 3
-                        Text { text: qsTr("END FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold }
+                        spacing: wb.controlLabelGap
+                        // Label with the ±5 frame nudges on its right.
+                        RowLayout {
+                            width: parent.width
+                            spacing: 2
+                            Text { Layout.fillWidth: true; text: qsTr("END FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            Repeater {
+                                model: [-5, 5]
+                                delegate: Rectangle {
+                                    required property int modelData
+                                    width: nudgeText.implicitWidth + 8
+                                    height: 16
+                                    radius: 3
+                                    opacity: root.vm.isFinalized ? 0.45 : 1.0
+                                    color: nudgeHover.hovered && !root.vm.isFinalized ? Theme.bgHover : Theme.bgSurface
+                                    border.width: 1
+                                    border.color: Theme.borderDefault
+                                    Text {
+                                        id: nudgeText
+                                        anchors.centerIn: parent
+                                        text: (modelData > 0 ? "+" : "−") + Math.abs(modelData) + "f"
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: Font.DemiBold
+                                        font.features: { "tnum": 1 }
+                                    }
+                                    HoverHandler { id: nudgeHover }
+                                    TapHandler {
+                                        enabled: !root.vm.isFinalized
+                                        onTapped: root.vm.nudgeDraftEnd(modelData)
+                                    }
+                                }
+                            }
+                        }
                         Stepper {
                             width: parent.width
+                            size: "sm"
                             enabled: !root.vm.isFinalized
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
                             value: root.vm.draftEndFrame
                             onValueModified: (v) => root.vm.setDraftEndFrame(v)
-                        }
-                    }
-                }
-
-                RowLayout {
-                    width: parent.width
-                    spacing: 6
-                    Text { text: qsTr("Nudge:"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 11 }
-                    Repeater {
-                        model: [
-                            { label: "-5f S", fn: () => root.vm.nudgeDraftStart(-5) },
-                            { label: "+5f S", fn: () => root.vm.nudgeDraftStart(5) },
-                            { label: "-5f E", fn: () => root.vm.nudgeDraftEnd(-5) },
-                            { label: "+5f E", fn: () => root.vm.nudgeDraftEnd(5) }
-                        ]
-                        delegate: Rectangle {
-                            required property var modelData
-                            Layout.fillWidth: true
-                            height: 24
-                            radius: 4
-                            opacity: root.vm.isFinalized ? 0.45 : 1.0
-                            color: nudgeHover.hovered && !root.vm.isFinalized ? Theme.bgHover : Theme.bgSubtle
-                            border.width: 1
-                            border.color: Theme.borderDefault
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
-                                font.weight: Font.DemiBold
-                                font.features: { "tnum": 1 }
-                            }
-                            HoverHandler { id: nudgeHover }
-                            TapHandler {
-                                enabled: !root.vm.isFinalized
-                                onTapped: modelData.fn()
-                            }
                         }
                     }
                 }
@@ -901,6 +949,7 @@ Item {
                     spacing: Theme.sp2
                     Button {
                         Layout.fillWidth: true; Layout.preferredWidth: 1
+                        size: "sm"
                         text: qsTr("Confirm & Next")
                         // One primary per screen: Confirm & Next leads until the review can be
                         // published, then "Confirm & Publish Epoch Review" takes over.
@@ -912,6 +961,7 @@ Item {
                     Button {
                         Layout.fillWidth: true; Layout.preferredWidth: 1
                         text: qsTr("Delete")
+                        size: "sm"
                         variant: "danger"
                         enabled: root.vm.hasSelectedInterval
                         blocked: root.vm.isFinalized
@@ -1008,5 +1058,12 @@ Item {
         vm: root.vm
         target: ({ "finalized": publishButton, "no_intervals": emptyStage })[root.vm.guardKey] || null
         placement: root.vm.guardKey === "no_intervals" ? "auto" : "left"
+    }
+
+    // A factor or level that saved work uses: list what its removal releases.
+    DesignRemovalDialog {
+        prompt: root.vm.removalPrompt
+        onConfirmed: root.vm.confirmDesignRemoval()
+        onCancelled: root.vm.cancelDesignRemoval()
     }
 }

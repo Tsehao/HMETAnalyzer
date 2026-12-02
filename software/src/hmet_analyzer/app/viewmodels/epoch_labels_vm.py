@@ -20,10 +20,8 @@ from hmet_analyzer.app.viewmodels.recording_list_model import build_recording_ro
 from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
 from hmet_analyzer.application.dto.analysis import NATIVE_EVENT_RUN_ID
 from hmet_analyzer.application.dto.epoch import (
+    EditEpochDesignCommand,
     EpochFactorAssignmentView,
-    EpochFactorView,
-    EpochLevelView,
-    SaveEpochDesignCommand,
     SaveEpochSectionCommand,
 )
 from hmet_analyzer.application.dto.sync_preview import (
@@ -71,7 +69,7 @@ class EpochLabelsViewModel(PageViewModel):
     seek_frame_requested = Signal(int)
     seek_and_play_requested = Signal(int)
     step_frames_requested = Signal(int)
-    save_design_requested = Signal(object)
+    design_edit_requested = Signal(object)  # EditEpochDesignCommand
     save_section_requested = Signal(object)
     delete_section_requested = Signal(str)
     finalize_sections_requested = Signal()
@@ -98,6 +96,8 @@ class EpochLabelsViewModel(PageViewModel):
     timelineChanged = Signal()
     overlayChanged = Signal()
     headerStateChanged = Signal()
+    designBusyChanged = Signal()
+    removalPromptChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -128,6 +128,12 @@ class EpochLabelsViewModel(PageViewModel):
         self._annotation_context_ready = False
 
         self._design: Any = None
+        # Where an added factor/level goes once saved ("draft", "zone", "review");
+        # None while no edit is pending.
+        self._design_edit_target: str | None = None
+        # A removal that saved work still uses, waiting for the user's answer.
+        self._pending_removal: Any = None
+        self._removal_prompt: dict[str, Any] = {}
         self._section_revision: Any = None
         self._revision: Any = None
         self._labels: tuple[Any, ...] = ()
@@ -891,10 +897,10 @@ class EpochLabelsViewModel(PageViewModel):
             )
         if key == "no_design":
             return (
-                self.tr("Define the experiment design first"),
+                self.tr("Add a factor first"),
                 self.tr(
-                    "Add at least one factor with a level in the Experiment design tab, "
-                    "then come back to choose this interval's condition."
+                    "Open the Factor list and use + Add factor at its bottom, then add its "
+                    "levels in the Level list. Every recording of the project shares them."
                 ),
             )
         if key == "pick_level":
@@ -926,7 +932,7 @@ class EpochLabelsViewModel(PageViewModel):
 
     def _guard_action(self, key: str) -> tuple[str, str]:
         if key == "no_design":
-            return self.tr("Open Experiment design"), "#design-tab"
+            return self.tr("Add factor"), "#add-factor"
         return super()._guard_action(key)
 
     # ------------------------------------------------------------------
@@ -1039,19 +1045,18 @@ class EpochLabelsViewModel(PageViewModel):
     def selectedLevelId(self) -> str:
         return self._selected_level_id
 
-    @Property("QVariantList", notify=designChanged)
-    def designFactors(self) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for f in self._active_factors():
-            levels = [
-                {"id": lv.level_id, "name": lv.display_name}
-                for lv in sorted(
-                    [item for item in getattr(f, "levels", ()) if getattr(item, "active", True)],
-                    key=lambda item: (getattr(item, "order", 0), getattr(item, "level_id", "")),
-                )
-            ]
-            out.append({"id": f.factor_id, "name": f.display_name, "levels": levels})
-        return out
+    @Property(int, notify=designChanged)
+    def designFactorCount(self) -> int:
+        return len(self._active_factors())
+
+    @Property(int, notify=designChanged)
+    def designLevelCount(self) -> int:
+        return sum(
+            1
+            for factor in self._active_factors()
+            for level in getattr(factor, "levels", ())
+            if getattr(level, "active", True)
+        )
 
     @Property(str, notify=designChanged)
     def designSummary(self) -> str:
@@ -1457,70 +1462,160 @@ class EpochLabelsViewModel(PageViewModel):
     def openEpochReview(self) -> None:
         self.epoch_review_requested.emit()
 
-    @Slot("QVariantList")
-    def saveDesign(self, factor_specs: list[dict[str, Any]]) -> None:
-        project_id = str(getattr(self._source, "project_id", "") or self._project_id or "")
-        if not project_id:
-            self._save_state_text = self.tr("Select a project first")
-            self.draftChanged.emit()
-            return
-        used_factor_ids = {str(f.factor_id) for f in getattr(self._design, "factors", ()) or ()}
-        used_level_ids = {
-            str(level.level_id)
-            for f in getattr(self._design, "factors", ()) or ()
-            for level in f.levels
-        }
+    # ------------------------------------------------------------------
+    # Factors and levels, edited from the drop-down lists
+    # ------------------------------------------------------------------
+    @Property(bool, notify=designBusyChanged)
+    def designBusy(self) -> bool:
+        return self._design_edit_target is not None
 
-        def unique_id(prefix: str, used: set[str]) -> str:
-            number = 1
-            while f"{prefix}_{number}" in used:
-                number += 1
-            value = f"{prefix}_{number}"
-            used.add(value)
-            return value
-
-        factors = []
-        seen_names: set[str] = set()
-        for spec in factor_specs or []:
-            name = str(spec.get("name") or "").strip()
-            level_specs = [lv for lv in spec.get("levels") or [] if str(lv.get("name") or "").strip()]
-            level_names = [str(lv.get("name")).strip().casefold() for lv in level_specs]
-            if not name or not level_specs or len(level_names) != len(set(level_names)) or name.casefold() in seen_names:
-                self._save_state_text = self.tr("Each factor needs a unique name and at least one distinct level.")
-                self.set_error(self._save_state_text)
-                self.draftChanged.emit()
-                return
-            seen_names.add(name.casefold())
-            levels = tuple(
-                EpochLevelView(
-                    level_id=str(lv.get("id") or unique_id("level", used_level_ids)),
-                    display_name=str(lv.get("name")).strip(),
-                    order=lv_idx,
-                    active=True,
-                )
-                for lv_idx, lv in enumerate(level_specs)
-            )
-            factors.append(
-                EpochFactorView(
-                    factor_id=str(spec.get("id") or unique_id("factor", used_factor_ids)),
-                    display_name=name,
-                    order=len(factors),
-                    active=True,
-                    levels=levels,
-                )
-            )
-        if not factors:
-            self._save_state_text = self.tr("Add at least one factor and level.")
-            self.set_error(self._save_state_text)
-            self.draftChanged.emit()
+    def _request_design_edit(self, target: str, action: str, *, cascade: bool = False, **fields: str) -> None:
+        if self._design_edit_target is not None:
             return
-        self.clear_error()
-        cmd = SaveEpochDesignCommand(
-            project_id=project_id,
-            expected_design_revision_id=getattr(self._design, "design_revision_id", None),
-            factors=tuple(factors),
+        project_id = str(
+            getattr(self._source, "project_id", "")
+            or self._project_id
+            or getattr(self._design, "project_id", "")
+            or ""
         )
-        self.save_design_requested.emit(cmd)
+        if not project_id:
+            self.set_error(self.tr("Select a project first"))
+            return
+        self._design_edit_target = target
+        self.designBusyChanged.emit()
+        self.design_edit_requested.emit(
+            EditEpochDesignCommand(
+                project_id=project_id,
+                action=action,
+                expected_design_revision_id=getattr(self._design, "design_revision_id", None),
+                cascade=cascade,
+                **fields,
+            )
+        )
+
+    @Slot(str, str)
+    def addFactor(self, name: str, target: str = "draft") -> None:
+        if str(name or "").strip():
+            self._request_design_edit(str(target or "draft"), "add_factor", name=str(name).strip())
+
+    @Slot(str, str, str)
+    def addLevel(self, factor_id: str, name: str, target: str = "draft") -> None:
+        if str(factor_id or "") and str(name or "").strip():
+            self._request_design_edit(
+                str(target or "draft"), "add_level", factor_id=str(factor_id), name=str(name).strip()
+            )
+
+    @Slot(str)
+    def removeFactor(self, factor_id: str) -> None:
+        if str(factor_id or ""):
+            self._request_design_edit("", "remove_factor", factor_id=str(factor_id))
+
+    @Slot(str, str)
+    def removeLevel(self, factor_id: str, level_id: str) -> None:
+        if str(factor_id or "") and str(level_id or ""):
+            self._request_design_edit(
+                "", "remove_level", factor_id=str(factor_id), level_id=str(level_id)
+            )
+
+    def _design_item_name(self, factor_id: str, level_id: str) -> str:
+        factor = next(
+            (f for f in getattr(self._design, "factors", ()) or () if f.factor_id == factor_id), None
+        )
+        if factor is None:
+            return ""
+        if not level_id:
+            return str(factor.display_name)
+        level = next((lv for lv in getattr(factor, "levels", ()) or () if lv.level_id == level_id), None)
+        return f"{factor.display_name} · {level.display_name}" if level is not None else str(factor.display_name)
+
+    def ask_design_removal(self, command: Any, usage: Any) -> None:
+        """The controller found saved work that uses the item: ask before releasing it."""
+        if self._design_edit_target is None:
+            return  # another page sharing the controller asked
+        is_factor = getattr(command, "action", "") == "remove_factor"
+        name = self._design_item_name(str(command.factor_id), "" if is_factor else str(command.level_id))
+        lines: list[str] = []
+        sections = int(getattr(usage, "sections", 0) or 0)
+        if sections:
+            lines.append(
+                self.tr("{sections} saved epoch(s) in {recordings} recording(s) use it and will be deleted.").format(
+                    sections=sections, recordings=int(getattr(usage, "recordings", 0) or 0)
+                )
+            )
+        finalized = int(getattr(usage, "finalized_recordings", 0) or 0)
+        if finalized:
+            lines.append(
+                self.tr("{count} of these recording(s) are marked complete and will be reopened as drafts.").format(
+                    count=finalized
+                )
+            )
+        zones = int(getattr(usage, "zones", 0) or 0)
+        if zones:
+            lines.append(
+                (
+                    self.tr("{count} GPS zone(s) bound to it will be unbound. Their shapes are kept.")
+                    if is_factor
+                    else self.tr("{count} GPS zone(s) bound to it will lose their level. Their shapes are kept.")
+                ).format(count=zones)
+            )
+        rules = int(getattr(usage, "rules", 0) or 0)
+        if rules:
+            lines.append(self.tr("{count} marker rule(s) that use it will be removed.").format(count=rules))
+        self._pending_removal = command
+        self._removal_prompt = {
+            "title": (
+                self.tr("Remove factor “{name}”?") if is_factor else self.tr("Remove level “{name}”?")
+            ).format(name=name),
+            "lines": lines,
+            "confirmText": self.tr("Remove and release"),
+        }
+        self.removalPromptChanged.emit()
+
+    @Property("QVariantMap", notify=removalPromptChanged)
+    def removalPrompt(self) -> dict[str, Any]:
+        return dict(self._removal_prompt)
+
+    @Slot()
+    def confirmDesignRemoval(self) -> None:
+        command = self._pending_removal
+        self._pending_removal = None
+        self._removal_prompt = {}
+        self.removalPromptChanged.emit()
+        if command is None:
+            return
+        fields = {"factor_id": str(command.factor_id)}
+        if command.action == "remove_level":
+            fields["level_id"] = str(command.level_id)
+        self._request_design_edit("", str(command.action), cascade=True, **fields)
+
+    @Slot()
+    def cancelDesignRemoval(self) -> None:
+        self._pending_removal = None
+        if self._removal_prompt:
+            self._removal_prompt = {}
+            self.removalPromptChanged.emit()
+
+    def finish_design_edit(self, result: Any) -> None:
+        """The controller's answer (``None`` when it failed); the design itself arrives separately."""
+        target = self._design_edit_target
+        if target is None:
+            return  # another page sharing the controller asked
+        self._design_edit_target = None
+        self.designBusyChanged.emit()
+        if result is None or target == "":
+            return
+        self._select_added_design_item(
+            target, str(getattr(result, "factor_id", "") or ""), str(getattr(result, "level_id", "") or "")
+        )
+
+    def _select_added_design_item(self, target: str, factor_id: str, level_id: str) -> None:
+        """Select what was just added, so it is ready to use."""
+        if target != "draft" or not factor_id:
+            return
+        if factor_id != self._selected_factor_id:
+            self.selectFactor(factor_id)
+        if level_id:
+            self.selectLevel(level_id)
 
     @Slot()
     def manageVersions(self) -> None:

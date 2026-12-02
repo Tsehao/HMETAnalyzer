@@ -29,9 +29,9 @@ from PySide6.QtCore import QCoreApplication
 PHOTO_MAX_IMAGE_SIDE_PX = 12_000
 PHOTO_MAX_IMAGE_PIXELS = 48_000_000
 PHOTO_CHECKPOINT_VERSION = 1
-# Training a small YOLO model from the photos is not built yet. An AOI saved in
-# that mode would stay untrained and be skipped by mapping, so the mode is off.
-PHOTO_YOLO_AVAILABLE = False
+# Turns photo YOLO matching on or off in the Photo window. Saving an AOI does not
+# train anything; the AOI page offers training when mapping needs a model.
+PHOTO_YOLO_AVAILABLE = True
 
 
 class PhotoMatchMode(str, Enum):
@@ -350,6 +350,13 @@ def delete_checkpoint(path: str | Path) -> None:
     Path(path).unlink(missing_ok=True)
 
 
+def default_match_mode(confirmed_count: int) -> PhotoMatchMode:
+    """Mode of a session that has not chosen one: photo-trained YOLO when the photos allow it."""
+    if match_mode_rules(confirmed_count)["allow_yolo_training"]:
+        return PhotoMatchMode.YOLO_MODEL
+    return PhotoMatchMode.EXISTING_REFERENCE
+
+
 def match_mode_rules(confirmed_count: int) -> dict[str, Any]:
     """§5.4 selection rules for the confirmed-photo count (no count gating)."""
     return {
@@ -360,9 +367,4 @@ def match_mode_rules(confirmed_count: int) -> dict[str, Any]:
         # A single photo keeps the original single-reference strategy; this
         # iteration does not extend training to one image.
         "allow_yolo_single_photo": False,
-        "small_sample_hint": (
-            QCoreApplication.translate("PhotoMatchMode", "There are few reference images; after training the model may overfit, miss or misdetect objects.")
-            if PHOTO_YOLO_AVAILABLE and 2 <= confirmed_count <= 9
-            else ""
-        ),
     }

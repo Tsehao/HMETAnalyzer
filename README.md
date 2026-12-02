@@ -6,18 +6,22 @@
 
 # HMET Analyzer
 
-HMET Analyzer (`v0.1.5-beta2`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
+HMET Analyzer (`v0.1.6-beta`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
 
 <p align="center">
   <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta welcome screen" width="860">
 </p>
 
 > [!NOTE]
-> **Beta release (`v0.1.5-beta2`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
+> **Beta release (`v0.1.6-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
 >
 > Windows 10/11 (64-bit) only.
 
 > **License:** Non-commercial research use only ([PolyForm Noncommercial 1.0.0](LICENSE)). Bundled third-party components have their own licenses, several of them non-commercial; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## What's new in v0.1.6-beta
+
+`v0.1.6-beta` brings back Photo AOI, now with a YOLO model trained on your own photos, lets you add and remove factors and levels directly on the Epoch pages (removing one that is in use asks first and releases what uses it), puts Frame Epoch, GPS Epoch and Review in one tab group, lets you pick the external video by hand on the Sync page, and fixes video playback and PyTorch build selection. See the [changelog](CHANGELOG.md).
 
 ## What's new in v0.1.5-beta
 
@@ -49,7 +53,7 @@ Previous release notes from `v0.1.4-alpha` (initial AIS/Sol import, I-VT event d
     <img src="docs/images/hmet-setup.jpg" alt="Recording setup: a head-mounted eye tracker and an external high-definition camera (Insta360 GO 3S) worn on a headband" width="760">
   </p>
 
-- **Automatic AOI mapping for driving scenes.** Define areas of interest directly on a video frame or via pretrained driving classes (reference photos are temporarily unavailable), map them across every fixation, and verify or adjust results fixation by fixation.
+- **Automatic AOI mapping for driving scenes.** Define areas of interest directly on a video frame from your own photos of the object, or via pretrained driving classes, map them across every fixation, and verify or adjust results fixation by fixation.
 
   <p align="center">
     <img src="docs/images/aoi-define.png" alt="AOI Define page: areas of interest on a scene frame, AOI library, and V3 mapping parameters" width="760">
@@ -68,10 +72,10 @@ Previous release notes from `v0.1.4-alpha` (initial AIS/Sol import, I-VT event d
 | Approach | How you define the AOI | Speed | Best for |
 | --- | --- | --- | --- |
 | **Select it on the video** (Frame AOI) | Pause on any frame and click the object. SAM2 segments it, and HMET tracks and matches it through the whole recording. | Slower | Study-specific objects (a phone, dashboard cluster, particular sign). Highest precision. |
-| **Match a reference photo** (Photo AOI, **temporarily unavailable**) | Provide photos of the object (up to 20 per AOI). HMET locates the object across frames via feature matching. | Medium | Objects you can photograph beforehand. |
+| **Use photos of the object** (Photo AOI) | Mark the object in its photos with SAM2. With two or more photos, HMET trains one YOLO model for the project's photo AOIs (a few minutes on a GPU) and you confirm it on frames from the recording; with one photo it uses feature matching. | Fast after training | Objects you can photograph or capture from the video beforehand. |
 | **Use a pretrained YOLO model** (semantic AOI) | Pick driving categories such as vehicles or traffic signs (YOLO26s trained on BDD100K). Download once in **Settings → Model checkpoints**. | Fast | Common road categories across many recordings. |
 
-Frame AOI and YOLO can run together in one project. The **Photo** button is disabled for now, so new Photo AOIs cannot be created. When multiple matches hit the same fixation, reference-based AOIs take priority over generic class detections.
+Frame, Photo and YOLO AOIs can run together in one project. When multiple matches hit the same fixation, reference-based AOIs take priority over generic class detections.
 
 ## Recommended configuration
 
@@ -85,13 +89,13 @@ Video synchronisation and AOI mapping require an **NVIDIA GPU**. Below is the re
 | GPU | NVIDIA GeForce RTX 3070 Ti, 8 GB |
 | Disk | Space for your original videos plus ~4–6 GB of model weights (and ~3 GB for PyTorch with the `.exe` installer) |
 
-A GPU with 4 GB VRAM runs YOLO (Photo AOI is temporarily unavailable); Frame AOI needs at least 3.6 GiB free VRAM. Event detection, epoch labelling, and statistical export run on CPU without a GPU. See [docs/INSTALL.md#hardware-tiers](docs/INSTALL.md#hardware-tiers) for details.
+A GPU with 4 GB VRAM runs YOLO and Photo AOI (training used about 3.1 GB in our test); Frame AOI needs at least 3.6 GiB free VRAM. Event detection, epoch labelling, and statistical export run on CPU without a GPU. See [docs/INSTALL.md#hardware-tiers](docs/INSTALL.md#hardware-tiers) for details.
 
 ## Quick start
 
 ### Option A: Windows installer (`.exe`)
 
-1. Download the `HMETAnalyzer-Setup-0.1.5-beta2` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
+1. Download the `HMETAnalyzer-Setup-0.1.6-beta` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
 2. Launch **HMET Analyzer**.
 3. Open **Settings → Model checkpoints** to download required model weights and third-party runtime dependencies inside the app (internet connection required only for this one-time download; offline linking via **Scan folder…** is also supported).
 
@@ -119,7 +123,7 @@ All documentation is available in both English and Simplified Chinese:
 
 | Document | Contents | 中文版 |
 | --- | --- | --- |
-| [Changelog](CHANGELOG.md) | Release notes for `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](CHANGELOG.zh-CN.md) |
+| [Changelog](CHANGELOG.md) | Release notes for `v0.1.6-beta`, `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](CHANGELOG.zh-CN.md) |
 | [Installation guide](docs/INSTALL.md) | Installer, source setup, PyTorch/CUDA, ffmpeg, in-app weight downloads, offline maps, hardware tiers | [安装指南](docs/INSTALL.zh-CN.md) |
 | [User guide](docs/USER_GUIDE.md) | Workflow, onboarding guide, data lineage management, supported devices, page-by-page tour | [使用指南](docs/USER_GUIDE.zh-CN.md) |
 | [Data format](docs/DATA_FORMAT.md) | HMET canonical format (`gaze_samples`, `events`, `markers`, lineage metadata) | [数据格式](docs/DATA_FORMAT.zh-CN.md) |

@@ -6,18 +6,22 @@
 
 # HMET Analyzer
 
-HMET Analyzer（`v0.1.5-beta2`）是一款离线运行的桌面软件，面向**真实驾驶等自然场景下的头戴式眼动记录分析**。它把眼动仪数据与外部高清摄像机视频、GPS 轨迹结合起来，完成数据导入、事件检测，以及 AOI 映射与人工审核、Epoch 标注等流程，最终导出可用于 SPSS、Python 或 R 的注视点统计结果。
+HMET Analyzer（`v0.1.6-beta`）是一款离线运行的桌面软件，面向**真实驾驶等自然场景下的头戴式眼动记录分析**。它把眼动仪数据与外部高清摄像机视频、GPS 轨迹结合起来，完成数据导入、事件检测，以及 AOI 映射与人工审核、Epoch 标注等流程，最终导出可用于 SPSS、Python 或 R 的注视点统计结果。
 
 <p align="center">
   <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta 欢迎页" width="860">
 </p>
 
 > [!NOTE]
-> **Beta 测试版（`v0.1.5-beta2`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入用于 AOI 掩码计算的可选 Rust 扩展、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
+> **Beta 测试版（`v0.1.6-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入用于 AOI 掩码计算的可选 Rust 扩展、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
 >
 > 仅支持 Windows 10/11（64 位）。
 
 > **许可：** 仅限非商业科研用途（[PolyForm Noncommercial 1.0.0](LICENSE)）。随附第三方组件各自适用独立许可，其中多项限制商业用途，详见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)。
+
+## v0.1.6-beta 主要更新
+
+`v0.1.6-beta` 恢复了照片 AOI，现在用你自己的照片训练 YOLO 模型来识别；可以直接在 Epoch 页面添加和删除因子与水平（删除已被使用的条目时会先询问，并一起释放用到它的内容）；Frame Epoch、GPS Epoch 和复核合成一组标签；同步页面可以手动选择外部视频；另外修复了视频播放和 PyTorch 版本选择的问题。详见[更新日志](CHANGELOG.zh-CN.md)。
 
 ## v0.1.5-beta 主要更新
 
@@ -49,7 +53,7 @@ HMET Analyzer（`v0.1.5-beta2`）是一款离线运行的桌面软件，面向**
     <img src="docs/images/hmet-setup.jpg" alt="采集设备示例：头戴式眼动仪与佩戴在头带上的外部高清相机（Insta360 GO 3S）" width="760">
   </p>
 
-- **面向驾驶场景的 AOI 自动映射。** 支持在视频帧上点击分割，或调用预训练驾驶目标检测模型（参考照片匹配暂时不可用），在整段录像上完成自动映射，随后可在审核页逐条确认与修正。
+- **面向驾驶场景的 AOI 自动映射。** 支持在视频帧上点击分割、用目标物体的照片定义，或调用预训练驾驶目标检测模型，在整段录像上完成自动映射，随后可在审核页逐条确认与修正。
 
   <p align="center">
     <img src="docs/images/aoi-define.png" alt="AOI 定义页：视频画面标注、AOI 库与 V3 映射参数" width="760">
@@ -68,10 +72,10 @@ HMET Analyzer（`v0.1.5-beta2`）是一款离线运行的桌面软件，面向**
 | 方式 | 定义方法 | 速度 | 适用场景 |
 | --- | --- | --- | --- |
 | **视频帧点选**（Frame AOI） | 暂停在任意视频帧上点击目标，由 SAM2 分割并在全视频中跟踪匹配。 | 较慢 | 研究专用物体（手机、仪表盘、特定路标），精度最高。 |
-| **参考照片匹配**（Photo AOI，**暂时不可用**） | 导入目标物体照片（每个 AOI 最多 20 张），通过特征匹配在视频中定位。 | 中等 | 适合事先可单独拍照的目标。 |
+| **用物体照片定义**（Photo AOI） | 用 SAM2 在照片上标出目标物体。有两张或更多照片时，软件为项目里的照片 AOI 训练一个 YOLO 模型（用显卡约需几分钟），在录制画面上确认后使用；只有一张照片时用特征匹配。 | 训练后较快 | 适合事先可以拍照或从视频中截图的目标。 |
 | **预训练 YOLO 模型**（语义 AOI） | 直接勾选车辆、交通标志等驾驶类别（基于 BDD100K 的 YOLO26s），在**设置 → 模型权重**中关联权重即可。 | 快 | 多条录像共有的常见交通要素。 |
 
-同一项目可以混合使用 Frame AOI 和 YOLO。**照片**按钮目前已禁用，不能新建 Photo AOI。如果有多个结果同时命中同一个注视点，以高特异度的参考匹配为准，优先于通用目标检测。
+同一项目可以混合使用 Frame、Photo 和 YOLO AOI。如果有多个结果同时命中同一个注视点，以高特异度的参考匹配为准，优先于通用目标检测。
 
 ## 推荐硬件配置
 
@@ -85,13 +89,13 @@ HMET Analyzer（`v0.1.5-beta2`）是一款离线运行的桌面软件，面向**
 | 显卡 | NVIDIA GeForce RTX 3070 Ti，8 GB |
 | 磁盘空间 | 满足原始视频存储，并额外预留约 4–6 GB 存放模型权重（使用 `.exe` 安装包时另需约 3 GB 存放 PyTorch） |
 
-4 GB 显存显卡可运行 YOLO（Photo AOI 暂时不可用）；开启 Frame AOI（SAM2）需至少 3.6 GiB 空闲显存。事件检测、Epoch 标注和统计导出仅需 CPU 即可运行。显存分档详情见 [docs/INSTALL.zh-CN.md#硬件与显存分档](docs/INSTALL.zh-CN.md#硬件与显存分档)。
+4 GB 显存显卡可运行 YOLO 和 Photo AOI（测试中训练约占用 3.1 GB）；开启 Frame AOI（SAM2）需至少 3.6 GiB 空闲显存。事件检测、Epoch 标注和统计导出仅需 CPU 即可运行。显存分档详情见 [docs/INSTALL.zh-CN.md#硬件与显存分档](docs/INSTALL.zh-CN.md#硬件与显存分档)。
 
 ## 快速开始
 
 ### 方式 A：使用 Windows `.exe` 安装包
 
-1. 前往 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.5-beta2` 安装包文件（如有分卷 `.bin` 文件，请与 `setup.exe` 放在同一目录），运行完成安装。
+1. 前往 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.6-beta` 安装包文件（如有分卷 `.bin` 文件，请与 `setup.exe` 放在同一目录），运行完成安装。
 2. 启动 **HMET Analyzer**。
 3. 打开 **设置 → 模型权重**，按提示在软件内下载模型权重与第三方组件，权重会做 SHA-256 校验（也可在离线环境下使用**扫描文件夹…**导入已下载权重）。
 
@@ -119,7 +123,7 @@ software\run_hmet.bat
 
 | 中文文档 | 内容摘要 | English |
 | --- | --- | --- |
-| [更新日志](CHANGELOG.zh-CN.md) | `v0.1.5-beta2`、`v0.1.5-beta` 与 `v0.1.4-alpha` 版本变更记录 | [Changelog](CHANGELOG.md) |
+| [更新日志](CHANGELOG.zh-CN.md) | `v0.1.6-beta`、`v0.1.5-beta2`、`v0.1.5-beta` 与 `v0.1.4-alpha` 版本变更记录 | [Changelog](CHANGELOG.md) |
 | [安装指南](docs/INSTALL.zh-CN.md) | 安装包部署、源码环境、CUDA/ffmpeg、软件内下载、离线地图与排障 | [Installation guide](docs/INSTALL.md) |
 | [使用指南](docs/USER_GUIDE.zh-CN.md) | 典型流程、新手引导、数据管理链路树、支持设备与各页面说明 | [User guide](docs/USER_GUIDE.md) |
 | [数据格式规范](docs/DATA_FORMAT.zh-CN.md) | HMET 标准表结构（`gaze_samples`、`events`、`markers`）与派生关系 | [Data format](docs/DATA_FORMAT.md) |

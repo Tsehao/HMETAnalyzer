@@ -60,6 +60,10 @@ class SyncPreviewPort(Protocol):
 
     def get_video_pair(self, project_id: str, recording_id: str) -> SyncVideoPairView: ...
 
+    def link_external_video(self, project_id: str, recording_id: str, video_path: str) -> str: ...
+
+    def unlink_external_video(self, project_id: str, recording_id: str) -> None: ...
+
     def run_alignment(
         self,
         request: SyncAlignmentRequestView,

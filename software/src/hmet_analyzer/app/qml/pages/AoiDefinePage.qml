@@ -99,8 +99,7 @@ Item {
             },
             Button {
                 text: qsTr("Manage versions…")
-                icon: "folder"
-                variant: "ghost"
+                variant: "secondary"
                 size: "sm"
                 onClicked: root.vm.manageVersions()
             }
@@ -234,6 +233,8 @@ Item {
             }
         }
 
+        // Top: the AOI library and what defining an AOI shows, stacked downwards; the
+        // list fills the room. Bottom (inspectorControls): the mapping run settings.
         inspector: [
             // Section 1: AOI library
             Column {
@@ -242,6 +243,7 @@ Item {
                 spacing: Theme.sp2
 
                 RowLayout {
+                    id: aoiLibraryHeader
                     width: parent.width
                     Text {
                         Layout.fillWidth: true
@@ -286,6 +288,7 @@ Item {
                 }
 
                 Column {
+                    id: samEditingColumn
                     width: parent.width
                     spacing: Theme.sp2
                     visible: root.vm.samEditing
@@ -318,84 +321,102 @@ Item {
                     }
                 }
 
-                Repeater {
-                    model: root.vm.aois
-                    delegate: Rectangle {
-                        id: aoiCard
-                        required property var modelData
-                        width: parent ? parent.width : 288
-                        height: 52
-                        radius: Theme.rMd
-                        color: root.vm.selectedAoiId === modelData.id ? Theme.primarySubtle : Theme.bgSurface
-                        border.width: 1
-                        border.color: root.vm.selectedAoiId === modelData.id ? Theme.primaryBorder : Theme.borderDefault
+                Flickable {
+                    id: aoiListFlick
+                    objectName: "defineAoiList"
+                    // The list fills the room above the mapping run settings.
+                    readonly property real freeHeight: wb.inspectorTopRoom
+                        - aoiLibraryHeader.height - aoiSourceRow.height - 2 * aoiLibrarySection.spacing
+                        - (samEditingColumn.visible ? samEditingColumn.height + aoiLibrarySection.spacing : 0)
+                    visible: root.vm.aois.length > 0
+                    width: parent.width
+                    height: Math.max(Math.min(aoiListCol.implicitHeight, 172), freeHeight)
+                    contentWidth: width
+                    contentHeight: aoiListCol.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
 
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.vm.selectAoi(aoiCard.modelData.id)
-                        }
+                    Column {
+                        id: aoiListCol
+                        width: parent.width
+                        spacing: Theme.sp2
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.sp2
-                            anchors.rightMargin: Theme.sp1
-                            spacing: Theme.sp2
+                        Repeater {
+                            model: root.vm.aois
+                            delegate: Rectangle {
+                                id: aoiCard
+                                required property var modelData
+                                width: aoiListCol.width
+                                height: 52
+                                radius: Theme.rMd
+                                color: root.vm.selectedAoiId === modelData.id ? Theme.primarySubtle : Theme.bgSurface
+                                border.width: 1
+                                border.color: root.vm.selectedAoiId === modelData.id ? Theme.primaryBorder : Theme.borderDefault
 
-                            Rectangle {
-                                width: 10
-                                height: 10
-                                radius: 5
-                                color: aoiCard.modelData.color
-                            }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.vm.selectAoi(aoiCard.modelData.id)
+                                }
 
-                            Column {
-                                Layout.fillWidth: true
-                                spacing: 1
                                 RowLayout {
-                                    width: parent.width
-                                    spacing: Theme.sp1
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: aoiCard.modelData.name
-                                        elide: Text.ElideRight
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fsLabel
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Badge { text: aoiCard.modelData.tag; tone: "info" }
-                                }
-                                Text {
-                                    width: parent.width
-                                    text: aoiCard.modelData.subtitle
-                                    elide: Text.ElideRight
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fsCaption
-                                }
-                            }
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Theme.sp2
+                                    anchors.rightMargin: Theme.sp1
+                                    spacing: Theme.sp2
 
-                            IconButton {
-                                icon: "x"
-                                onClicked: root.vm.deleteAoi(aoiCard.modelData.id)
+                                    Rectangle {
+                                        width: 10
+                                        height: 10
+                                        radius: 5
+                                        color: aoiCard.modelData.color
+                                    }
+
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        RowLayout {
+                                            width: parent.width
+                                            spacing: Theme.sp1
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: aoiCard.modelData.name
+                                                elide: Text.ElideRight
+                                                color: Theme.textPrimary
+                                                font.family: Theme.fontFamily
+                                                font.pixelSize: Theme.fsLabel
+                                                font.weight: Font.DemiBold
+                                            }
+                                            Badge { text: aoiCard.modelData.tag; tone: "info" }
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            text: aoiCard.modelData.subtitle
+                                            elide: Text.ElideRight
+                                            color: Theme.textMuted
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fsCaption
+                                        }
+                                    }
+
+                                    IconButton {
+                                        icon: "x"
+                                        onClicked: root.vm.deleteAoi(aoiCard.modelData.id)
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            },
+            }
+        ]
 
-            Rectangle {
-                width: parent ? parent.width : 288
-                height: 1
-                color: Theme.borderDefault
-            },
-
-            // Section 2: Mapping run
+        inspectorControls: [
+            // Mapping run settings
             Column {
                 id: mappingParamsSection
                 width: parent ? parent.width : 288
-                spacing: Theme.sp3
+                spacing: wb.controlSpacing
 
                 RowLayout {
                     width: parent.width
@@ -404,7 +425,7 @@ Item {
                         text: qsTr("Mapping run")
                         color: Theme.textPrimary
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsSection
+                        font.pixelSize: Theme.fsLabel
                         font.weight: Font.DemiBold
                     }
                     Badge {
@@ -419,10 +440,11 @@ Item {
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 4
+                        spacing: wb.controlLabelGap
                         Text { text: qsTr("Frame coverage"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
                             width: parent.width
+                            size: "sm"
                             model: ["25%", "50%", "100%"]
                             currentIndex: root.vm.coverageModeIndex
                             onActivated: (idx) => root.vm.setCoverageModeIndex(idx)
@@ -431,10 +453,11 @@ Item {
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 4
+                        spacing: wb.controlLabelGap
                         Text { text: qsTr("Candidates per frame"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Stepper {
                             width: parent.width
+                            size: "sm"
                             from: 1
                             to: 16
                             value: root.vm.shortlistMax
@@ -449,10 +472,11 @@ Item {
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 4
+                        spacing: wb.controlLabelGap
                         Text { text: qsTr("Minimum match score"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Stepper {
                             width: parent.width
+                            size: "sm"
                             from: 0.1
                             to: 0.99
                             stepSize: 0.05
@@ -464,10 +488,11 @@ Item {
                     Column {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        spacing: 4
+                        spacing: wb.controlLabelGap
                         Text { text: qsTr("Lead margin"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Stepper {
                             width: parent.width
+                            size: "sm"
                             from: 0.0
                             to: 0.5
                             stepSize: 0.02
@@ -481,7 +506,7 @@ Item {
         ]
 
         inspectorFooter: Item {
-            y: Theme.sp3
+            y: Theme.sp2
             width: wb.inspectorWidth - 1
             height: footerCol.implicitHeight
             Column {
@@ -570,6 +595,11 @@ Item {
         onCancelled: root.vm.dismissSlowWarning()
         onContinued: root.vm.confirmSlowAction()
         onPrimaryActionClicked: root.vm.switchToYoloFromWarning()
+    }
+
+    // Photo model check before mapping (training, review, failures). Phases come from the ViewModel.
+    PhotoModelDialog {
+        vm: root.vm
     }
 
     // Onboarding tour anchors (app/viewmodels/guide/aoi_define.py).

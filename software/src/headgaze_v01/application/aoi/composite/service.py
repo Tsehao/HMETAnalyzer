@@ -8,7 +8,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Collection, Mapping, Optional, Sequence
+from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 import numpy as np
 
@@ -25,15 +25,26 @@ from headgaze_v01.application.aoi.composite.contracts import (
 )
 from headgaze_v01.application.aoi.composite.legacy_strategy_adapter import (
     apply_min_score_floor,
-    run_custom_strategy,
     run_reference_strategy,
 )
+from headgaze_v01.application.aoi.composite.photo_yolo_strategy import (
+    PHOTO_MODEL_ASSET_ID,
+    PhotoDetections,
+    PhotoSample,
+    detect_photo_objects,
+    score_fixation,
+)
+from headgaze_v01.application.aoi.photo_yolo.contracts import PhotoModelManifest, PhotoModelRef
+from headgaze_v01.application.aoi.photo_yolo.cuda_cache import release_cuda_cache
+from headgaze_v01.application.aoi.photo_yolo.service import PhotoYoloService
 from headgaze_v01.application.aoi.composite.model_registry import (
+    PretrainedModelInfo,
     PretrainedYoloModelRegistry,
 )
 from headgaze_v01.application.aoi.composite.plan_service import AoiExecutionPlanner
 from headgaze_v01.application.aoi.composite.pretrained_provider import (
     DetectedFrame,
+    DetectedObject,
     PretrainedYoloProvider,
     build_detection_cache_key,
 )
@@ -127,7 +138,7 @@ def _plan_detection_frames(
 # cost has not been measured.
 _PASS_PROGRESS_WEIGHTS: dict[AoiStrategyKind, float] = {
     AoiStrategyKind.REFERENCE_V3: 1.0,
-    AoiStrategyKind.CUSTOM_YOLO_SEG: 1.0,
+    AoiStrategyKind.CUSTOM_YOLO_SEG: 0.08,
     AoiStrategyKind.PRETRAINED_YOLO: 0.08,
 }
 
@@ -154,6 +165,46 @@ def _fixation_progress_units(
     return min(max(0, done_units), total_units), total_units
 
 
+def _photo_model_info(ref: PhotoModelRef) -> PretrainedModelInfo:
+    """Snapshot entry for the photo model used by one run (never registered as a generic model)."""
+    return PretrainedModelInfo(
+        asset_id=PHOTO_MODEL_ASSET_ID,
+        name=f"Photo YOLO {ref.revision_id}",
+        task="segment",
+        revision=ref.revision_id,
+        checkpoint_rel_path="",
+        class_names=tuple(sorted(ref.class_ids)),
+        description=f"Trained on this project's photo AOIs ({ref.method_version})",
+    )
+
+
+def _photo_detected_frames(detections: PhotoDetections) -> list[DetectedFrame]:
+    """frame_objects entries for the photo detections; a frame can also appear for the generic detector."""
+    frames: list[DetectedFrame] = []
+    for frame_idx in sorted(detections.objects_by_frame):
+        objects = detections.objects_by_frame[frame_idx]
+        if not objects:
+            continue
+        frames.append(
+            DetectedFrame(
+                frame_idx=frame_idx,
+                objects=tuple(
+                    DetectedObject(
+                        object_id=obj.object_id,
+                        class_name=obj.aoi_id,
+                        class_id=obj.class_id,
+                        confidence=obj.confidence,
+                        bbox_xyxy=obj.bbox_xyxy or (0.0, 0.0, 0.0, 0.0),
+                        geometry_kind="MASK",
+                        mask_rle=obj.mask_rle,
+                    )
+                    for obj in objects
+                ),
+            )
+        )
+    return frames
+
+
 class CompositeAoiMappingService:
     """Coordinates multi-strategy mapping execution with fail-closed transactions."""
 
@@ -164,13 +215,18 @@ class CompositeAoiMappingService:
         v3_service: Optional[WeightedMappingV3Service] = None,
         model_registry: Optional[PretrainedYoloModelRegistry] = None,
         pretrained_provider: Optional[PretrainedYoloProvider] = None,
+        photo_service: Optional[PhotoYoloService] = None,
+        photo_detector_factory: Optional[Callable[[PhotoModelManifest, Path], Any]] = None,
     ) -> None:
         self._store = store
         self._library_service = library_service
         self._v3_service = v3_service
         self._model_registry = model_registry or PretrainedYoloModelRegistry()
         self._pretrained_provider = pretrained_provider or PretrainedYoloProvider()
-        self._planner = AoiExecutionPlanner(store, library_service)
+        self._photo_service = photo_service
+        # Tests inject a fake detector here; production loads the trained model.
+        self._photo_detector_factory = photo_detector_factory
+        self._planner = AoiExecutionPlanner(store, library_service, photo_service)
         self._input_loader = CompositeSourceInputLoader(store)
 
     def prepare(
@@ -258,14 +314,16 @@ class CompositeAoiMappingService:
                 if f.has_valid_gaze
             )
 
-        # Fail closed if the plan requires V3/Custom execution but no V3 service was provided.
-        if (
-            AoiStrategyKind.REFERENCE_V3 in plan.strategies
-            or AoiStrategyKind.CUSTOM_YOLO_SEG in plan.strategies
-        ) and self._v3_service is None:
+        # Fail closed if the plan requires V3 execution but no V3 service was provided.
+        if AoiStrategyKind.REFERENCE_V3 in plan.strategies and self._v3_service is None:
             raise HeadGazeError(
                 ErrorCode.INVALID_ARGUMENT,
-                "WeightedMappingV3Service is required to execute REFERENCE_V3 or CUSTOM_YOLO_SEG strategies.",
+                "WeightedMappingV3Service is required to execute REFERENCE_V3 strategies.",
+            )
+        if AoiStrategyKind.CUSTOM_YOLO_SEG in plan.strategies and plan.photo_model is None:
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                "The plan has photo AOIs but no frozen photo model revision. Prepare the plan again.",
             )
 
         # Progress is reported in fixation units across every pass that will run.
@@ -334,28 +392,23 @@ class CompositeAoiMappingService:
                 strategy_evidences_by_fixation.setdefault(fid, []).append(ev)
                 all_evidences.append(ev)
 
-        # B) Custom Strategy
-        if AoiStrategyKind.CUSTOM_YOLO_SEG in plan.strategies and self._v3_service is not None:
+        # B) Photo YOLO strategy (CUSTOM_YOLO_SEG bindings)
+        photo_detections: Optional[PhotoDetections] = None
+        if AoiStrategyKind.CUSTOM_YOLO_SEG in plan.strategies:
             if _is_cancellation_requested(cancellation):
                 raise HeadGazeError(ErrorCode.JOB_CANCELLED, "Mapping was cancelled.")
-            custom_result = run_custom_strategy(
-                self._v3_service,
-                plan.project_id,
-                plan.recording_id,
+            photo_evidences, photo_detections = self._run_photo_pass(
                 plan,
-                parent_run_id,
-                target_fixation_ids=v3_mappable_target_ids,
+                inputs,
+                all_target_fixations,
+                frame_fetcher=frame_fetcher,
                 cancellation=cancellation,
-                progress=_pass_progress(pass_index_by_kind[AoiStrategyKind.CUSTOM_YOLO_SEG], CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Custom model"))),
+                progress=_pass_progress(
+                    pass_index_by_kind[AoiStrategyKind.CUSTOM_YOLO_SEG],
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Photo YOLO detection")),
+                ),
             )
-            if custom_result.child_run_id:
-                child_runs["CUSTOM_YOLO_SEG"] = {
-                    "run_id": custom_result.child_run_id,
-                    "strategy": "CUSTOM_YOLO_SEG",
-                    "status": "COMPLETED",
-                }
-            for ev in custom_result.evidences:
-                ev = apply_min_score_floor(ev, plan.config.custom_min_score)
+            for ev in photo_evidences:
                 fid = ev.fixation_key[3]
                 strategy_evidences_by_fixation.setdefault(fid, []).append(ev)
                 all_evidences.append(ev)
@@ -577,18 +630,24 @@ class CompositeAoiMappingService:
 
         # 6. Atomic write of parent bundle
         rec_dir = self._store.project_path(plan.project_id) / "recordings" / plan.recording_id
+        models_snapshot = list(self._model_registry.list_models())
+        frames_for_bundle = list(detected_frames_list)
+        if photo_detections is not None and plan.photo_model is not None:
+            # Photo detections stay out of the generic registry; they only appear in this run's snapshot.
+            models_snapshot.append(_photo_model_info(plan.photo_model))
+            frames_for_bundle.extend(_photo_detected_frames(photo_detections))
         write_composite_bundle(
             recording_dir=rec_dir,
             analysis_source_id=plan.analysis_source_id,
             run=run_manifest,
             plan=plan,
-            models=self._model_registry.list_models(),
+            models=models_snapshot,
             child_runs=child_runs,
             decisions=decisions,
             evidences=all_evidences,
             sample_candidates=all_sample_candidates,
             filtered_objects=filtered_objects,
-            detected_frames=detected_frames_list,
+            detected_frames=frames_for_bundle,
             fixation_items=all_target_fixations,
             fixation_positions=fixation_positions,
         )
@@ -596,3 +655,109 @@ class CompositeAoiMappingService:
         if callable(progress):
             progress(total_units, total_units, CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Done")))
         return run_manifest
+
+    def _run_photo_pass(
+        self,
+        plan: AoiExecutionPlan,
+        inputs: CompositeSourceInputs,
+        fixations: Sequence[Any],
+        *,
+        frame_fetcher: Optional[Any],
+        cancellation: Any | None,
+        progress: Any | None,
+    ) -> tuple[list[StrategyFixationEvidence], PhotoDetections]:
+        """Run the frozen photo model over the target samples and score every target fixation."""
+        if frame_fetcher is None:
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Photo YOLO needs the video frames, but no frame fetcher was given.")),
+            )
+        ref = plan.photo_model
+        if ref is None or self._photo_service is None:
+            raise HeadGazeError(
+                ErrorCode.INVALID_ARGUMENT,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Photo YOLO needs the photo model service and a frozen model revision.")),
+            )
+        manifest, weights = self._photo_service.open_for_plan(plan.project_id, ref)
+        factory = self._photo_detector_factory or self._photo_service.load_detector
+
+        frames: set[int] = set()
+        points_by_frame: dict[int, list[tuple[float, float]]] = {}
+        samples_by_fixation: dict[str, list[PhotoSample]] = {}
+        for fixation in fixations:
+            items: list[PhotoSample] = []
+            for sid in inputs.fixation_to_samples.get(fixation.fixation_id, ()):
+                sample = inputs.samples_by_id.get(sid)
+                if sample is None:
+                    continue
+                valid = bool(sample.gaze_valid and sample.in_bounds)
+                items.append(
+                    PhotoSample(
+                        frame_idx=sample.frame_idx,
+                        t_us=sample.t_session_us,
+                        x=sample.x_px,
+                        y=sample.y_px,
+                        valid=valid,
+                    )
+                )
+                if valid:
+                    frames.add(sample.frame_idx)
+                    points_by_frame.setdefault(sample.frame_idx, []).append((sample.x_px, sample.y_px))
+            samples_by_fixation[fixation.fixation_id] = items
+
+        class_to_aoi = {class_id: aoi_id for aoi_id, class_id in ref.class_ids.items()}
+        source_size = tuple(getattr(inputs, "image_size", (0, 0)) or (0, 0))
+        frame_progress = None
+        if callable(progress):
+            frame_progress = lambda done, total: progress(done, max(1, total), f"frame {done}/{total}")  # noqa: E731
+
+        detector = factory(manifest, weights)
+        try:
+            detections = detect_photo_objects(
+                frame_indices=sorted(frames),
+                frame_fetcher=frame_fetcher,
+                detector=detector,
+                revision_id=ref.revision_id,
+                class_to_aoi=class_to_aoi,
+                points_by_frame=points_by_frame,
+                source_size=source_size if source_size[0] > 0 and source_size[1] > 0 else None,
+                cancellation_check=lambda: _is_cancellation_requested(cancellation),
+                progress=frame_progress,
+            )
+        finally:
+            # Drop the only reference, then release unused cache blocks.
+            del detector
+            release_cuda_cache()
+
+        logger.info(
+            "photo_yolo_pass recording=%s frames=%d unreadable_frames=%d",
+            plan.recording_id,
+            len(frames),
+            len(detections.unreadable_frames),
+        )
+        # Parent links of the whole library: a disabled or out-of-scope middle AOI still makes a chain.
+        parent_of = {
+            aoi.aoi_id: aoi.parent_aoi_id
+            for aoi in self._library_service.list_aois(plan.project_id)
+        }
+        evidences: list[StrategyFixationEvidence] = []
+        for fixation in fixations:
+            evidences.extend(
+                score_fixation(
+                    samples_by_fixation[fixation.fixation_id],
+                    hit_at=detections.hits_at,
+                    unreadable_frames=detections.unreadable_frames,
+                    parent_of=parent_of,
+                    cutoff=plan.config.photo_yolo_min_score,
+                    fixation_key=(
+                        plan.recording_id,
+                        plan.analysis_source_id,
+                        plan.event_run_id or "default",
+                        fixation.fixation_id,
+                    ),
+                    revision_id=ref.revision_id,
+                )
+            )
+        return evidences, detections
+
+

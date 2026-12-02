@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import importlib
+import logging
 import os
+import shutil
 import sys
 import threading
+import uuid
 from pathlib import Path
 from typing import Mapping
 
+
+logger = logging.getLogger(__name__)
 
 _THIRD_PARTY_LOCK = threading.RLock()
 _THIRD_PARTY_LINK_OVERRIDES: dict[str, Path] = {}
@@ -163,20 +168,22 @@ def ensure_ffmpeg_on_path() -> Path | None:
 def ensure_torch_import_path() -> Path | None:
     """Make a downloaded PyTorch ``site-packages`` folder importable.
 
-    Candidates in order: ``HMET_TORCH_SITE``, the runtime link override for
-    ``pytorch`` (its ``site-packages`` subfolder), then
-    ``software_root()/runtime/pytorch/site-packages``. The first folder holding
-    ``torch/__init__.py`` is added to ``sys.path`` (unless torch is already
-    imported) and recorded in ``HMET_TORCH_SITE`` for subprocesses.
+    Candidates in order: the runtime link override for ``pytorch`` (its
+    ``site-packages`` subfolder), ``HMET_TORCH_SITE``, then
+    ``software_root()/runtime/pytorch/site-packages``. The override is the
+    latest download, so it wins over the copy that the packaged app finds in
+    its own folder at startup. The first folder holding ``torch/__init__.py``
+    is added to ``sys.path`` (unless torch is already imported) and recorded in
+    ``HMET_TORCH_SITE`` for subprocesses.
     """
     candidates: list[Path] = []
-    configured = os.environ.get("HMET_TORCH_SITE", "").strip()
-    if configured:
-        candidates.append(Path(configured).expanduser())
     with _THIRD_PARTY_LOCK:
         override = _THIRD_PARTY_LINK_OVERRIDES.get("pytorch")
     if override is not None:
         candidates.append(override / "site-packages")
+    configured = os.environ.get("HMET_TORCH_SITE", "").strip()
+    if configured:
+        candidates.append(Path(configured).expanduser())
     candidates.append(software_root() / "runtime" / "pytorch" / "site-packages")
 
     for candidate in candidates:
@@ -191,6 +198,128 @@ def ensure_torch_import_path() -> Path | None:
         os.environ["HMET_TORCH_SITE"] = str(resolved)
         return resolved
     return None
+
+
+_OLD_PYTORCH_PREFIX = ".hmet_old_pytorch_"
+# Loaded by every process that imports torch.
+_PYTORCH_CORE_LIBRARIES = ("c10.dll", "torch_cpu.dll", "torch_python.dll")
+
+
+def new_old_pytorch_dir(root: Path) -> Path:
+    """Return a new folder name for a replaced copy.
+
+    Startup deletes any copy with this name that could not be deleted earlier.
+    """
+    return root.with_name(f"{_OLD_PYTORCH_PREFIX}{uuid.uuid4().hex[:8]}")
+
+
+def pytorch_in_use(root: Path) -> bool:
+    """Return whether any process has loaded the PyTorch libraries in *root*.
+
+    Windows lets a folder be renamed while its libraries are loaded, so a
+    successful rename does not prove that they are free. A loaded library
+    cannot be opened for writing.
+    """
+    if sys.platform != "win32":
+        return False
+    library_dir = root / "site-packages" / "torch" / "lib"
+    for name in _PYTORCH_CORE_LIBRARIES:
+        try:
+            with (library_dir / name).open("r+b"):
+                pass
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
+def pending_pytorch_dir(root: Path) -> Path:
+    """Return where a PyTorch download waits until the next start."""
+    return root.with_name(f".hmet_pending_{root.name}")
+
+
+def has_pending_pytorch(root: Path) -> bool:
+    """Return whether a complete PyTorch download waits for the next start."""
+    site = pending_pytorch_dir(root) / "site-packages"
+    return all((site / name / "__init__.py").is_file() for name in ("torch", "torchvision"))
+
+
+def _swap_in_pending_pytorch(root: Path) -> bool:
+    if pytorch_in_use(root):
+        logger.warning("PyTorch is in use and will be replaced at a later start")
+        return False
+    old = new_old_pytorch_dir(root)
+    try:
+        # A previous swap may have stopped halfway and left no ``root``.
+        moved = root.exists()
+        if moved:
+            os.replace(root, old)
+        try:
+            os.replace(pending_pytorch_dir(root), root)
+        except OSError:
+            if moved:
+                os.replace(old, root)
+            raise
+    except OSError as error:
+        # Usually a short lock, such as a virus scan; the next start tries again.
+        logger.warning("PyTorch was not replaced: %s", type(error).__name__)
+        return False
+    logger.info("Replaced PyTorch with the newer download")
+    return True
+
+
+def _remove_old_pytorch(parents: list[Path]) -> None:
+    for parent in parents:
+        try:
+            leftovers = [
+                path
+                for path in parent.iterdir()
+                if path.name.startswith(_OLD_PYTORCH_PREFIX)
+                and path.is_dir()
+                and not path.is_symlink()
+            ]
+        except OSError:
+            continue
+        for path in leftovers:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def apply_pending_pytorch() -> bool:
+    """Put a waiting PyTorch download into place; call once at app startup.
+
+    Does nothing after torch was imported, because its files are then in use.
+    Worker processes must not call this. Replaced copies are deleted in the
+    background.
+    """
+    if "torch" in sys.modules:
+        return False
+    with _THIRD_PARTY_LOCK:
+        override = _THIRD_PARTY_LINK_OVERRIDES.get("pytorch")
+    roots = [] if override is None else [override]
+    default_root = software_root() / "runtime" / "pytorch"
+    if default_root not in roots:
+        roots.append(default_root)
+    applied = False
+    for root in roots:
+        if has_pending_pytorch(root) and _swap_in_pending_pytorch(root):
+            applied = True
+    parents = [
+        parent
+        for parent in dict.fromkeys(root.parent for root in roots)
+        if parent.is_dir() and any(parent.glob(f"{_OLD_PYTORCH_PREFIX}*"))
+    ]
+    if parents:
+        threading.Thread(
+            target=_remove_old_pytorch,
+            args=(parents,),
+            name="hmet-old-pytorch-cleanup",
+            daemon=True,
+        ).start()
+    if applied:
+        importlib.invalidate_caches()
+        ensure_torch_import_path()
+    return applied
 
 
 def prepare_ultralytics_import() -> None:

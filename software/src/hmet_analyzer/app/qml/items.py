@@ -31,6 +31,7 @@ def register_types() -> None:
     )
     from hmet_analyzer.app.qml.guide_anchor import GuideTarget
     from hmet_analyzer.app.qml.map_item import TrajectoryMapItem
+    from hmet_analyzer.app.qml.shared_state import SharedState
     from hmet_analyzer.app.qml.timeline_item import TimelineLanes
     from hmet_analyzer.app.qml.video_frame_item import VideoFrameItem
 
@@ -43,3 +44,4 @@ def register_types() -> None:
     qmlRegisterType(BarItem, QML_MODULE, QML_MAJOR, QML_MINOR, "BarItem")
     qmlRegisterType(TrajectoryMapItem, QML_MODULE, QML_MAJOR, QML_MINOR, "TrajectoryMapItem")
     qmlRegisterType(GuideTarget, QML_MODULE, QML_MAJOR, QML_MINOR, "GuideTarget")
+    qmlRegisterType(SharedState, QML_MODULE, QML_MAJOR, QML_MINOR, "SharedState")

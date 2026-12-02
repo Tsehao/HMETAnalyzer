@@ -25,6 +25,8 @@ from hmet_analyzer.application.dto.epoch import (
     EpochSectionRevisionView,
     EpochSaveState,
     EpochSpanView,
+    EditEpochDesignCommand,
+    EpochDesignUsageView,
     SaveEpochDesignCommand,
     SaveEpochSectionCommand,
 )
@@ -122,6 +124,12 @@ class EpochLabelingController(QObject):
     labels_loaded = Signal(object)
     revision_loaded = Signal(object)
     design_loaded = Signal(object)
+    design_edit_finished = Signal(object)  # EpochDesignEditView, or None when it failed
+    # A removal that saved work still uses: (EditEpochDesignCommand, EpochDesignUsageView).
+    # Emitted before design_edit_finished(None); the page asks, then resends with cascade.
+    design_removal_confirm_requested = Signal(object, object)
+    # A confirmed removal released epochs, zone bindings or marker rules (project_id).
+    design_items_released = Signal(str)
     section_revision_loaded = Signal(object)
     export_result_loaded = Signal(object)
     frame_ready = Signal(object)
@@ -158,6 +166,7 @@ class EpochLabelingController(QObject):
     _seek_failed_requested = Signal(object, int, int, int)
     _decode_finished_requested = Signal(int, int)
     _design_saved_requested = Signal(object, int)
+    _design_edit_done_requested = Signal(object, object)
     _section_revision_saved_requested = Signal(object, int)
     _section_context_refreshed_requested = Signal(object, object, int)
     _export_result_requested = Signal(object, int)
@@ -332,6 +341,7 @@ class EpochLabelingController(QObject):
         self._seek_failed_requested.connect(self._on_seek_failed)
         self._decode_finished_requested.connect(self._on_decode_finished)
         self._design_saved_requested.connect(self._on_design_saved)
+        self._design_edit_done_requested.connect(self._on_design_edit_done)
         self._section_revision_saved_requested.connect(self._on_section_revision_saved)
         self._section_context_refreshed_requested.connect(self._on_section_context_refreshed)
         self._export_result_requested.connect(self._on_export_result)
@@ -1623,11 +1633,7 @@ class EpochLabelingController(QObject):
         )
         if not matches:
             revision = None
-        design_changed = (
-            getattr(design, "design_revision_id", None)
-            != getattr(self._design, "design_revision_id", None)
-            or (design is None) != (self._design is None)
-        )
+        design_changed = design != self._design
         revision_changed = (
             (revision is None) != (self._section_revision is None)
             or getattr(revision, "epoch_revision_id", None)
@@ -1673,12 +1679,85 @@ class EpochLabelingController(QObject):
 
     def sync_external_design(self, design: Any) -> None:
         """Inherit a project-wide Factor/Level design update from a peer Epoch controller."""
-        current_id = getattr(self._design, "design_revision_id", None)
-        incoming_id = getattr(design, "design_revision_id", None)
-        if (design is None) == (self._design is None) and current_id == incoming_id:
+        # Factors and levels change without a new revision ID, so compare contents.
+        if design == self._design:
             return
         self._design = design
+        self._adopt_design_into_revision(design)
         self.design_loaded.emit(design)
+
+    def _adopt_design_into_revision(self, design: Any) -> None:
+        """Keep the loaded revision's design current after an in-place edit."""
+        revision = self._section_revision
+        if (
+            revision is not None
+            and design is not None
+            and getattr(revision.design, "design_revision_id", None) == getattr(design, "design_revision_id", "")
+        ):
+            from dataclasses import replace
+
+            self._section_revision = replace(revision, design=design)
+
+    def edit_experiment_design(self, command: EditEpochDesignCommand) -> None:
+        """Add or remove one factor or level; ``design_edit_finished`` always follows."""
+        edit = getattr(self._epoch_port, "edit_design", None)
+        pid = str(command.project_id or self._project_id or "").strip()
+        if not callable(edit) or not pid or (self._project_id and pid != self._project_id):
+            self.design_edit_finished.emit(None)
+            return
+        if str(command.project_id or "") != pid:
+            from dataclasses import replace
+
+            command = replace(command, project_id=pid)
+
+        usage_of = getattr(self._epoch_port, "design_usage", None)
+        removing = command.action in ("remove_factor", "remove_level")
+
+        def worker() -> None:
+            # Not tied to the recording generation: the design is project-wide,
+            # and the page waits for this answer to unlock its menus.
+            try:
+                if removing and not command.cascade and callable(usage_of):
+                    usage = usage_of(pid, command.factor_id, command.level_id)
+                    if getattr(usage, "in_use", False):
+                        self._design_edit_done_requested.emit(pid, (command, usage))
+                        return
+                result = edit(command)
+            except Exception as error:  # noqa: BLE001 - shown to the user
+                self._design_edit_done_requested.emit(pid, error)
+                return
+            self._design_edit_done_requested.emit(pid, (command, result))
+
+        threading.Thread(target=worker, daemon=True, name="epoch-design-edit").start()
+
+    @Slot(object, object)
+    def _on_design_edit_done(self, project_id: Any, result: Any) -> None:
+        command = None
+        if isinstance(result, tuple):
+            command, result = result
+            if isinstance(result, EpochDesignUsageView):
+                # Still in use: the page asks before anything is released.
+                self.design_removal_confirm_requested.emit(command, result)
+                self.design_edit_finished.emit(None)
+                return
+        if isinstance(result, Exception):
+            error = result if isinstance(result, UserError) else UserError(
+                "EPOCH_DESIGN_SAVE_FAILED", self.tr("Experiment design save failed"), str(result), True
+            )
+            self.error_occurred.emit(error)
+            self.design_edit_finished.emit(None)
+            return
+        if str(project_id) == str(self._project_id or project_id):
+            self._design = result.design
+            self._adopt_design_into_revision(result.design)
+            self.design_loaded.emit(result.design)
+        self.design_edit_finished.emit(result)
+        if command is not None and getattr(command, "cascade", False):
+            # Saved epochs, zones and marker rules changed on disk. The owner
+            # re-reads epochs and zones (design_items_released); rules are here.
+            if self._design is not None and self._recording_id:
+                self.load_marker_rules(str(getattr(self._design, "design_revision_id", "") or ""))
+            self.design_items_released.emit(str(project_id))
 
     def load_project_design(self, project_id: str) -> None:
         """Load the project's structured Factor/Level design even before selecting a recording."""

@@ -18,6 +18,9 @@ from headgaze_v01.application.aoi.composite.contracts import (
 )
 from headgaze_v01.application.aoi.library_service import AoiLibraryService
 from headgaze_v01.application.aoi.models import AoiModelReadiness
+from headgaze_v01.application.aoi.photo_yolo.contracts import PhotoModelRef
+from headgaze_v01.application.aoi.photo_yolo.service import PhotoYoloService
+from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 from headgaze_v01.application.aoi.reference_resolution import (
     frame_defined_source_ids,
     resolve_execution_binding,
@@ -28,9 +31,26 @@ from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 class AoiExecutionPlanner:
     """Plans and preflights composite AOI mapping execution."""
 
-    def __init__(self, store: FilesystemStore, library_service: AoiLibraryService) -> None:
+    def __init__(
+        self,
+        store: FilesystemStore,
+        library_service: AoiLibraryService,
+        photo_service: Optional[PhotoYoloService] = None,
+    ) -> None:
         self._store = store
         self._library_service = library_service
+        self._photo_service = photo_service
+
+    def _photo_status(self, project_id: str, aois: list[Any]) -> tuple[Optional[PhotoModelRef], dict[str, str]]:
+        """Frozen photo ref (READY AOIs only) and each photo AOI's state, from the same AOI list as the plan."""
+        if self._photo_service is None:
+            return None, {}
+        ref = self._photo_service.resolve_ref(project_id, aois)
+        states = {
+            row.aoi_id: row.state
+            for row in self._photo_service.status(project_id, aois).aois
+        }
+        return ref, states
 
     def _resolve_synced_source_video_sha256(
         self,
@@ -108,6 +128,13 @@ class AoiExecutionPlanner:
         excluded_reasons: dict[str, str] = {}
         blocking_errors: list[str] = []
         warnings: list[str] = []
+        photo_cache: dict[str, Any] = {}
+
+        def photo_state() -> tuple[Optional[PhotoModelRef], dict[str, str]]:
+            # Only asked when an AOI has a CUSTOM_YOLO_SEG binding; without one the photo service is never touched.
+            if "ref" not in photo_cache:
+                photo_cache["ref"], photo_cache["states"] = self._photo_status(project_id, aois)
+            return photo_cache["ref"], photo_cache["states"]
 
         # 2. Scope resolution and enablement checks
         for aoi in aois:
@@ -146,6 +173,32 @@ class AoiExecutionPlanner:
                     "reason": "NO_MATCHING_SCOPE",
                 })
                 continue
+
+            if binding.strategy_kind == AoiStrategyKind.CUSTOM_YOLO_SEG:
+                # Photo readiness comes only from the trained model's PhotoModelRef.
+                photo_ref, photo_states = photo_state()
+                if photo_ref is None or aoi.aoi_id not in photo_ref.class_ids:
+                    state = photo_states.get(aoi.aoi_id, "UNTRAINED")
+                    reason = f"BINDING_NOT_READY: {state}"
+                    excluded_reasons[aoi.aoi_id] = reason
+                    excluded_bindings.append({
+                        "aoi_id": aoi.aoi_id,
+                        "name": aoi.name,
+                        "reason": reason,
+                        "status": state,
+                        "strategy_kind": AoiStrategyKind.CUSTOM_YOLO_SEG.value,
+                    })
+                    warnings.append(
+                        CoreText(
+                            QT_TRANSLATE_NOOP("HeadGazeCore", "Photo AOI '{name}' was left out: {state}"),
+                            name=aoi.name,
+                            state=state,
+                        )
+                    )
+                    continue
+                binding = binding.model_copy(
+                    update={"status": "READY", "is_executable": True, "resolved_reference": None}
+                )
 
             if not binding.is_executable:
                 reason = f"BINDING_NOT_READY: {binding.status}"
@@ -199,13 +252,6 @@ class AoiExecutionPlanner:
                         # Legacy photo reference
                         pass
 
-        # Custom YOLO checks
-        if AoiStrategyKind.CUSTOM_YOLO_SEG in required_strategies:
-            for b in enabled_bindings:
-                if b.strategy_kind == AoiStrategyKind.CUSTOM_YOLO_SEG:
-                    if b.status != "READY":
-                        blocking_errors.append(f"Custom YOLO AOI '{b.aoi_name}' is not READY (status: {b.status}).")
-
         # Pretrained YOLO registry check (if registry provided and check_model_files enabled)
         if AoiStrategyKind.PRETRAINED_YOLO in required_strategies and model_registry is not None and check_model_files:
             for asset_id in model_asset_ids:
@@ -228,8 +274,17 @@ class AoiExecutionPlanner:
             model_asset_ids=model_asset_ids,
         )
 
+        photo_aoi_ids = {b.aoi_id for b in enabled_bindings if b.strategy_kind == AoiStrategyKind.CUSTOM_YOLO_SEG}
+        photo_model: Optional[PhotoModelRef] = None
+        photo_ref = photo_cache.get("ref")
+        if photo_ref is not None and photo_aoi_ids:
+            photo_model = photo_ref.model_copy(
+                update={"class_ids": {k: v for k, v in photo_ref.class_ids.items() if k in photo_aoi_ids}}
+            )
+
         plan = AoiExecutionPlan(
             plan_id=f"plan_{uuid.uuid4().hex[:12]}",
+            photo_model=photo_model,
             created_at_utc=datetime.now(timezone.utc).isoformat(),
             project_id=project_id,
             recording_id=recording_id,

@@ -930,6 +930,7 @@ class ProjectFlowMixin:
         self.analysis_source_port = bundle.analysis_source_port
         self.sync_preview_controller.update_port(self.sync_preview_port)
         self.aoi_controller.update_port(self.aoi_port)
+        self.photo_model_controller.update_port(self.aoi_port)
         self.aoi_tracking_controller.update_port(self.aoi_port)
         self.aoi_frame_controller.update_port(self.aoi_port)
         self.aoi_frame_controller.update_source_port(self.analysis_source_port)
@@ -987,6 +988,7 @@ class ProjectFlowMixin:
             project_name=getattr(project, "name", None),
         )
         self.state.active_project_id = project.project_id
+        self.photo_model_controller.set_active_project(project.project_id)
         # The redesigned project overview no longer exposes the legacy
         # summary setter.  Keep activation compatible with both page
         # generations; selection/opening must not fail in a Qt signal slot.

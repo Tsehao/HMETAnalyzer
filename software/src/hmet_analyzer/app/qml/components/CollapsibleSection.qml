@@ -22,7 +22,8 @@ Item {
         Item {
             id: header
             width: root.width
-            height: 36
+            // Dense: these sections live in side-panel settings trays.
+            height: 30
             activeFocusOnTab: true
             Keys.onSpacePressed: root.expanded = !root.expanded
             Keys.onReturnPressed: root.expanded = !root.expanded
@@ -77,7 +78,7 @@ Item {
             width: root.width
             clip: true
             // B7 height reveal
-            height: root.expanded ? inner.height + 8 : 0
+            height: root.expanded ? inner.height + 4 : 0
             Behavior on height {
                 NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
             }
@@ -85,9 +86,9 @@ Item {
             Column {
                 id: inner
                 x: 24
-                y: 4
+                y: 2
                 width: reveal.width - 24
-                spacing: Theme.sp2
+                spacing: 6
             }
         }
     ]

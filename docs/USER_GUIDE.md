@@ -2,7 +2,7 @@
 
 # User guide
 
-This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.1.5-beta2`).
+This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.1.6-beta`).
 
 The interface supports both **English** and **Simplified Chinese (简体中文)**, selectable at any time from **Settings → Interface**.
 
@@ -92,6 +92,7 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 <img src="images/sync.png" alt="Sync page" width="760">
 
 - Side-by-side **Scene camera** and **External camera** players with **Lock sync**, single-frame stepping, and gaze overlays.
+- If no external video is found under the recording's names, **Import external video…** on the external pane lets you choose the file once. It has to be inside the data folder, like the recordings.
 - **Time alignment:** run automatic alignment (`30 s` / `60 s` / `120 s` / `Full` range with optional drift compensation) or set manual start frames.
 - **Gaze mapping:** select an event source and project gaze/events onto the high-definition camera video using keyframe or dense spatial mapping.
 
@@ -99,14 +100,14 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 
 <img src="images/aoi-define.png" alt="AOI Define page" width="760">
 
-- **AOI Define:** create AOIs using **Frame** (SAM2 click segmentation), or **YOLO** (BDD100K driving categories; **Photo** is not available yet), tune coverage/candidate/score thresholds, and run V3 propagation across selected recordings.
+- **AOI Define:** create AOIs using **Frame** (SAM2 click segmentation), **Photo** (mark the object in its photos; two or more photos train a YOLO model that you confirm before mapping), or **YOLO** (BDD100K driving categories), tune coverage/candidate/score thresholds, and run V3 propagation across selected recordings.
 - **AOI Review:** step fixation by fixation to accept, reassign, or reject automated AOI matches; every edit is stored as a non-destructive revision while keeping original model predictions intact.
 
 ### Epoch (Labels & GPS Epoch)
 
-<img src="images/epoch.png" alt="Epoch Labels page" width="760">
+<img src="images/epoch.png" alt="Frame Epoch page" width="760">
 
-- **Labels:** manage project-wide experimental factors and levels, define start/end frames directly on the timeline, or convert imported experiment markers into intervals.
+- **Frame Epoch:** add or remove project-wide factors and levels with **+** and the minus in the Factor and Level lists, define start/end frames directly on the timeline, or convert imported experiment markers into intervals.
 
 <img src="images/gps-epoch.png" alt="GPS Epoch page" width="760">
 

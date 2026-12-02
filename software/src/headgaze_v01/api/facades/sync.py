@@ -36,6 +36,7 @@ from headgaze_v01.application.sync_frame_map import describe_frame_sync_map
 from headgaze_v01.application.relative_media_identity_service import RelativeMediaIdentityResult
 from headgaze_v01.application.video_sync_service import ConfirmedSyncArtifacts, VideoSyncService
 from headgaze_v01.application.gaze_transfer_service import GazeTransferService
+from headgaze_v01.application.external_video_link import ExternalVideoLinkService
 from headgaze_v01.application.artifact_queries import (
     count_canonical_vendor_events,
     has_canonical_vendor_event_columns,
@@ -80,6 +81,14 @@ class SyncFacade:
         self, request: SaveSyncPreviewSettingsRequest
     ) -> SyncPreviewSettingsDTO:
         return self.sync_preview_service.save_settings(request)
+
+    def link_external_video(self, project_id: str, recording_id: str, video_path: str) -> str:
+        """Use a hand-picked file as this recording's external video; returns its name."""
+        return ExternalVideoLinkService(self.store).link(project_id, recording_id, video_path).file_name
+
+    def unlink_external_video(self, project_id: str, recording_id: str) -> None:
+        """Forget the hand-picked external video (refused while sync results use it)."""
+        ExternalVideoLinkService(self.store).unlink(project_id, recording_id)
 
     def get_sync_video_pair(
         self, request: GetSyncVideoPairRequest

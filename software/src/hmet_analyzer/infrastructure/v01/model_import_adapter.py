@@ -15,6 +15,7 @@ from headgaze_v01.api.model_assets import (
     DownloadProgress,
     DownloadResult,
     ModelAssetEntry,
+    PytorchBuildChoice,
     ScanReport,
     ThirdPartySourceEntry,
     ThirdPartySourceStatus,
@@ -25,10 +26,12 @@ from headgaze_v01.api.model_assets import (
     list_third_party_sources,
     load_import_catalog,
     probe_directory_writable,
+    pytorch_build_choice,
     resolve_default_download_root,
     scan_folder,
     verify_file,
 )
+from hmet_analyzer.infrastructure.ffmpeg.build_check import check_ffmpeg_build
 
 
 class V01ModelImportAdapter:
@@ -40,8 +43,13 @@ class V01ModelImportAdapter:
     def list_third_party_sources(self) -> list[ThirdPartySourceEntry]:
         return list_third_party_sources()
 
-    def get_third_party_source(self, component_id: str) -> ThirdPartySourceEntry:
-        return get_third_party_source(component_id)
+    def get_third_party_source(
+        self, component_id: str, *, revision: str = ""
+    ) -> ThirdPartySourceEntry:
+        return get_third_party_source(component_id, revision=revision)
+
+    def pytorch_build_choice(self, *, refresh: bool = False) -> PytorchBuildChoice:
+        return pytorch_build_choice(refresh=refresh)
 
     def check_third_party_status(
         self,
@@ -116,6 +124,7 @@ class V01ModelImportAdapter:
         component_id: str,
         *,
         target_root: str = "",
+        revision: str = "",
         cancel_check: Callable[[], bool] | None = None,
         progress_cb: Callable[[DownloadProgress], None] | None = None,
         url_override_map: dict[str, str] | None = None,
@@ -129,6 +138,12 @@ class V01ModelImportAdapter:
         return download_third_party_source(
             component_id,
             base,
+            revision=revision,
+            verify_staged=(
+                (lambda staged: check_ffmpeg_build(staged / "bin"))
+                if component_id == "ffmpeg"
+                else None
+            ),
             cancel_check=cancel_check,
             progress_cb=progress_cb,
             url_override_map=url_override_map,

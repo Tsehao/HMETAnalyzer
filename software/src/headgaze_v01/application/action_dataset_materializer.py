@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from headgaze_v01.domain.ids import ProjectId, RecordingId
+from headgaze_v01.application.external_video_link import linked_external_video
 from headgaze_v01.application.media_resolver import (
     resolve_external_video,
     stems_from_provider,
@@ -610,6 +611,9 @@ class ActionDatasetMaterializer:
     def _find_action_video(
         self, rec_dir: Path, derived_root: Path, transfer_dir: Path
     ) -> Optional[Path]:
+        linked = linked_external_video(rec_dir)
+        if linked is not None:
+            return linked
         source_action = rec_dir / "source" / "sceneaction.mp4"
         if source_action.is_file():
             return source_action

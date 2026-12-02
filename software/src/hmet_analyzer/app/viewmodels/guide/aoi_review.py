@@ -78,10 +78,9 @@ AOI_REVIEW_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP(
                         "Guide",
                         "Confirm accepts the fixation for the selected AOI. Delete AOI removes this "
-                        "fixation's AOI but keeps the AOI in the library. Below them, Next low-conf "
-                        "jumps to the next fixation whose score is close to its match cutoff (change "
-                        "the range above the button), and Restore auto brings back the automatic "
-                        "result.",
+                        "fixation's AOI but keeps the AOI in the library, and Restore auto brings back "
+                        "the automatic result. Below them, Next low-conf jumps to the next fixation "
+                        "whose score is close to its match cutoff; change the range on its right.",
                     ),
                 ),
                 GuideStep(
@@ -89,8 +88,9 @@ AOI_REVIEW_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Staged changes"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Staged N changes counts your fixation decisions that are not published yet. "
-                        "Apply appears only when a pending draft needs to be executed.",
+                        "Your fixation decisions that are not published yet are counted under the "
+                        "finish button. Apply appears next to the AOI review title only when a pending "
+                        "draft needs to be executed.",
                     ),
                 ),
             ),
@@ -112,10 +112,10 @@ AOI_REVIEW_GUIDE = PageGuide(
     ),
     outro=GuideStep(
         None,
-        QT_TRANSLATE_NOOP("Guide", "Next: Epoch Labels"),
+        QT_TRANSLATE_NOOP("Guide", "Next: Frame Epoch"),
         QT_TRANSLATE_NOOP(
             "Guide",
-            "Once the review is published, go to Epoch Labels to mark the experimental intervals. "
+            "Once the review is published, go to Frame Epoch to mark the experimental intervals. "
             "To map again, use the AOI Define button at the top right.",
         ),
     ),

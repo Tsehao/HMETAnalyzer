@@ -34,6 +34,7 @@ from hmet_analyzer.application.aoi_photo_models import (
     PhotoSessionState,
     load_checkpoint,
     list_checkpoints,
+    default_match_mode,
     match_mode_rules,
     PHOTO_YOLO_AVAILABLE,
     new_draft_id,
@@ -1156,7 +1157,7 @@ class AoiPhotoController(QObject):
         confirmed = list(session.photos)
         if not confirmed:
             raise ValueError(self.tr("Add at least one confirmed photo."))
-        matching_mode = session.match_mode or PhotoMatchMode.EXISTING_REFERENCE
+        matching_mode = session.match_mode or default_match_mode(len(confirmed))
         primary_id = session.primary_reference_id
         if session.match_mode is None and primary_id is None:
             primary_id = confirmed[0].reference_draft_id

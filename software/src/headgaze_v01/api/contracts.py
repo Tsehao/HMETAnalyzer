@@ -949,6 +949,10 @@ class SyncVideoPairDTO(BaseDTO):
     availability: Literal["available", "unavailable"] = "unavailable"
     unavailable_reason: Optional[str] = None
     provenance: Optional[str] = None
+    # "linked": the external video was chosen by hand; "missing": the chosen
+    # file is gone (its name is in ``linked_file_name``).
+    external_video_link: Literal["none", "linked", "missing"] = "none"
+    linked_file_name: Optional[str] = None
 
 
 class RunSyncAlignmentRequest(BaseDTO):
@@ -1642,6 +1646,9 @@ class EpochSectionRevisionDTO(BaseDTO):
     conditions: list[EpochConditionDTO] = Field(default_factory=list)
     design: ProjectEpochDesignDTO
     finalized_at_utc: Optional[str] = None
+    # The project's current design when this recording can be labelled with it;
+    # ``design`` stays the snapshot this revision was saved with.
+    labelling_design: Optional[ProjectEpochDesignDTO] = None
 
 
 class EpochExportFileDTO(BaseDTO):
@@ -1676,6 +1683,53 @@ class SaveEpochDesignRequest(BaseDTO):
     project_id: str
     expected_design_revision_id: Optional[str] = None
     factors: list[EpochFactorDTO] = Field(default_factory=list)
+
+
+class EditEpochDesignRequest(BaseDTO):
+    """Add or remove one factor or level of the project's current design.
+
+    The design keeps its revision ID, so saved intervals, condition IDs and
+    Statistics stay comparable between recordings.
+    """
+
+    project_id: str
+    action: Literal["add_factor", "add_level", "remove_factor", "remove_level"]
+    factor_id: str = ""
+    level_id: str = ""
+    name: str = ""
+    expected_design_revision_id: Optional[str] = None
+    # Removing only: also delete the saved epochs that use the item, unbind the
+    # GPS zones bound to it and drop the marker rules that use it. Without it,
+    # a removal that something still uses is refused.
+    cascade: bool = False
+
+
+class GetEpochDesignUsageRequest(BaseDTO):
+    """What still uses one factor (``level_id`` empty) or one level."""
+
+    project_id: str
+    factor_id: str
+    level_id: str = ""
+
+
+class EpochDesignUsageDTO(BaseDTO):
+    sections: int = 0
+    recordings: int = 0
+    # Recordings marked complete among ``recordings``; a cascade reopens them.
+    finalized_recordings: int = 0
+    zones: int = 0
+    rules: int = 0
+
+    @property
+    def in_use(self) -> bool:
+        return bool(self.sections or self.zones or self.rules)
+
+
+class EditEpochDesignResponse(BaseDTO):
+    design: ProjectEpochDesignDTO
+    # The factor/level the edit created, brought back or removed.
+    factor_id: str = ""
+    level_id: str = ""
 
 
 class ResolveEpochConditionRequest(BaseDTO):

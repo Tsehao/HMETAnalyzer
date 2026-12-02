@@ -37,7 +37,7 @@ Item {
     Rectangle {
         id: header
         width: root.width
-        height: 56
+        height: 44
         color: root.expanded ? Theme.primarySubtle
                              : (hover.hovered && !root.locked ? Theme.bgSubtle : Theme.bgSurface)
         Behavior on color { ColorAnimation { duration: Theme.dur(Theme.motion.base) } }
@@ -96,7 +96,7 @@ Item {
                 elide: Text.ElideRight
                 color: root.locked ? Theme.textMuted : (root.expanded ? Theme.primary : Theme.textPrimary)
                 font.family: Theme.fontFamily
-                font.pixelSize: Theme.fsSection
+                font.pixelSize: Theme.fsLabel
                 font.weight: Font.DemiBold
             }
             Text {
@@ -140,7 +140,7 @@ Item {
         width: root.width
         // Dropdowns must not be cut off once the step has settled open.
         clip: root._animating || !root.expanded
-        height: root.expanded ? body.implicitHeight + 2 * Theme.sp4 : 0
+        height: root.expanded ? body.implicitHeight + 2 * Theme.sp3 : 0
         visible: height > 0
         opacity: root.expanded ? 1 : 0
 
@@ -159,9 +159,9 @@ Item {
         Column {
             id: body
             x: Theme.sp4
-            y: Theme.sp4
+            y: Theme.sp3
             width: reveal.width - 2 * Theme.sp4
-            spacing: Theme.sp3
+            spacing: Theme.sp2
         }
     }
 }

@@ -13,8 +13,8 @@ import fnmatch
 import importlib.util
 import logging
 import os
+import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import zipfile
@@ -34,7 +34,17 @@ from headgaze_v01.application.asset_download_service import (
     replace_with_retry,
 )
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
+from headgaze_v01.infrastructure.nvidia_gpu import (
+    NvidiaGpuInfo,
+    detect_nvidia_gpu,
+    parse_compute_capability,
+    parse_driver_major,
+)
 from headgaze_v01.application.asset_paths import (
+    has_pending_pytorch,
+    new_old_pytorch_dir,
+    pending_pytorch_dir,
+    pytorch_in_use,
     resolve_third_party_component_root,
     software_root,
 )
@@ -152,6 +162,39 @@ class ThirdPartySourceStatus:
     present: bool
     resolved_path: Path | None
     missing_files: tuple[str, ...] = ()
+    # PyTorch only: "cuda" or "cpu" as installed, empty when it cannot be read.
+    installed_build: str = ""
+    # PyTorch only: a newer download replaces the installed one at the next start.
+    pending_restart: bool = False
+
+
+@dataclass(frozen=True)
+class PytorchBuildChoice:
+    """Which PyTorch build suits this computer, and why.
+
+    ``reason`` is one of:
+
+    * ``cuda`` - the GPU and driver can use the chosen CUDA build.
+    * ``driver_outdated`` - update the driver to ``required_driver`` or newer.
+    * ``driver_missing`` - an NVIDIA GPU is connected, but its driver is missing
+      or could not be read.
+    * ``unsupported_gpu`` - the NVIDIA GPU is too old for the CUDA builds.
+    * ``no_gpu`` - no NVIDIA GPU was found.
+    * ``override`` - ``HMET_TORCH_VARIANT`` made the choice.
+
+    ``variant`` is ``cpu`` for both driver reasons, but that build is only used
+    when the user asks for it.
+    """
+
+    variant: str
+    reason: str
+    gpu_name: str = ""
+    driver: str = ""
+    required_driver: int = 0
+
+    @property
+    def needs_driver(self) -> bool:
+        return self.reason in ("driver_outdated", "driver_missing")
 
 
 _THIRD_PARTY_ENTRIES: tuple[ThirdPartySourceEntry, ...] = (
@@ -454,59 +497,83 @@ _PYTORCH_NOTE = (
     "chosen for this computer's GPU; restart HMET after the download."
 )
 
-_pytorch_variant_cache: str | None = None
+_CU130_DRIVER = 580
+_CU126_DRIVER = 560
+_CU130_MIN_CAPABILITY = (7, 5)
+_CU126_MIN_CAPABILITY = (5, 0)
+# The CUDA 12.6 build has no kernels for Blackwell (10.x and 12.x, such as the
+# RTX 50 series), so those GPUs need the CUDA 13.0 build and its newer driver.
+_CU126_CAPABILITY_LIMIT = (10, 0)
+
+_pytorch_choice_cache: PytorchBuildChoice | None = None
 
 
 def _variant_for(driver: str, cap: str) -> str:
     """Map an NVIDIA driver version and compute capability to a PyTorch build."""
-    try:
-        driver_major = int(str(driver).strip().split(".")[0])
-        cap_tuple = tuple(int(part) for part in str(cap).strip().split("."))
-    except ValueError:
+    driver_major = parse_driver_major(driver)
+    capability = parse_compute_capability(cap)
+    if driver_major is None or capability is None:
         return "cpu"
-    if len(cap_tuple) != 2:
-        return "cpu"
-    if driver_major >= 580 and cap_tuple >= (7, 5):
+    if driver_major >= _CU130_DRIVER and capability >= _CU130_MIN_CAPABILITY:
         return "cu130"
-    if driver_major >= 560 and cap_tuple >= (5, 0):
+    if (
+        driver_major >= _CU126_DRIVER
+        and _CU126_MIN_CAPABILITY <= capability < _CU126_CAPABILITY_LIMIT
+    ):
         return "cu126"
     return "cpu"
 
 
-def select_pytorch_variant() -> str:
-    """Return ``cu130``, ``cu126`` or ``cpu`` for this computer.
+def _choice_for(gpu: NvidiaGpuInfo) -> PytorchBuildChoice:
+    """Choose a PyTorch build for a detected GPU."""
+    if not gpu.present:
+        return PytorchBuildChoice("cpu", "no_gpu")
+    known = {"gpu_name": gpu.name, "driver": gpu.driver}
+    driver_major = parse_driver_major(gpu.driver)
+    capability = gpu.compute_capability
+    if capability is not None and capability < _CU126_MIN_CAPABILITY:
+        return PytorchBuildChoice("cpu", "unsupported_gpu", **known)
+    if driver_major is None or (capability is None and driver_major >= _CU126_DRIVER):
+        return PytorchBuildChoice("cpu", "driver_missing", **known)
+    if capability is not None:
+        variant = _variant_for(gpu.driver, f"{capability[0]}.{capability[1]}")
+        if variant != "cpu":
+            return PytorchBuildChoice(variant, "cuda", **known)
+    newest_only = capability is not None and capability >= _CU126_CAPABILITY_LIMIT
+    return PytorchBuildChoice(
+        "cpu",
+        "driver_outdated",
+        required_driver=_CU130_DRIVER if newest_only else _CU126_DRIVER,
+        **known,
+    )
 
-    ``HMET_TORCH_VARIANT`` overrides the choice. Otherwise the first GPU reported
-    by ``nvidia-smi`` decides; any failure selects ``cpu``. The GPU probe result
-    is cached for the life of the process.
+
+def pytorch_build_choice(*, refresh: bool = False) -> PytorchBuildChoice:
+    """Return the PyTorch build that suits this computer, and why.
+
+    ``HMET_TORCH_VARIANT`` overrides the choice. Otherwise the result is kept
+    until ``refresh=True`` checks again, for example after a driver update. The
+    old result stays in use until the new check has finished.
     """
-    global _pytorch_variant_cache
+    global _pytorch_choice_cache
     override = os.environ.get("HMET_TORCH_VARIANT", "").strip().lower()
     if override in _PYTORCH_BUILDS:
-        return override
-    if _pytorch_variant_cache is not None:
-        return _pytorch_variant_cache
-    variant = "cpu"
-    try:
-        extra: dict[str, int] = {}
-        if sys.platform == "win32":
-            extra["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.run(
-            ["nvidia-smi", "--query-gpu=driver_version,compute_cap", "--format=csv,noheader"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
-            **extra,
+        return PytorchBuildChoice(override, "override")
+    if refresh or _pytorch_choice_cache is None:
+        choice = _choice_for(detect_nvidia_gpu())
+        logger.info(
+            "PyTorch build choice: %s (%s, driver %s)",
+            choice.variant,
+            choice.reason,
+            choice.driver or "unknown",
         )
-        if proc.returncode == 0:
-            first_line = proc.stdout.strip().splitlines()[0]
-            driver, cap = (part.strip() for part in first_line.split(",", 1))
-            variant = _variant_for(driver, cap)
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-        variant = "cpu"
-    _pytorch_variant_cache = variant
-    return variant
+        _pytorch_choice_cache = choice
+    return _pytorch_choice_cache
+
+
+def select_pytorch_variant() -> str:
+    """Return ``cu130``, ``cu126`` or ``cpu`` for this computer."""
+    return pytorch_build_choice().variant
 
 
 def _pytorch_entry(variant: str) -> ThirdPartySourceEntry:
@@ -576,9 +643,24 @@ def list_third_party_sources() -> list[ThirdPartySourceEntry]:
     return entries
 
 
-def get_third_party_source(component_id: str) -> ThirdPartySourceEntry:
+def get_third_party_source(
+    component_id: str, *, revision: str = ""
+) -> ThirdPartySourceEntry:
+    """Return one component.
+
+    ``revision`` pins the PyTorch build the user agreed to, such as
+    ``2.14.0+cu130``, so a new GPU check cannot change it before or during the
+    download. Other components have one fixed revision and ignore it.
+    """
     if component_id == "pytorch":
-        return _pytorch_entry(select_pytorch_variant())
+        wanted = str(revision or "").strip()
+        if not wanted:
+            return _pytorch_entry(select_pytorch_variant())
+        for variant in _PYTORCH_BUILDS:
+            entry = _pytorch_entry(variant)
+            if entry.revision == wanted:
+                return entry
+        raise KeyError(f"Unknown PyTorch build: {wanted}")
     for entry in _THIRD_PARTY_ENTRIES:
         if entry.component_id == component_id:
             return entry
@@ -615,6 +697,22 @@ def _fallback_resolved_path(entry: ThirdPartySourceEntry) -> Path | None:
     return None
 
 
+def read_pytorch_build(site_packages: Path) -> str:
+    """Return ``cuda`` or ``cpu`` for an installed PyTorch, without importing it."""
+    try:
+        text = (site_packages / "torch" / "version.py").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return ""
+    cuda = re.search(r"^cuda\b[^=\n]*=\s*(.+?)\s*$", text, re.MULTILINE)
+    if cuda:
+        return "cpu" if cuda.group(1) == "None" else "cuda"
+    if re.search(r"^__version__\s*=\s*['\"][^'\"]*\+cpu['\"]", text, re.MULTILINE):
+        return "cpu"
+    return ""
+
+
 def check_third_party_status(
     entry: ThirdPartySourceEntry,
     *,
@@ -622,6 +720,7 @@ def check_third_party_status(
     base_root: str | Path | None = None,
 ) -> ThirdPartySourceStatus:
     """Verify whether all expected check files exist for *entry*."""
+    is_pytorch = entry.component_id == "pytorch"
     candidates: list[Path] = []
     if linked_root:
         candidates.append(Path(linked_root).expanduser().resolve())
@@ -643,6 +742,10 @@ def check_third_party_status(
                 present=True,
                 resolved_path=candidate,
                 missing_files=(),
+                installed_build=(
+                    read_pytorch_build(candidate / "site-packages") if is_pytorch else ""
+                ),
+                pending_restart=is_pytorch and has_pending_pytorch(candidate),
             )
 
     fallback = _fallback_resolved_path(entry)
@@ -652,6 +755,7 @@ def check_third_party_status(
             present=True,
             resolved_path=fallback,
             missing_files=(),
+            installed_build=read_pytorch_build(fallback) if is_pytorch else "",
         )
 
     primary = candidates[0] if candidates else None
@@ -778,19 +882,90 @@ def _relative_subpath_within_component(part: ThirdPartySourcePart, entry: ThirdP
     return Path(part.relative_dest)
 
 
+def _install_staged_tree(
+    staging_root: Path,
+    target_dir: Path,
+    old_dir: Path,
+    *,
+    cancel_check: Callable[[], bool] | None,
+) -> None:
+    """Move a finished tree into place and restore the old one if that fails.
+
+    The replaced copy is left in *old_dir* for the caller to delete.
+    """
+    backup_dir: Path | None = None
+    if target_dir.exists():
+        backup_dir = old_dir
+        replace_with_retry(target_dir, backup_dir, cancel_check=cancel_check)
+    try:
+        replace_with_retry(staging_root, target_dir, cancel_check=cancel_check)
+    except (OSError, DownloadCancelledError):
+        if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
+            try:
+                replace_with_retry(backup_dir, target_dir)
+            except OSError:
+                pass
+        raise
+
+
+def _install_pytorch_tree(
+    staging_root: Path,
+    target_dir: Path,
+    staging_parent: Path,
+    *,
+    cancel_check: Callable[[], bool] | None,
+) -> bool:
+    """Install PyTorch; return True when it takes effect at the next start.
+
+    Replacing PyTorch while a process uses it would mix old and new files, so
+    in that case the new copy is kept beside the old one until
+    ``apply_pending_pytorch`` runs.
+    """
+    pending_dir = pending_pytorch_dir(target_dir)
+    if pending_dir.exists():
+        # An older download that was never applied must not replace this one.
+        replace_with_retry(
+            pending_dir, staging_parent / "old_pending", cancel_check=cancel_check
+        )
+    in_use = target_dir.exists() and (
+        "torch" in sys.modules or pytorch_in_use(target_dir)
+    )
+    if not in_use:
+        old_dir = new_old_pytorch_dir(target_dir)
+        try:
+            _install_staged_tree(
+                staging_root, target_dir, old_dir, cancel_check=cancel_check
+            )
+            shutil.rmtree(old_dir, ignore_errors=True)
+            return False
+        except PermissionError:
+            # Something else, such as a virus scan, holds a file for too long.
+            if not (staging_root.exists() and target_dir.exists()):
+                raise
+    replace_with_retry(staging_root, pending_dir, cancel_check=cancel_check)
+    return True
+
+
 def download_third_party_source(
     component_id: str,
     dest_base_root: str | Path,
     *,
+    revision: str = "",
+    verify_staged: Callable[[Path], str] | None = None,
     cancel_check: Callable[[], bool] | None = None,
     progress_cb: Callable[[DownloadProgress], None] | None = None,
     url_override_map: Mapping[str, str] | None = None,
     timeout_sec: float = 30.0,
     allow_untrusted_localhost: bool = False,
 ) -> DownloadResult:
-    """Download, verify, extract, and patch one pinned GitHub source component."""
+    """Download, verify, extract, and patch one pinned GitHub source component.
+
+    ``revision`` pins the PyTorch build (see ``get_third_party_source``).
+    ``verify_staged`` receives the unpacked component before it replaces an
+    installed one, and returns an error text, or an empty string when it works.
+    """
     try:
-        entry = get_third_party_source(component_id)
+        entry = get_third_party_source(component_id, revision=revision)
     except KeyError as error:
         return DownloadResult(
             ok=False, dest_path=None, reason="unsafe_url", message=str(error)
@@ -812,7 +987,6 @@ def download_third_party_source(
     )
     staging_root = staging_parent / "tree"
     staging_root.mkdir(parents=True, exist_ok=True)
-    backup_dir: Path | None = None
 
     try:
         total_downloaded = 0
@@ -878,25 +1052,41 @@ def download_third_party_source(
                 bytes_downloaded=total_downloaded,
             )
 
-        if target_dir.exists():
-            backup_dir = staging_parent / "backup"
-            replace_with_retry(target_dir, backup_dir, cancel_check=cancel_check)
+        if verify_staged is not None:
+            problem = verify_staged(staging_root)
+            raise_if_cancelled(cancel_check)
+            if problem:
+                logger.warning("%s failed its check: %s", component_id, problem)
+                return DownloadResult(
+                    ok=False,
+                    dest_path=None,
+                    reason="verify_failed",
+                    message=f"{entry.name} was downloaded but did not work: {problem}",
+                    bytes_downloaded=total_downloaded,
+                )
 
-        try:
-            replace_with_retry(staging_root, target_dir, cancel_check=cancel_check)
-        except (OSError, DownloadCancelledError):
-            if backup_dir is not None and backup_dir.exists() and not target_dir.exists():
-                try:
-                    replace_with_retry(backup_dir, target_dir)
-                except OSError:
-                    pass
-            raise
+        pending = False
+        if component_id == "pytorch":
+            pending = _install_pytorch_tree(
+                staging_root, target_dir, staging_parent, cancel_check=cancel_check
+            )
+        else:
+            _install_staged_tree(
+                staging_root,
+                target_dir,
+                staging_parent / "backup",
+                cancel_check=cancel_check,
+            )
 
         return DownloadResult(
             ok=True,
             dest_path=target_dir,
             reason="ok",
-            message=f"Downloaded and installed {entry.name}.",
+            message=(
+                f"Downloaded {entry.name}; restart HMET to use it."
+                if pending
+                else f"Downloaded and installed {entry.name}."
+            ),
             bytes_downloaded=total_downloaded,
         )
     except DownloadCancelledError as error:

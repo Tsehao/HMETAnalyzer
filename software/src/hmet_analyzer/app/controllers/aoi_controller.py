@@ -336,6 +336,11 @@ class AoiController(QObject):
         """Return the recording currently owned by the AOI controller."""
         return self._active_recording_id
 
+    @property
+    def active_project_id(self) -> str | None:
+        """Return the project currently owned by the AOI controller."""
+        return self._active_project_id
+
     def request_navigation(self, _destination: str) -> AoiNavigationDecision:
         """Return whether page navigation may proceed without discarding a candidate."""
         return (

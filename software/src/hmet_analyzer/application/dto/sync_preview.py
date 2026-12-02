@@ -117,6 +117,9 @@ class SyncVideoPairView:
     provenance: Optional[str] = None
     has_mapping: bool = False
     has_analysis_source: bool = False
+    # "linked": the user chose the external video; "missing": that file is gone.
+    external_video_link: str = "none"
+    linked_file_name: Optional[str] = None
 
 
 @dataclass(frozen=True)

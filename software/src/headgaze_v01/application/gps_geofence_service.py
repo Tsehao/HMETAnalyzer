@@ -328,6 +328,7 @@ class GpsGeofenceService:
                     total_frames = parent.total_frames
                 if not video_sha256:
                     video_sha256 = parent.video_sha256
+                parent = self._epoch_v2.move_to_design(parent, design) or parent
 
             candidates, _hits, _dur, rec_warnings = self._compute_candidates(
                 project_id=request.project_id,

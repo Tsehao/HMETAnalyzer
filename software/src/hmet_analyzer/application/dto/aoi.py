@@ -713,8 +713,6 @@ class AoiCompositeMappingSettingsView:
     candidate_limit: int = 4
     reference_min_score: float = 0.60
     reference_lead_margin: float = 0.06
-    custom_min_score: float = 0.60
-    custom_lead_margin: float = 0.06
     pretrained_asset_id: str = "bdd100k_yolo26s_det"
     pretrained_revision: str = "main"
     pretrained_imgsz: int = 960
@@ -737,8 +735,6 @@ class AoiCompositeMappingSettingsView:
             "candidate_limit": int(self.candidate_limit),
             "reference_min_score": float(self.reference_min_score),
             "reference_lead_margin": float(self.reference_lead_margin),
-            "custom_min_score": float(self.custom_min_score),
-            "custom_lead_margin": float(self.custom_lead_margin),
             "pretrained_asset_id": str(self.pretrained_asset_id),
             "pretrained_revision": str(self.pretrained_revision),
             "pretrained_imgsz": int(self.pretrained_imgsz),
@@ -972,3 +968,48 @@ class TrackingPreflightView:
     analysis_source_ids_by_recording: tuple[tuple[str, str], ...] = ()
 
 
+
+
+@dataclass(frozen=True)
+class PhotoModelAoiView:
+    """One photo AOI as the photo model sees it: its photo count and readiness state."""
+
+    aoi_id: str
+    name: str
+    photo_count: int
+    state: str
+
+
+@dataclass(frozen=True)
+class PhotoModelPreviewAoiView:
+    """One AOI in a model preview: how often the model found it in the checked frames."""
+
+    aoi_id: str
+    name: str
+    color_hex: str
+    found: int
+
+
+@dataclass(frozen=True)
+class PhotoModelPreviewView:
+    """Check frames of a trained photo model. ``image_paths`` are absolute JPEG paths."""
+
+    recording_id: str
+    frames_checked: int
+    aois: tuple[PhotoModelPreviewAoiView, ...] = ()
+    image_paths: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PhotoModelStatusView:
+    """Photo model state for one project, with the pending preview when there is one."""
+
+    project_id: str
+    state: str
+    aois: tuple[PhotoModelAoiView, ...] = ()
+    active_revision_id: Optional[str] = None
+    pending_revision_id: Optional[str] = None
+    photo_count: int = 0
+    estimated_seconds_min: int = 0
+    estimated_seconds_max: int = 0
+    preview: Optional[PhotoModelPreviewView] = None

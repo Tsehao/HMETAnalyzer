@@ -19,6 +19,23 @@ from hmet_analyzer.app.run_progress_text import (
 from hmet_analyzer.app.theme.palette import cool_categorical, cool_tone
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
+from hmet_analyzer.app.viewmodels.photo_model_flow import (
+    MAPPING_REASONS,
+    REASON_CANCELLED,
+    REASON_CONFIRMED,
+    REASON_DISCARDED,
+    REASON_FAILED,
+    REASON_PREVIEWED,
+    REASON_RUN,
+    REASON_TRAINED,
+    is_photo_yolo_aoi,
+    photo_count_of,
+    photo_yolo_scope,
+    preview_recording_id,
+    skip_is_offered,
+    training_reason,
+    whole_minutes,
+)
 from hmet_analyzer.app.viewmodels.recording_list_model import build_recording_rows
 from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
 from hmet_analyzer.application.dto.analysis import NATIVE_EVENT_RUN_ID
@@ -34,7 +51,7 @@ from hmet_analyzer.application.services.hardware_profile_service import (
 # the backend names: slow = 0.25, medium = 0.5, fast = 1.0.
 _COVERAGE_MODES = ("slow", "medium", "fast")
 from hmet_analyzer.application.dto.sync_preview import PlaybackState
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QUrl
 
 
 class MappingAvailabilityState(StrEnum):
@@ -88,9 +105,8 @@ def _aoi_kind_tag(aoi: Any) -> str:
     return QCoreApplication.translate("AoiDefineViewModel", "Frame") if source_type else QCoreApplication.translate("AoiDefineViewModel", "Similarity")
 
 
-# The photo window still expects the old page's data, so opening it fails.
-# Turn this on only after that connection is fixed and checked.
-_PHOTO_AOI_AVAILABLE = False
+# Turns the Photo button on the AOI page on or off.
+_PHOTO_AOI_AVAILABLE = True
 
 
 class AoiDefineViewModel(PageViewModel):
@@ -107,6 +123,15 @@ class AoiDefineViewModel(PageViewModel):
     semantic_save_requested = Signal(object)
     new_frame_aoi_requested = Signal()
     new_photo_aoi_requested = Signal()
+    # Photo-model check before mapping (requests go to PhotoModelController through the page coordinator).
+    photo_status_requested = Signal(object)  # AOI ids in scope
+    photo_train_requested = Signal(bool, object)  # assume_no_overlap, AOI ids in scope
+    photo_preview_requested = Signal(str, object)  # pending revision id, AOI ids in scope
+    photo_confirm_requested = Signal(str, object)  # revision id, AOI ids in scope
+    photo_discard_requested = Signal(str, object)  # revision id, AOI ids in scope
+    photo_cancel_requested = Signal()
+    photoModelChanged = Signal()
+    photoImagesChanged = Signal()
     new_semantic_aoi_requested = Signal()
     edit_semantic_aoi_requested = Signal(object)
     cancel_new_frame_aoi_requested = Signal()
@@ -245,6 +270,7 @@ class AoiDefineViewModel(PageViewModel):
         self._slow_warning_message = ""
         self._slow_warning_show_yolo = False
         self._pipeline_badge_text = ""
+        self._init_photo_flow()
 
     @Slot(QObject)
     def attach_video_item(self, item: QObject | None) -> None:
@@ -308,8 +334,6 @@ class AoiDefineViewModel(PageViewModel):
             candidate_limit=int(self._spatial_shortlist_max),
             reference_min_score=float(self._matched_score_min),
             reference_lead_margin=float(self._matched_margin_min),
-            custom_min_score=float(self._matched_score_min),
-            custom_lead_margin=float(self._matched_margin_min),
         )
 
     def set_mapping_v3_defaults(
@@ -463,12 +487,20 @@ class AoiDefineViewModel(PageViewModel):
             fallback = semantic or (
                 f"{references} reference{'s' if references != 1 else ''}" if references else self.tr("No reference")
             )
+            tag = _aoi_kind_tag(a)
+            subtitle = str(_val(a, "subtitle") or _val(a, "description") or fallback)
+            if is_photo_yolo_aoi(a):
+                tag = QCoreApplication.translate("AoiDefineViewModel", "Photo")
+                if not str(_val(a, "subtitle") or _val(a, "description") or "").strip():
+                    subtitle = QCoreApplication.translate(
+                        "AoiDefineViewModel", "Photo YOLO · {n} photos"
+                    ).format(n=photo_count_of(a))
             rows.append(
                 {
                     "id": aoi_id,
                     "name": name,
-                    "tag": _aoi_kind_tag(a),
-                    "subtitle": str(_val(a, "subtitle") or _val(a, "description") or fallback),
+                    "tag": tag,
+                    "subtitle": subtitle,
                     "color": cool_tone(_val(a, "color_hex"), default=cool_categorical(idx)),
                 }
             )
@@ -894,6 +926,7 @@ class AoiDefineViewModel(PageViewModel):
         self._project_id = target
         self._project_name = str(project_name or "").strip()
         if changed:
+            self.reset_photo_flow()
             self._page6_current_recording_id = ""
             self._checked_indexes = []
             self._checked_recording_ids = set()
@@ -928,10 +961,12 @@ class AoiDefineViewModel(PageViewModel):
         return self._selected_source_by_recording.get(str(recording_id or ""), "original_scene")
 
     def photo_dialog_context(self) -> dict[str, Any]:
+        """What the Photo AOI dialog needs: the page's recordings (id and name) and the current recording id."""
         return {
-            "project_id": self._project_id,
+            "recordings": [
+                {"recording_id": row["id"], "display_name": row["name"]} for row in self._recordings
+            ],
             "recording_id": self._page6_current_recording_id,
-            "library_asset_root": self._library_asset_root,
         }
 
     def activate_sam_prompt(self, *_args: Any) -> None:
@@ -1375,7 +1410,8 @@ class AoiDefineViewModel(PageViewModel):
     @Property(bool, notify=mappingStateChanged)
     def canRunMapping(self) -> bool:
         # No usable AOI is fixable: the button stays clickable and shows the guard hint.
-        return not self._mapping_running
+        # A photo-model check or training blocks a second run until it has ended.
+        return not self._mapping_running and not self._photo_awaiting
 
     @Property(bool, notify=mappingStateChanged)
     def mappingBlocked(self) -> bool:
@@ -1696,6 +1732,488 @@ class AoiDefineViewModel(PageViewModel):
         self._start_mapping_now()
 
     def _start_mapping_now(self) -> None:
+        """Run mapping: first the photo-model check when a photo AOI in scope needs it."""
+        if self._photo_awaiting:
+            return
+        scope = photo_yolo_scope(self._aois, self._checked_recording_ids)
+        if not scope:
+            self._begin_mapping()
+            return
+        self._start_photo_check(scope)
+
+    # ------------------------------------------------------- photo model flow
+
+    def _init_photo_flow(self) -> None:
+        self._photo_phase = ""  # "" | checking | check_failed | confirm | training | review_building | review | preview_failed | failed
+        self._photo_reason = ""
+        self._photo_message = ""
+        self._photo_rows: list[dict[str, Any]] = []
+        self._photo_total_photos = 0
+        self._photo_minutes = (0, 0)
+        self._photo_skip_offered = False
+        self._photo_skip_names = ""
+        self._photo_overlap_visible = False
+        self._photo_overlap_checked = True
+        self._photo_progress = 0.0
+        self._photo_stage = ""
+        self._photo_images: list[dict[str, Any]] = []
+        self._photo_review_rows: list[dict[str, Any]] = []
+        self._photo_frames_checked = 0
+        self._photo_scope: tuple[str, ...] = ()
+        self._photo_key: Any = None  # project, checked recordings and AOI library when the request started
+        self._photo_revision_id = ""
+        self._photo_awaiting = ""  # kind of the task in flight: status | train | preview | confirm | discard
+        self._photo_cancelling = False
+        self._photo_status_reason = ""
+        self._photo_auto_preview = False
+
+    def _photo_request_key(self) -> tuple[Any, ...]:
+        return (self._project_id, tuple(sorted(self._checked_recording_ids)), self._aois)
+
+    def _photo_is_stale(self) -> bool:
+        return self._photo_key is None or self._photo_key != self._photo_request_key()
+
+    def _checking_text(self) -> str:
+        return self.tr("Checking the photo YOLO model…")
+
+    def _hide_check_text(self) -> None:
+        """Clear the run-area line only when it is the check line (a mapping line is never touched)."""
+        if self._mapping_status_text == self._checking_text():
+            self._mapping_status_text = ""
+
+    def _photo_clear(self) -> None:
+        self._hide_check_text()
+        self._photo_phase = ""
+        self._photo_reason = ""
+        self._photo_message = ""
+        self._photo_rows = []
+        self._photo_images = []
+        self._photo_review_rows = []
+        self._photo_revision_id = ""
+        self._photo_awaiting = ""
+        self._photo_cancelling = False
+        self._photo_key = None
+        self._photo_progress = 0.0
+        self._photo_stage = ""
+        self._photo_auto_preview = False
+        self.photoImagesChanged.emit()
+
+    def _photo_changed(self) -> None:
+        self.photoModelChanged.emit()
+        self.mappingStateChanged.emit()
+
+    def reset_photo_flow(self) -> None:
+        """Project switch or close: the dialog closes and late answers are ignored."""
+        self._photo_clear()
+        self._mapping_status_text = ""
+        self._photo_changed()
+
+    def photo_preview_recording_id(self) -> str:
+        """First checked recording (page order) to which a photo-model AOI in scope applies."""
+        checked_in_order = [row["id"] for row in self._recordings if row["id"] in self._checked_recording_ids]
+        return preview_recording_id(self._aois, checked_in_order, self._photo_scope)
+
+    def _start_photo_check(self, scope: tuple[str, ...]) -> None:
+        """A Run or Retry click starts a check. Only this first check may start the automatic preview."""
+        self._photo_clear()
+        self._photo_scope = scope
+        self._photo_key = self._photo_request_key()
+        self._photo_awaiting = "status"
+        self._photo_status_reason = REASON_RUN
+        self._photo_auto_preview = True
+        self._photo_phase = "checking"
+        self._mapping_status_text = self._checking_text()
+        self._photo_skip_offered = skip_is_offered(self._aois, self._checked_recording_ids, ())
+        self._photo_skip_names = ", ".join(self._aoi_name(aoi_id) for aoi_id in scope)
+        self._photo_changed()
+        self.photo_status_requested.emit(scope)
+
+    def _aoi_name(self, aoi_id: str) -> str:
+        for row in self._aoi_rows:
+            if row.get("id") == aoi_id:
+                return str(row.get("name") or aoi_id)
+        return aoi_id
+
+    def _aoi_color(self, aoi_id: str, fallback: str = "") -> str:
+        for row in self._aoi_rows:
+            if row.get("id") == aoi_id:
+                return str(row.get("color") or fallback)
+        return fallback
+
+    def _apply_photo_status(self, status: Any, reason: str) -> None:
+        """Choose the next phase from a status. ``reason`` says what produced it.
+
+        Mapping starts only for a READY status after a Run/Retry check or a confirm (see MAPPING_REASONS).
+        """
+        scope = self._photo_scope
+        self._hide_check_text()
+        states = {
+            str(_val(view, "aoi_id") or ""): str(_val(view, "state") or "")
+            for view in tuple(_val(status, "aois") or ())
+        }
+        ready_ids = [aoi_id for aoi_id in scope if states.get(aoi_id) == "READY"]
+        if scope and len(ready_ids) == len(scope):
+            self._photo_clear()
+            if reason in MAPPING_REASONS:
+                self._begin_mapping()
+            else:
+                self._photo_changed()  # ready after a training, failure, cancel or discard: start nothing
+            return
+        self._photo_reason = training_reason(states.get(aoi_id, "UNTRAINED") for aoi_id in scope)
+        self._photo_total_photos = int(_val(status, "photo_count") or 0)
+        self._photo_minutes = (
+            whole_minutes(int(_val(status, "estimated_seconds_min") or 0)),
+            whole_minutes(int(_val(status, "estimated_seconds_max") or 0)),
+        )
+        self._photo_skip_offered = skip_is_offered(self._aois, self._checked_recording_ids, ready_ids)
+        not_ready = [aoi_id for aoi_id in scope if aoi_id not in ready_ids]
+        self._photo_skip_names = ", ".join(self._aoi_name(aoi_id) for aoi_id in not_ready)
+        enabled_photo_aois = [a for a in self._aois if is_photo_yolo_aoi(a) and _val(a, "enabled", True) is not False]
+        self._photo_overlap_visible = len(enabled_photo_aois) >= 2
+        self._photo_rows = [
+            {
+                "aoi_id": aoi_id,
+                "name": self._aoi_name(aoi_id),
+                "color": self._aoi_color(aoi_id),
+                "photo_count": next(
+                    (int(_val(v, "photo_count") or 0) for v in tuple(_val(status, "aois") or ()) if _val(v, "aoi_id") == aoi_id),
+                    0,
+                ),
+                "state": states.get(aoi_id, "UNTRAINED"),
+            }
+            for aoi_id in not_ready
+        ]
+        self._photo_revision_id = str(_val(status, "pending_revision_id") or "")
+        if self._photo_revision_id and str(_val(status, "state") or "") == "NEEDS_REVIEW":
+            preview = _val(status, "preview")
+            if preview is not None:
+                self._open_photo_review(preview)
+                return
+            if reason == REASON_RUN and self._photo_auto_preview:
+                # The one automatic preview of this Run click; a second one needs a new click.
+                self._photo_auto_preview = False
+                self._photo_begin_preview()
+                return
+            self._photo_no_preview(reason)
+            return
+        self._photo_phase = "confirm"
+        self._photo_message = ""
+        self._photo_awaiting = ""
+        self._photo_cancelling = False
+        self._photo_changed()
+
+    def _photo_no_preview(self, reason: str) -> None:
+        """A pending model without images. It is never used, and nothing rebuilds it by itself."""
+        self._photo_phase = "preview_failed"
+        self._photo_awaiting = ""
+        self._photo_cancelling = False
+        if reason == REASON_CANCELLED:
+            self._photo_message = self.tr("The check images were not created.")
+        else:
+            self._photo_message = self.tr("The check images could not be read.")
+        self._photo_changed()
+
+    def _open_photo_review(self, preview: Any) -> None:
+        self._photo_phase = "review"
+        self._photo_awaiting = ""
+        self._photo_cancelling = False
+        self._photo_frames_checked = int(_val(preview, "frames_checked") or 0)
+        self._photo_review_rows = [
+            {
+                "aoi_id": str(_val(view, "aoi_id") or ""),
+                "name": str(_val(view, "name") or ""),
+                "color": str(_val(view, "color_hex") or self._aoi_color(str(_val(view, "aoi_id") or ""))),
+                "found": int(_val(view, "found") or 0),
+            }
+            for view in tuple(_val(preview, "aois") or ())
+        ]
+        self._photo_images = [
+            {"url": QUrl.fromLocalFile(str(path)).toString()} for path in tuple(_val(preview, "image_paths") or ())
+        ]
+        self.photoImagesChanged.emit()
+        self._photo_changed()
+
+    def _photo_begin_train(self) -> None:
+        if self._mapping_running:
+            self._photo_message = self.tr("A mapping is running. Wait for it to finish, then train the photo model.")
+            self._photo_changed()
+            return
+        self._photo_awaiting = "train"
+        self._photo_phase = "training"
+        self._photo_message = ""
+        self._photo_cancelling = False
+        self._photo_progress = 0.0
+        self._photo_stage = self.tr("Preparing training…")
+        self._photo_key = self._photo_request_key()
+        overlap = self._photo_overlap_checked if self._photo_overlap_visible else True
+        self._photo_changed()
+        self.photo_train_requested.emit(overlap, self._photo_scope)
+
+    def _photo_begin_preview(self) -> None:
+        self._photo_awaiting = "preview"
+        self._photo_phase = "review_building"
+        self._photo_message = ""
+        self._photo_progress = 0.0
+        self._photo_stage = self.tr("Preparing the review images…")
+        self._photo_key = self._photo_request_key()
+        self._photo_changed()
+        self.photo_preview_requested.emit(self._photo_revision_id, self._photo_scope)
+
+    def on_photo_status(self, status: Any) -> None:
+        """Answer to a check (started by Run/Retry, or read again after an operation)."""
+        if self._photo_awaiting != "status":
+            return
+        self._photo_awaiting = ""
+        if self._photo_is_stale():
+            self._photo_clear()
+            self._photo_changed()
+            return
+        self._apply_photo_status(status, self._photo_status_reason)
+
+    def on_photo_check_failed(self, message: str) -> None:
+        if self._photo_awaiting != "status":
+            return
+        self._photo_awaiting = ""
+        if self._photo_is_stale():
+            self._photo_clear()
+            self._photo_changed()
+            return
+        self._hide_check_text()
+        self._photo_phase = "check_failed"
+        self._photo_message = str(message or "")
+        self._photo_changed()
+
+    def on_photo_progress(self, percent: int, stage: str) -> None:
+        if self._photo_awaiting in ("train", "preview"):
+            self._photo_progress = max(0.0, min(1.0, float(percent) / 100.0))
+            self._photo_stage = str(stage or "")
+            self._photo_changed()
+
+    def _read_photo_status_again(self, reason: str) -> None:
+        """The status after an operation is missing: read it again; ``reason`` is the operation's outcome."""
+        self._photo_awaiting = "status"
+        self._photo_status_reason = reason
+        self._photo_changed()
+        self.photo_status_requested.emit(self._photo_scope)
+
+    def _is_photo_task(self, kind: str) -> bool:
+        """The controller reports the preview step of a training with the kind "preview"."""
+        return kind == self._photo_awaiting or (kind == "preview" and self._photo_awaiting == "train")
+
+    def _end_photo_task(self) -> bool:
+        """Common start of a result. Returns False when the result is stale and the dialog was cleared."""
+        self._photo_awaiting = ""
+        self._photo_cancelling = False
+        if self._photo_is_stale():
+            self._photo_clear()
+            self._photo_changed()
+            return False
+        return True
+
+    def on_photo_task_finished(self, kind: str, status: Any) -> None:
+        if kind != self._photo_awaiting:
+            return
+        if not self._end_photo_task():
+            return
+        reason = {"train": REASON_TRAINED, "preview": REASON_PREVIEWED, "confirm": REASON_CONFIRMED}.get(
+            kind, REASON_DISCARDED
+        )
+        if status is None:
+            self._read_photo_status_again(reason)
+            return
+        self._apply_photo_status(status, reason)
+
+    def on_photo_task_failed(self, kind: str, message: str, status: Any) -> None:
+        if not self._is_photo_task(kind):
+            return
+        if not self._end_photo_task():
+            return
+        text = str(message or "")
+        if kind == "train":
+            self._photo_phase = "failed"
+            self._photo_message = text
+            self._photo_changed()
+        elif kind == "preview":
+            if status is not None:
+                self._photo_revision_id = str(_val(status, "pending_revision_id") or self._photo_revision_id)
+            self._photo_phase = "preview_failed"
+            self._photo_message = text
+            self._photo_changed()
+        else:  # confirm / discard: keep the review with the reason, then read the status again
+            if status is not None:
+                self._apply_photo_status(status, REASON_FAILED)
+            self._photo_message = text
+            self._photo_changed()
+
+    def on_photo_task_cancelled(self, kind: str, status: Any) -> None:
+        if not self._is_photo_task(kind):
+            return
+        if not self._end_photo_task():
+            return
+        if self._photo_phase == "":
+            self._photo_clear()
+            self._photo_changed()
+            return
+        if status is None:
+            self._read_photo_status_again(REASON_CANCELLED)
+            return
+        self._apply_photo_status(status, REASON_CANCELLED)
+
+    @Slot()
+    def photoRetryCheck(self) -> None:
+        if self._photo_phase == "check_failed" and not self._photo_awaiting:
+            self._photo_clear()
+            self._start_mapping_now()
+
+    @Slot()
+    def photoTrain(self) -> None:
+        if self._photo_phase in ("confirm", "failed") and not self._photo_awaiting:
+            self._photo_begin_train()
+
+    @Slot()
+    def photoCancelTraining(self) -> None:
+        if self._photo_awaiting == "train" and not self._photo_cancelling:
+            self._photo_cancelling = True
+            self._photo_changed()
+            self.photo_cancel_requested.emit()
+
+    @Slot()
+    def photoUseModel(self) -> None:
+        if self._photo_phase == "review" and not self._photo_awaiting:
+            self._photo_awaiting = "confirm"
+            self._photo_message = ""
+            self._photo_changed()
+            self.photo_confirm_requested.emit(self._photo_revision_id, self._photo_scope)
+
+    @Slot()
+    def photoDiscardModel(self) -> None:
+        if self._photo_phase in ("review", "preview_failed") and not self._photo_awaiting:
+            self._photo_awaiting = "discard"
+            self._photo_message = ""
+            self._photo_changed()
+            self.photo_discard_requested.emit(self._photo_revision_id, self._photo_scope)
+
+    @Slot()
+    def photoRetryPreview(self) -> None:
+        if self._photo_phase == "preview_failed" and not self._photo_awaiting:
+            self._photo_begin_preview()
+
+    @Slot()
+    def photoRetryTraining(self) -> None:
+        self.photoTrain()
+
+    @Slot()
+    def photoSkipAois(self) -> None:
+        """Map without the AOIs that are not ready; Core excludes them itself."""
+        if self._photo_awaiting or not self._photo_skip_offered or self._photo_phase not in (
+            "confirm", "failed", "check_failed"
+        ):
+            return
+        self._photo_clear()
+        self._photo_changed()
+        self._begin_mapping()
+
+    def _can_close(self) -> bool:
+        return self._photo_phase not in ("", "checking") and self._photo_awaiting not in (
+            "train", "confirm", "discard", "status"
+        )
+
+    @Property(bool, notify=photoModelChanged)
+    def photoCanClose(self) -> bool:
+        """Esc and Close work only when photoCloseDialog() would really close the dialog."""
+        return self._can_close()
+
+    @Slot()
+    def photoCloseDialog(self) -> None:
+        if not self._can_close():
+            return  # training ends only with its Cancel; confirm, discard and status finish first
+        if self._photo_awaiting == "preview":
+            self.photo_cancel_requested.emit()
+        self._photo_clear()
+        self._photo_changed()
+
+    @Slot(bool)
+    def setPhotoOverlapChecked(self, checked: bool) -> None:
+        self._photo_overlap_checked = bool(checked)
+        self._photo_changed()
+
+    @Property(str, notify=photoModelChanged)
+    def photoPhase(self) -> str:
+        return self._photo_phase
+
+    @Property(bool, notify=photoModelChanged)
+    def photoDialogOpen(self) -> bool:
+        return self._photo_phase not in ("", "checking")
+
+    @Property(bool, notify=photoModelChanged)
+    def photoBusy(self) -> bool:
+        return bool(self._photo_awaiting)
+
+    @Property(str, notify=photoModelChanged)
+    def photoReason(self) -> str:
+        return self._photo_reason
+
+    @Property(str, notify=photoModelChanged)
+    def photoMessage(self) -> str:
+        return self._photo_message
+
+    @Property("QVariantList", notify=photoModelChanged)
+    def photoRows(self) -> list[dict[str, Any]]:
+        return self._photo_rows
+
+    @Property(int, notify=photoModelChanged)
+    def photoTotalPhotos(self) -> int:
+        return self._photo_total_photos
+
+    @Property(int, notify=photoModelChanged)
+    def photoMinutesMin(self) -> int:
+        return self._photo_minutes[0]
+
+    @Property(int, notify=photoModelChanged)
+    def photoMinutesMax(self) -> int:
+        return self._photo_minutes[1]
+
+    @Property(bool, notify=photoModelChanged)
+    def photoSkipOffered(self) -> bool:
+        return self._photo_skip_offered
+
+    @Property(str, notify=photoModelChanged)
+    def photoSkipNames(self) -> str:
+        return self._photo_skip_names
+
+    @Property(bool, notify=photoModelChanged)
+    def photoOverlapVisible(self) -> bool:
+        return self._photo_overlap_visible
+
+    @Property(bool, notify=photoModelChanged)
+    def photoOverlapChecked(self) -> bool:
+        return self._photo_overlap_checked
+
+    @Property(float, notify=photoModelChanged)
+    def photoProgress(self) -> float:
+        return self._photo_progress
+
+    @Property(str, notify=photoModelChanged)
+    def photoStage(self) -> str:
+        return self._photo_stage
+
+    @Property(bool, notify=photoModelChanged)
+    def photoCancelling(self) -> bool:
+        return self._photo_cancelling
+
+    @Property("QVariantList", notify=photoModelChanged)
+    def photoImages(self) -> list[dict[str, Any]]:
+        return self._photo_images
+
+    @Property("QVariantList", notify=photoModelChanged)
+    def photoReviewRows(self) -> list[dict[str, Any]]:
+        return self._photo_review_rows
+
+    @Property(int, notify=photoModelChanged)
+    def photoFramesChecked(self) -> int:
+        return self._photo_frames_checked
+
+    def _begin_mapping(self) -> None:
         # Feedback before the backend preflight and the run start reply.
         self._mapping_preparing = True
         self._mapping_running = True

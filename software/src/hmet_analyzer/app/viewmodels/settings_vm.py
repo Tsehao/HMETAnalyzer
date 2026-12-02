@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import platform
 import shutil
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import PySide6
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot, qVersion
+from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot, qVersion
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import QFileDialog
 
@@ -692,6 +693,10 @@ class SettingsViewModel(PageViewModel):
     settingsChanged = Signal()
     sectionChanged = Signal()
     hardwareChanged = Signal()
+    # A finished check, for the parts of the app that adapt to the hardware.
+    hardwareSnapshotReady = Signal(object)
+    # Background check -> GUI thread: report (or None) and error text.
+    _hardwareRefreshDone = Signal(object, str)
     modelsChanged = Signal()
     aboutChanged = Signal()
     onboardingChanged = Signal()
@@ -790,6 +795,14 @@ class SettingsViewModel(PageViewModel):
         self._hardware_summary = self.tr("Not probed yet")
         self._hardware_probed_at = ""
         self._hardware_items: list[dict[str, str]] = self._default_hardware_items()
+        self._hardware_refreshing = False
+        self._hardware_refresh_again = False
+        self._hardware_refresh_notice = False
+        self._hardwareRefreshDone.connect(
+            self._on_hardware_refresh_done, Qt.ConnectionType.QueuedConnection
+        )
+        # A PyTorch download from this session is only used after a restart.
+        self._pytorch_restart_needed = False
 
         # Model checkpoints & third-party sources
         self._model_links: dict[str, Any] = {}
@@ -1005,11 +1018,18 @@ class SettingsViewModel(PageViewModel):
         self.downloadProgressChanged.emit()
 
     def _on_asset_download_finished(
-        self, _item_key: str, _ok: bool, _message: str
+        self, item_key: str, ok: bool, _message: str
     ) -> None:
         self._active_download_key = ""
         self._active_download_progress = 0.0
         self._active_download_text = ""
+        if ok and item_key in ("third_party:ffmpeg", catalogue.PYTORCH_KEY):
+            # The download is already linked at this point.
+            if item_key == catalogue.PYTORCH_KEY:
+                self._pytorch_restart_needed = True
+            else:
+                self._show_ffmpeg_path()
+            self._start_hardware_refresh(notify=False)
         self.downloadProgressChanged.emit()
         self.modelsChanged.emit()
 
@@ -1069,16 +1089,83 @@ class SettingsViewModel(PageViewModel):
     # Public methods matching SettingsWorkspace
     # ------------------------------------------------------------------
     def auto_refresh_hardware_when_unprobed(self) -> None:
-        if self._hardware_probe is not None and self._hardware_summary in {
+        if self._hardware_summary in {
             "Not probed yet",
             self.tr("Not probed yet"),
         }:
+            self._start_hardware_refresh(notify=False)
+
+    def schedule_hardware_refresh(self, delay_ms: int) -> None:
+        """Check the hardware later without a notice, replacing saved values."""
+        QTimer.singleShot(
+            int(delay_ms), self, lambda: self._start_hardware_refresh(notify=False)
+        )
+
+    def _show_ffmpeg_path(self) -> None:
+        path = shutil.which("ffmpeg")
+        if not path:
+            return
+        self._hardware_items = [
+            {**item, "value": path, "status": "ok"} if item.get("label") == "FFmpeg" else item
+            for item in self._hardware_items
+        ]
+        self.hardwareChanged.emit()
+        self.aboutChanged.emit()
+
+    def _start_hardware_refresh(self, *, notify: bool) -> bool:
+        """Check the GPU, PyTorch and FFmpeg on a background thread.
+
+        A daemon thread is used so that closing the app never waits for it.
+        Returns False when no hardware check is connected (sandbox).
+        """
+        probe = self._hardware_probe
+        if probe is None:
+            return False
+        self._hardware_refresh_notice = self._hardware_refresh_notice or notify
+        if self._hardware_refreshing:
+            # Something changed after the running check started.
+            self._hardware_refresh_again = True
+            return True
+        self._hardware_refreshing = True
+        self.hardwareChanged.emit()
+        choose_build = getattr(self._model_import_port, "pytorch_build_choice", None)
+
+        def work() -> None:
+            report: Any = None
+            error = ""
             try:
-                report = self._hardware_probe()
-                if report is not None:
-                    self.show_cached_hardware(report)
-            except Exception:
-                pass
+                if callable(choose_build):
+                    choose_build(refresh=True)
+                report = probe()
+            except Exception as exc:
+                error = str(exc) or type(exc).__name__
+            try:
+                self._hardwareRefreshDone.emit(report, error)
+            except RuntimeError:
+                pass  # The page was closed while the check was running.
+
+        threading.Thread(target=work, name="hmet-hardware-check", daemon=True).start()
+        return True
+
+    def _on_hardware_refresh_done(self, report: Any, error: str) -> None:
+        self._hardware_refreshing = False
+        if report is not None:
+            self.show_cached_hardware(report)
+            self.hardwareSnapshotReady.emit(report)
+        if self._hardware_refresh_again:
+            self._hardware_refresh_again = False
+            self._start_hardware_refresh(notify=False)
+            return
+        notify = self._hardware_refresh_notice
+        self._hardware_refresh_notice = False
+        self.hardwareChanged.emit()
+        self.modelsChanged.emit()
+        if not notify:
+            return
+        if error:
+            self.set_error(self.tr("Hardware probe failed: {exc}").format(exc=error))
+        else:
+            self.set_notice(self.tr("Hardware snapshot refreshed"))
 
     def show_cached_hardware(self, report: Any) -> None:
         if report is None:
@@ -1469,6 +1556,10 @@ class SettingsViewModel(PageViewModel):
     def gpuTier(self) -> str:
         return self._gpu_tier
 
+    @Property(bool, notify=hardwareChanged)
+    def hardwareRefreshing(self) -> bool:
+        return self._hardware_refreshing
+
     @Property(str, notify=hardwareChanged)
     def hardwareSummary(self) -> str:
         return self._hardware_summary
@@ -1623,6 +1714,125 @@ class SettingsViewModel(PageViewModel):
             )
         return rows
 
+    def _third_party_row(self, entry: Any) -> dict[str, Any]:
+        """One library row for a Core entry, with its installed state."""
+        comp_id = str(getattr(entry, "component_id", "") or "")
+        link = self._third_party_links.get(comp_id)
+        linked_root = str(getattr(link, "path", "") or "").strip() if link else None
+        st = self._model_import_port.check_third_party_status(
+            entry, linked_root=linked_root
+        )
+        present = bool(getattr(st, "present", False))
+        resolved = getattr(st, "resolved_path", None)
+        rev = str(getattr(entry, "revision", "") or "")
+        return {
+            "component_id": comp_id,
+            "item_key": f"third_party:{comp_id}",
+            "name": str(getattr(entry, "name", comp_id)),
+            "revision": rev,
+            "revision_short": rev[:10] if rev else "—",
+            "relative_root": str(getattr(entry, "relative_root", "")),
+            "location": str(resolved) if present and resolved else str(getattr(entry, "relative_root", "")),
+            "license": str(getattr(entry, "license", "")),
+            "download_url": str(getattr(entry, "primary_download_url", "")),
+            "upstream_repo_url": str(getattr(entry, "upstream_repo_url", "")),
+            "license_summary": str(getattr(entry, "license_summary", "")),
+            "license_links": _link_rows(getattr(entry, "license_links", ()) or ()),
+            "delivery": str(getattr(entry, "delivery", "source_archive") or "source_archive"),
+            "size_bytes": sum(
+                int(getattr(part, "size_bytes", 0) or 0)
+                for part in getattr(entry, "parts", ())
+            ),
+            "sha256": "",
+            "commercial_use_allowed": bool(
+                getattr(entry, "commercial_use_allowed", False)
+            ),
+            "redistribution_allowed": bool(
+                getattr(entry, "redistribution_allowed", True)
+            ),
+            "require_explicit_consent": bool(
+                getattr(entry, "require_explicit_consent", True)
+            ),
+            "note": str(getattr(entry, "note", "")),
+            "present": present,
+            "installed_build": str(getattr(st, "installed_build", "") or ""),
+            "restart_needed": bool(getattr(st, "pending_restart", False)),
+            "status": self.tr("Ready") if present else self.tr("Missing"),
+            "tone": "success" if present else "neutral",
+        }
+
+    def _apply_pytorch_advice(self, row: dict[str, Any], entry: Any) -> None:
+        """Say which PyTorch build fits this computer and what to do next."""
+        row["restart_needed"] = bool(row["restart_needed"] or self._pytorch_restart_needed)
+        installed = str(row["installed_build"])
+        listed = "cpu" if str(getattr(entry, "revision", "")).endswith("+cpu") else "cuda"
+        if row["present"] and installed and installed != listed:
+            # Shows what is installed; "name" stays the build that a download gets.
+            row["display_name"] = "PyTorch (CUDA)" if installed == "cuda" else "PyTorch (CPU)"
+            row["revision_short"] = ""
+        if row["restart_needed"] and row["present"]:
+            row["hint"] = self.tr("Restart HMET to use the new PyTorch.")
+            row["status"] = self.tr("Restart needed")
+            row["tone"] = "warning"
+            return
+        choose_build = getattr(self._model_import_port, "pytorch_build_choice", None)
+        try:
+            choice = choose_build() if callable(choose_build) else None
+        except Exception:
+            choice = None
+        if choice is None:
+            return
+        if (str(getattr(choice, "variant", "")) == "cpu") != (listed == "cpu"):
+            # A background check changed the choice while this list was built.
+            # The list is rebuilt when the check ends; offer nothing until then.
+            row["needs_driver"] = True
+            return
+        reason = str(getattr(choice, "reason", "") or "")
+        gpu = str(getattr(choice, "gpu_name", "") or "") or self.tr("NVIDIA GPU")
+        if reason in ("driver_outdated", "driver_missing"):
+            if reason == "driver_outdated":
+                row["hint"] = self.tr(
+                    "{gpu}: NVIDIA driver {driver} is too old for the GPU build. "
+                    "Update to {required} or newer, then check again."
+                ).format(
+                    gpu=gpu,
+                    driver=str(getattr(choice, "driver", "") or ""),
+                    required=int(getattr(choice, "required_driver", 0) or 0),
+                )
+            else:
+                row["hint"] = self.tr(
+                    "{gpu} found, but its driver is missing or not working. "
+                    "Install the NVIDIA driver, then check again."
+                ).format(gpu=gpu)
+            row["needs_driver"] = True
+            row["status"] = self.tr("Driver needed")
+            row["tone"] = "warning"
+            if not row["present"]:
+                row["can_use_cpu"] = True
+                row["display_name"] = "PyTorch"
+                row["revision_short"] = ""
+            return
+        if reason == "cuda" and row["present"] and installed == "cpu":
+            row["replace_with_cuda"] = True
+            row["hint"] = self.tr(
+                "The CPU build is installed, but this computer can use the GPU build."
+            )
+            row["status"] = self.tr("CPU build")
+            row["tone"] = "warning"
+            return
+        if installed == "cuda":
+            return
+        if reason == "unsupported_gpu":
+            row["hint"] = self.tr(
+                "{gpu} does not support the GPU build, so the CPU build is used. "
+                "Video sync and AOI mapping may be very slow or may not run."
+            ).format(gpu=gpu)
+        elif reason == "no_gpu":
+            row["hint"] = self.tr(
+                "No NVIDIA GPU was found, so the CPU build is used. "
+                "Video sync and AOI mapping may be very slow or may not run."
+            )
+
     @Property("QVariantList", notify=modelsChanged)
     def thirdPartySources(self) -> list[dict[str, Any]]:
         if self._model_import_port is not None and hasattr(
@@ -1635,50 +1845,10 @@ class SettingsViewModel(PageViewModel):
             if entries:
                 rows: list[dict[str, Any]] = []
                 for entry in entries:
-                    comp_id = str(getattr(entry, "component_id", "") or "")
-                    link = self._third_party_links.get(comp_id)
-                    linked_root = str(getattr(link, "path", "") or "").strip() if link else None
-                    st = self._model_import_port.check_third_party_status(
-                        entry, linked_root=linked_root
-                    )
-                    present = bool(getattr(st, "present", False))
-                    resolved = getattr(st, "resolved_path", None)
-                    rev = str(getattr(entry, "revision", "") or "")
-                    rows.append(
-                        {
-                            "component_id": comp_id,
-                            "item_key": f"third_party:{comp_id}",
-                            "name": str(getattr(entry, "name", comp_id)),
-                            "revision": rev,
-                            "revision_short": rev[:10] if rev else "—",
-                            "relative_root": str(getattr(entry, "relative_root", "")),
-                            "location": str(resolved) if present and resolved else str(getattr(entry, "relative_root", "")),
-                            "license": str(getattr(entry, "license", "")),
-                            "download_url": str(getattr(entry, "primary_download_url", "")),
-                            "upstream_repo_url": str(getattr(entry, "upstream_repo_url", "")),
-                            "license_summary": str(getattr(entry, "license_summary", "")),
-                            "license_links": _link_rows(getattr(entry, "license_links", ()) or ()),
-                            "delivery": str(getattr(entry, "delivery", "source_archive") or "source_archive"),
-                            "size_bytes": sum(
-                                int(getattr(part, "size_bytes", 0) or 0)
-                                for part in getattr(entry, "parts", ())
-                            ),
-                            "sha256": "",
-                            "commercial_use_allowed": bool(
-                                getattr(entry, "commercial_use_allowed", False)
-                            ),
-                            "redistribution_allowed": bool(
-                                getattr(entry, "redistribution_allowed", True)
-                            ),
-                            "require_explicit_consent": bool(
-                                getattr(entry, "require_explicit_consent", True)
-                            ),
-                            "note": str(getattr(entry, "note", "")),
-                            "present": present,
-                            "status": self.tr("Ready") if present else self.tr("Missing"),
-                            "tone": "success" if present else "neutral",
-                        }
-                    )
+                    row = self._third_party_row(entry)
+                    if row["component_id"] == "pytorch":
+                        self._apply_pytorch_advice(row, entry)
+                    rows.append(row)
                 return rows
 
         rows = []
@@ -1919,16 +2089,8 @@ class SettingsViewModel(PageViewModel):
 
     @Slot()
     def refreshHardware(self) -> None:
-        if self._hardware_probe is not None:
-            try:
-                report = self._hardware_probe()
-                if report is not None:
-                    self.show_cached_hardware(report)
-                    self.set_notice(self.tr("Hardware snapshot refreshed"))
-                    return
-            except Exception as exc:
-                self.set_error(self.tr("Hardware probe failed: {exc}").format(exc=exc))
-                return
+        if self._start_hardware_refresh(notify=True):
+            return
         self.set_demo_hardware_snapshot(probed_at=self.tr("Refreshed just now (Sandbox)"))
         self.set_notice(self.tr("Hardware snapshot refreshed"))
 
@@ -2035,6 +2197,9 @@ class SettingsViewModel(PageViewModel):
             if row.get("missing") and row.get("downloadable") and row.get("download_url"):
                 found.append((str(row.get("asset_key", "")), "model", row))
         for row in self.thirdPartySources:
+            # Never pick the CPU build silently while the GPU only needs a driver.
+            if row.get("needs_driver"):
+                continue
             if not row.get("present") and row.get("download_url"):
                 found.append((str(row.get("item_key", "")), "library", row))
         return found
@@ -2212,9 +2377,36 @@ class SettingsViewModel(PageViewModel):
         if self._download_busy():
             return
         row = next((r for r in self.thirdPartySources if r.get("component_id") == component_id), None)
-        if row is None:
+        if row is None or row.get("needs_driver"):
             return
         self._open_download_dialog([(f"third_party:{component_id}", "library", row)], single=True)
+
+    @Slot()
+    def requestPytorchCpuDownload(self) -> None:
+        """Offer the CPU build when the user does not want to update the driver."""
+        if self._download_busy() or self._model_import_port is None:
+            return
+        row = next(
+            (r for r in self.thirdPartySources if r.get("item_key") == catalogue.PYTORCH_KEY), None
+        )
+        if row is None or not row.get("can_use_cpu"):
+            return
+        try:
+            entry = self._model_import_port.get_third_party_source("pytorch")
+        except Exception:
+            return
+        # While a driver is needed, Core's own entry is the CPU build. Check it
+        # again here, because a background check may just have found the driver.
+        if not str(getattr(entry, "revision", "")).endswith("+cpu"):
+            self.modelsChanged.emit()
+            return
+        self._open_download_dialog(
+            [(catalogue.PYTORCH_KEY, "library", self._third_party_row(entry))], single=True
+        )
+
+    @Slot()
+    def openDriverPage(self) -> None:
+        self.openExternalUrl("https://www.nvidia.com/drivers/")
 
     @Slot()
     def closeDownloadDialog(self) -> None:

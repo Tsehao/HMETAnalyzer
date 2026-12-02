@@ -503,6 +503,7 @@ class SettingsController(QObject):
             work=lambda cancel_ev, progress_cb: self._model_import_port.download_third_party_source(
                 comp,
                 target_root=effective_root,
+                revision=rev,
                 cancel_check=cancel_ev.is_set,
                 progress_cb=progress_cb,
                 url_override_map=url_override_map,

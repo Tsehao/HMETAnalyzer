@@ -4,6 +4,7 @@ import Theme
 // Accent block with a small number setting above its action:
 //   [  -  | ±0.05 |  +  ]
 //   [       action      ]
+// With horizontal: true it is one 30 px row instead: [ action | - ±0.05 + ].
 // The number can also be typed. `value` is owned by the caller: edits only emit valueModified(real).
 // The action and the setting are disabled separately, so a range without results can still be changed.
 Rectangle {
@@ -18,6 +19,9 @@ Rectangle {
     property int decimals: 2
     property bool rangeEnabled: true
     property bool actionEnabled: true
+    property bool horizontal: false
+    // Width of the setting cells in the horizontal layout.
+    readonly property int rangeWidth: 124
 
     readonly property bool editing: field.activeFocus
     readonly property color ink: Theme.textPrimary
@@ -49,7 +53,7 @@ Rectangle {
     Component.onCompleted: field.text = value.toFixed(decimals)
 
     implicitWidth: 176
-    implicitHeight: 60
+    implicitHeight: horizontal ? 30 : 60
     radius: Theme.rSm
     color: Theme.dataSaccade
 
@@ -123,8 +127,9 @@ Rectangle {
     // Row 1: the setting, as three cells with lines between them
     Item {
         id: rangeRow
-        width: root.width
-        height: Math.round((root.height - root.lineWidth) / 2)
+        x: root.horizontal ? root.width - root.rangeWidth : 0
+        width: root.horizontal ? root.rangeWidth : root.width
+        height: root.horizontal ? root.height : Math.round((root.height - root.lineWidth) / 2)
 
         Zone {
             id: minus
@@ -132,7 +137,7 @@ Rectangle {
             width: Math.floor((parent.width - pill.width) / 2) - root.lineWidth
             height: parent.height
             sign: "-"
-            tl: root.radius
+            tl: root.horizontal ? 0 : root.radius
             active: root.rangeEnabled && root.value > root.from + 1e-6
             onTriggered: root.step(-1)
         }
@@ -215,6 +220,7 @@ Rectangle {
             height: parent.height
             sign: "+"
             tr: root.radius
+            br: root.horizontal ? root.radius : 0
             active: root.rangeEnabled && root.value < root.to - 1e-6
             onTriggered: root.step(1)
         }
@@ -222,21 +228,23 @@ Rectangle {
 
     Rectangle {
         id: rule
-        y: rangeRow.height
-        width: root.width
-        height: root.lineWidth
+        x: root.horizontal ? rangeRow.x - root.lineWidth : 0
+        y: root.horizontal ? 0 : rangeRow.height
+        width: root.horizontal ? root.lineWidth : root.width
+        height: root.horizontal ? root.height : root.lineWidth
         color: root.lineColor
     }
 
     // Row 2: the action
     Zone {
         objectName: "rangeAction"
-        y: rule.y + rule.height
-        width: root.width
+        y: root.horizontal ? 0 : rule.y + rule.height
+        width: root.horizontal ? rule.x : root.width
         height: root.height - y
         label: root.text
+        tl: root.horizontal ? root.radius : 0
         bl: root.radius
-        br: root.radius
+        br: root.horizontal ? 0 : root.radius
         active: root.actionEnabled
         onTriggered: root.clicked()
     }

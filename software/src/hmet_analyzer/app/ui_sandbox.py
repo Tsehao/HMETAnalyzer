@@ -1811,6 +1811,224 @@ class SandboxBootstrap(QObject):
         stats_vm.exportChanged.emit()
 
 
+class _SandboxPhotoModelFlow(QObject):
+    """Fake photo-model answers for the AOI page, so every phase opens without Core (sandbox only).
+
+    Requests from the ViewModel are answered after short timers. ``set_failure`` makes the next
+    training, preview or status read fail; ``open_phase`` puts the page into one phase directly.
+    """
+
+    _TRAIN_TICKS = 25
+    _TICK_MS = 120
+    _EPOCHS = 10
+
+    def __init__(self, vm: Any, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        import tempfile
+
+        self._vm = vm
+        self._state = "UNTRAINED"  # UNTRAINED | NEEDS_REVIEW | READY
+        self._preview_ready = False
+        self._failure = ""  # "" | check | train | preview
+        self._job = ""
+        self._ticks = 0
+        self._scope: tuple[str, ...] = ()
+        self._images_dir = Path(tempfile.mkdtemp(prefix="photo model sandbox "))
+        self._image_paths: tuple[str, ...] = ()
+        self._timer = QTimer(self)
+        self._timer.setInterval(self._TICK_MS)
+        self._timer.timeout.connect(self._tick)
+        vm.photo_status_requested.connect(self._on_status)
+        vm.photo_train_requested.connect(self._on_train)
+        vm.photo_preview_requested.connect(self._on_preview)
+        vm.photo_confirm_requested.connect(self._on_confirm)
+        vm.photo_discard_requested.connect(self._on_discard)
+        vm.photo_cancel_requested.connect(self._on_cancel)
+
+    # ------------------------------------------------------------ controls
+
+    def set_failure(self, kind: str) -> None:
+        self._failure = str(kind or "")
+
+    def open_phase(self, phase: str) -> None:
+        """Set the fake state for one phase and start a Run, as a user would."""
+        self._failure = ""
+        if phase == "review":
+            self._state, self._preview_ready = "NEEDS_REVIEW", True
+        elif phase in ("review_building", "preview_failed"):
+            self._state, self._preview_ready = "NEEDS_REVIEW", False
+            if phase == "preview_failed":
+                self._failure = "preview"
+        elif phase == "check_failed":
+            self._failure = "check"
+        elif phase == "failed":
+            self._failure = "train"
+        else:
+            self._state, self._preview_ready = "UNTRAINED", False
+        self._vm.runMapping()  # the status answer opens the phase; "Train" and friends are the user's clicks
+
+    # ------------------------------------------------------------ answers
+
+    def _aoi_rows(self) -> dict[str, dict]:
+        return {str(row.get("id")): row for row in self._vm.aois}
+
+    def _status(self, scope: tuple[str, ...]):
+        from hmet_analyzer.application.dto.aoi import (
+            PhotoModelAoiView,
+            PhotoModelPreviewAoiView,
+            PhotoModelPreviewView,
+            PhotoModelStatusView,
+        )
+
+        state_of_aoi = "READY" if self._state == "READY" else ("NEEDS_REVIEW" if self._state == "NEEDS_REVIEW" else "UNTRAINED")
+        rows = self._aoi_rows()
+        aois = tuple(
+            PhotoModelAoiView(aoi_id=aoi, name=str(rows.get(aoi, {}).get("name", aoi)), photo_count=3, state=state_of_aoi)
+            for aoi in scope
+        )
+        preview = None
+        if self._state == "NEEDS_REVIEW" and self._preview_ready:
+            self._ensure_images()
+            preview = PhotoModelPreviewView(
+                recording_id="sandbox",
+                frames_checked=60,
+                aois=tuple(
+                    PhotoModelPreviewAoiView(
+                        aoi_id=aoi,
+                        name=str(rows.get(aoi, {}).get("name", aoi)),
+                        color_hex=str(rows.get(aoi, {}).get("color") or "#3B82F6"),
+                        found=12 - 4 * index,
+                    )
+                    for index, aoi in enumerate(scope)
+                ),
+                image_paths=self._image_paths,
+            )
+        return PhotoModelStatusView(
+            project_id="sandbox",
+            state=self._state,
+            aois=aois,
+            pending_revision_id="pym_sandbox0001" if self._state == "NEEDS_REVIEW" else None,
+            photo_count=3 * max(1, len(scope)),
+            estimated_seconds_min=146,
+            estimated_seconds_max=220,
+            preview=preview,
+        )
+
+    def _ensure_images(self) -> None:
+        if self._image_paths:
+            return
+        from PySide6.QtCore import QRect, Qt as _Qt
+        from PySide6.QtGui import QColor, QFont, QImage, QPainter
+
+        paths = []
+        for index in range(12):
+            image = QImage(640, 400, QImage.Format.Format_RGB32)
+            image.fill(QColor(30 + index * 12, 41, 59))
+            painter = QPainter(image)
+            painter.setPen(QColor(248, 250, 252))
+            painter.setFont(QFont("Microsoft YaHei", 22))
+            painter.drawText(QRect(20, 20, 600, 120), _Qt.AlignmentFlag.AlignLeft, f"Frame {index + 1:02d} · 检查图")
+            painter.setPen(QColor(59, 130, 246))
+            painter.drawRect(QRect(120 + index * 8, 150, 180, 120))
+            painter.end()
+            path = self._images_dir / f"check frame {index + 1:02d} + 中文.jpg"
+            image.save(str(path), "JPG", 85)
+            paths.append(str(path))
+        self._image_paths = tuple(paths)
+
+    def _on_status(self, scope) -> None:
+        self._scope = tuple(scope)
+        QTimer.singleShot(350, self._answer_status)
+
+    def _answer_status(self) -> None:
+        if self._failure == "check":
+            self._failure = ""
+            self._vm.on_photo_check_failed(self.tr("Sandbox: the photo model status could not be read."))
+            return
+        self._vm.on_photo_status(self._status(self._scope))
+
+    # ------------------------------------------------------------ long jobs
+
+    def _start_job(self, job: str, scope) -> None:
+        self._job = job
+        self._scope = tuple(scope)
+        self._ticks = 0
+        self._vm.on_photo_progress(0, self._stage_text(0))
+        self._timer.start()
+
+    def _stage_text(self, ticks: int) -> str:
+        if self._job == "train":
+            epoch = min(self._EPOCHS, 1 + ticks * self._EPOCHS // self._TRAIN_TICKS)
+            return f"Training epoch {epoch} of {self._EPOCHS}"
+        if self._job == "preview":
+            return "Checking 60 frames"
+        return ""
+
+    def _tick(self) -> None:
+        self._ticks += 1
+        total = self._TRAIN_TICKS if self._job == "train" else 10
+        if self._ticks < total:
+            self._vm.on_photo_progress(int(100 * self._ticks / total), self._stage_text(self._ticks))
+            return
+        self._timer.stop()
+        self._complete(self._job)
+
+    def _complete(self, job: str) -> None:
+        self._job = ""
+        if job == "train":
+            if self._failure == "train":
+                self._failure = ""
+                self._vm.on_photo_task_failed("train", self.tr("Sandbox: the GPU ran out of memory."), None)
+                return
+            self._state = "NEEDS_REVIEW"
+            self._preview_ready = self._failure != "preview"
+            if not self._preview_ready:
+                self._failure = ""
+                self._vm.on_photo_task_failed(
+                    "preview", self.tr("Sandbox: the check images could not be saved."), self._status(self._scope)
+                )
+                return
+            self._vm.on_photo_task_finished("train", self._status(self._scope))
+        elif job == "preview":
+            if self._failure == "preview":
+                self._failure = ""
+                self._vm.on_photo_task_failed(
+                    "preview", self.tr("Sandbox: the check images could not be saved."), self._status(self._scope)
+                )
+                return
+            self._preview_ready = True
+            self._vm.on_photo_task_finished("preview", self._status(self._scope))
+        elif job == "confirm":
+            self._state, self._preview_ready = "READY", True
+            self._vm.on_photo_task_finished("confirm", self._status(self._scope))
+        elif job == "discard":
+            self._state, self._preview_ready = "UNTRAINED", False
+            self._vm.on_photo_task_finished("discard", self._status(self._scope))
+
+    def _on_train(self, _overlap, scope) -> None:
+        self._start_job("train", scope)
+
+    def _on_preview(self, _revision_id, scope) -> None:
+        self._start_job("preview", scope)
+
+    def _on_confirm(self, _revision_id, scope) -> None:
+        QTimer.singleShot(300, lambda: self._finish_quick("confirm", scope))
+
+    def _on_discard(self, _revision_id, scope) -> None:
+        QTimer.singleShot(300, lambda: self._finish_quick("discard", scope))
+
+    def _finish_quick(self, job: str, scope) -> None:
+        self._scope = tuple(scope)
+        self._complete(job)
+
+    def _on_cancel(self) -> None:
+        if not self._timer.isActive():
+            return
+        self._timer.stop()
+        job, self._job = self._job, ""
+        self._vm.on_photo_task_cancelled(job, self._status(self._scope) if self._scope else None)
+
+
 class UiSandboxWindow(QMainWindow):
     """Main window hosting the QML shell + all unlocked QML pages in sandbox mode."""
 
@@ -2114,6 +2332,7 @@ class UiSandboxWindow(QMainWindow):
         avm.new_photo_aoi_requested.connect(lambda: self._notify("New Photo AOI dialog (Sandbox)"))
         avm.new_semantic_aoi_requested.connect(lambda: self._notify("New YOLO Semantic AOI (Sandbox)"))
         avm.matching_requested.connect(lambda: avm.set_fixation_attribution_result())
+        self._photo_flow = _SandboxPhotoModelFlow(avm, parent=self)
         avm.open_run_monitor_requested.connect(lambda: self.shell_controller.activate("run-monitor"))
 
         rvm = aw.aoi_review_page.vm
@@ -2182,37 +2401,83 @@ class UiSandboxWindow(QMainWindow):
                 self._notify(f"Saved GPS epoch {cmd.start_frame_idx}–{cmd.end_frame_idx} (Sandbox)"),
             )
         )
-        def _apply_sandbox_design(cmd: Any) -> None:
-            new_design = SimpleNamespace(
-                design_revision_id=f"des_sandbox_{len(getattr(cmd, 'factors', ()) or ())}",
-                factors=[
-                    SimpleNamespace(
-                        factor_id=getattr(f, "factor_id", None) or f"fac_{i}",
-                        display_name=getattr(f, "display_name", "Factor"),
-                        order=i,
-                        active=True,
-                        levels=[
-                            SimpleNamespace(
-                                level_id=getattr(lv, "level_id", None) or f"lv_{j}",
-                                display_name=getattr(lv, "display_name", "Level"),
-                                order=j,
-                                active=True,
-                            )
-                            for j, lv in enumerate(getattr(f, "levels", ()) or ())
-                        ],
-                    )
-                    for i, f in enumerate(getattr(cmd, "factors", ()) or ())
-                ],
-            )
-            ep_vm.set_experiment_design(new_design)
-            gps_vm.set_experiment_design(new_design)
-            aw.epoch_review_page.vm.set_experiment_design(new_design)
-            self._notify(f"Updated experiment design ({len(new_design.factors)} factors)")
-
         er_vm = aw.epoch_review_page.vm
-        ep_vm.save_design_requested.connect(_apply_sandbox_design)
-        gps_vm.save_design_requested.connect(_apply_sandbox_design)
-        er_vm.save_design_requested.connect(_apply_sandbox_design)
+
+        def _sandbox_design_usage(cmd: Any) -> Any:
+            # Saved epochs and zones of the sandbox that use the factor/level.
+            def uses(item: Any) -> bool:
+                return getattr(item, "factor_id", "") == cmd.factor_id and (
+                    cmd.action == "remove_factor" or getattr(item, "level_id", "") == cmd.level_id
+                )
+
+            # Demo sections name only their level; find its factor in the design.
+            factor_of = {
+                lv.level_id: f.factor_id
+                for f in getattr(ep_vm._design, "factors", ()) or ()
+                for lv in getattr(f, "levels", ()) or ()
+            }
+            revision = getattr(ep_vm, "_section_revision", None)
+            sections = sum(
+                1 for s in getattr(revision, "sections", ()) or ()
+                if any(
+                    uses(SimpleNamespace(factor_id=factor_of.get(a.level_id, ""), level_id=a.level_id))
+                    for a in getattr(s, "assignments", ()) or ()
+                )
+            )
+            zones = sum(
+                1 for z in getattr(gps_vm, "_geofences", ()) or ()
+                if uses(SimpleNamespace(**z) if isinstance(z, dict) else z)
+            )
+            return SimpleNamespace(
+                sections=sections, recordings=1 if sections else 0, finalized_recordings=0,
+                zones=zones, rules=0, in_use=bool(sections or zones),
+            )
+
+        def _apply_sandbox_design_edit(requester: Any, cmd: Any) -> None:
+            # In-memory stand-in for EpochV2Service.edit_design. A removal that the
+            # sandbox data uses asks first; the confirmed one does not release data.
+            if cmd.action in ("remove_factor", "remove_level") and not getattr(cmd, "cascade", False):
+                usage = _sandbox_design_usage(cmd)
+                if usage.in_use:
+                    requester.ask_design_removal(cmd, usage)
+                    requester.finish_design_edit(None)
+                    return
+            base = ep_vm._design
+            factors = [
+                SimpleNamespace(
+                    factor_id=f.factor_id, display_name=f.display_name, order=f.order,
+                    active=getattr(f, "active", True),
+                    levels=[SimpleNamespace(**vars(lv)) if hasattr(lv, "__dict__") else lv for lv in f.levels],
+                )
+                for f in (getattr(base, "factors", ()) or ())
+            ]
+            fid, lid = cmd.factor_id, cmd.level_id
+            if cmd.action == "add_factor":
+                fid = f"fac_{len(factors)}"
+                factors.append(SimpleNamespace(factor_id=fid, display_name=cmd.name, order=len(factors), active=True, levels=[]))
+            for f in factors:
+                if f.factor_id != cmd.factor_id:
+                    continue
+                if cmd.action == "add_level":
+                    lid = f"{fid}_lv_{len(f.levels)}"
+                    f.levels.append(SimpleNamespace(level_id=lid, display_name=cmd.name, order=len(f.levels), active=True))
+                elif cmd.action == "remove_factor":
+                    f.active = False
+                elif cmd.action == "remove_level":
+                    f.levels = [lv for lv in f.levels if lv.level_id != cmd.level_id]
+            new_design = SimpleNamespace(
+                design_revision_id=getattr(base, "design_revision_id", "des_sandbox"),
+                project_id=getattr(base, "project_id", ""),
+                factors=factors,
+            )
+            for vm in (ep_vm, gps_vm, er_vm):
+                vm.set_experiment_design(new_design)
+            requester.finish_design_edit(SimpleNamespace(design=new_design, factor_id=fid, level_id=lid))
+
+        for _vm in (ep_vm, gps_vm, er_vm):
+            _vm.design_edit_requested.connect(
+                lambda cmd, requester=_vm: _apply_sandbox_design_edit(requester, cmd)
+            )
         gps_vm.geofence_set_save_requested.connect(
             lambda _zones: self._notify("Saved geofence zones (Sandbox)")
         )

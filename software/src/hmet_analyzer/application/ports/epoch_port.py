@@ -5,7 +5,10 @@ from __future__ import annotations
 from typing import Optional, Protocol
 
 from hmet_analyzer.application.dto.epoch import (
+    EditEpochDesignCommand,
     EpochConditionView,
+    EpochDesignEditView,
+    EpochDesignUsageView,
     EpochDesignView,
     EpochExportResultView,
     EpochSectionRevisionView,
@@ -25,6 +28,10 @@ class EpochPort(Protocol):
     def get_design(self, project_id: str, design_revision_id: Optional[str] = None) -> EpochDesignView: ...
 
     def save_design(self, command: SaveEpochDesignCommand) -> EpochDesignView: ...
+
+    def edit_design(self, command: EditEpochDesignCommand) -> EpochDesignEditView: ...
+
+    def design_usage(self, project_id: str, factor_id: str, level_id: str = "") -> EpochDesignUsageView: ...
 
     def resolve_condition(self, project_id: str, design_revision_id: str, assignments: tuple[tuple[str, str], ...]) -> EpochConditionView: ...
 

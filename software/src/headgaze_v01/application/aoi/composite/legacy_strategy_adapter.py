@@ -146,7 +146,7 @@ def apply_min_score_floor(
 
     The V3 child run decides MATCHED with its own internal threshold
     (``WeightedMappingV3Config.matched_score_minimum``, at most 0.40; see
-    ``v3_child_config``).  The composite plan's ``reference_min_score`` / ``custom_min_score`` (the mapping page's
+    ``v3_child_config``).  The composite plan's ``reference_min_score`` (the mapping page's
     "minimum match score") is applied here on top of it, so the operator's
     setting is honoured and a stored run can be re-merged without re-running
     V3.  The AOI id and score are kept for audit; only the status changes, so
@@ -280,93 +280,3 @@ def run_reference_strategy(
         excluded_reasons={fid: "EXCLUDED_BY_REFERENCE_PREFLIGHT_OR_PREVIDEO" for fid in excluded_ids},
     )
 
-
-def run_custom_strategy(
-    v3_service: WeightedMappingV3Service,
-    project_id: str,
-    recording_id: str,
-    plan: AoiExecutionPlan,
-    parent_run_id: str,
-    *,
-    target_fixation_ids: Optional[Sequence[str]] = None,
-    cancellation: Any | None = None,
-    progress: Any | None = None,
-) -> LegacyStrategyExecutionResult:
-    """Execute the CUSTOM_YOLO_SEG subset of bindings as an internal child run."""
-    custom_bindings = [b for b in plan.bindings if b.strategy_kind == AoiStrategyKind.CUSTOM_YOLO_SEG]
-    if not custom_bindings:
-        return LegacyStrategyExecutionResult(
-            strategy_kind=AoiStrategyKind.CUSTOM_YOLO_SEG,
-            child_run_id=None,
-            evidences=(),
-            processed_fixation_ids=(),
-            excluded_fixation_ids=(),
-            excluded_reasons={},
-        )
-
-    effective_fixation_ids = (
-        tuple(target_fixation_ids)
-        if target_fixation_ids is not None
-        else tuple(plan.target_fixation_ids)
-    )
-    if plan.target_fixation_ids and not effective_fixation_ids:
-        excluded_ids = list(plan.target_fixation_ids)
-        return LegacyStrategyExecutionResult(
-            strategy_kind=AoiStrategyKind.CUSTOM_YOLO_SEG,
-            child_run_id=None,
-            evidences=(),
-            processed_fixation_ids=(),
-            excluded_fixation_ids=tuple(excluded_ids),
-            excluded_reasons={fid: "EXCLUDED_BY_CUSTOM_PREFLIGHT_OR_PREVIDEO" for fid in excluded_ids},
-        )
-
-    aoi_ids = [b.aoi_id for b in custom_bindings]
-    child_context = {
-        "parent_run_id": parent_run_id,
-        "strategy_kind": AoiStrategyKind.CUSTOM_YOLO_SEG.value,
-        "run_role": "child",
-    }
-
-    v3_run = v3_service.run_weighted_mapping_v3(
-        project_id=project_id,
-        recording_id=recording_id,
-        analysis_source_id=plan.analysis_source_id,
-        event_run_id=plan.event_run_id,
-        config=v3_child_config(
-            plan.config,
-            min_score=plan.config.custom_min_score,
-            lead_margin=plan.config.custom_lead_margin,
-        ),
-        aoi_ids=aoi_ids,
-        fixation_ids=effective_fixation_ids if effective_fixation_ids else None,
-        cancellation=cancellation,
-        progress=progress,
-        child_execution_context=child_context,
-    )
-
-    evidences: list[StrategyFixationEvidence] = []
-    processed_ids: list[str] = []
-    results = _v3_run_results(v3_run)
-    _assert_v3_results_not_dropped(v3_run, results, AoiStrategyKind.CUSTOM_YOLO_SEG)
-    for res in results:
-        ev = to_strategy_evidence(
-            res,
-            recording_id,
-            plan.analysis_source_id,
-            plan.event_run_id,
-            AoiStrategyKind.CUSTOM_YOLO_SEG,
-        )
-        evidences.append(ev)
-        processed_ids.append(ev.fixation_key[3])
-
-    processed_set = set(processed_ids)
-    excluded_ids = [fid for fid in plan.target_fixation_ids if fid not in processed_set]
-
-    return LegacyStrategyExecutionResult(
-        strategy_kind=AoiStrategyKind.CUSTOM_YOLO_SEG,
-        child_run_id=v3_run.run_id,
-        evidences=tuple(evidences),
-        processed_fixation_ids=tuple(processed_ids),
-        excluded_fixation_ids=tuple(excluded_ids),
-        excluded_reasons={fid: "EXCLUDED_BY_CUSTOM_PREFLIGHT_OR_PREVIDEO" for fid in excluded_ids},
-    )

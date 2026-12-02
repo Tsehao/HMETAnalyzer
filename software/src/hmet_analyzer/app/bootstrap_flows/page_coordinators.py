@@ -214,7 +214,8 @@ class EpochCoordinator(PageCoordinator):
         epoch_page.seek_frame_requested.connect(epoch_ctrl.seek_frame)
         epoch_page.seek_and_play_requested.connect(epoch_ctrl.seek_and_play)
         epoch_page.step_frames_requested.connect(epoch_ctrl.step_frames)
-        epoch_page.save_design_requested.connect(epoch_ctrl.save_experiment_design)
+        epoch_page.design_edit_requested.connect(epoch_ctrl.edit_experiment_design)
+        epoch_ctrl.design_edit_finished.connect(epoch_page.finish_design_edit)
         epoch_page.save_section_requested.connect(epoch_ctrl.save_condition_section)
         epoch_page.delete_section_requested.connect(epoch_ctrl.delete_condition_section)
         epoch_page.finalize_sections_requested.connect(epoch_ctrl.finalize_condition_sections)
@@ -298,8 +299,21 @@ class GpsEpochCoordinator(PageCoordinator):
             if hasattr(epoch_ctrl, "sync_external_design")
             else epoch_page.set_experiment_design
         )
-        if hasattr(gps_page, "save_design_requested"):
-            gps_page.save_design_requested.connect(gps_ctrl.save_experiment_design)
+        gps_page.design_edit_requested.connect(gps_ctrl.edit_experiment_design)
+        gps_ctrl.design_edit_finished.connect(gps_page.finish_design_edit)
+        # Removing a factor or level that saved work uses: the page asks first.
+        epoch_ctrl.design_removal_confirm_requested.connect(epoch_page.ask_design_removal)
+        gps_ctrl.design_removal_confirm_requested.connect(gps_page.ask_design_removal)
+
+        def _on_design_items_released(project_id: str) -> None:
+            # A confirmed removal deleted epochs, unbound GPS zones or dropped
+            # marker rules: both controllers and the zone list re-read them.
+            for controller in (epoch_ctrl, gps_ctrl):
+                controller.refresh_section_revision()
+            host._load_gps_geofence_set(project_id, "")
+
+        epoch_ctrl.design_items_released.connect(_on_design_items_released)
+        gps_ctrl.design_items_released.connect(_on_design_items_released)
         gps_ctrl.recordings_loaded.connect(gps_page.set_recordings)
         gps_page.recording_context_requested.connect(host._load_gps_epoch_recording)
         gps_page.recording_selected.connect(host._load_gps_epoch_recording)
@@ -400,7 +414,9 @@ class EpochReviewCoordinator(PageCoordinator):
         review_page.playback_rate_changed.connect(gps_ctrl.set_speed)
         review_page.save_section_requested.connect(gps_ctrl.save_condition_section)
         review_page.delete_section_requested.connect(gps_ctrl.delete_condition_section)
-        review_page.save_design_requested.connect(gps_ctrl.save_experiment_design)
+        review_page.design_edit_requested.connect(gps_ctrl.edit_experiment_design)
+        gps_ctrl.design_edit_finished.connect(review_page.finish_design_edit)
+        gps_ctrl.design_removal_confirm_requested.connect(review_page.ask_design_removal)
         review_page.reopen_sections_requested.connect(gps_ctrl.reopen_condition_sections)
         review_page.export_sections_requested.connect(gps_ctrl.export_current_sections)
         review_page.page_deactivated.connect(gps_ctrl.deactivate)
@@ -542,6 +558,64 @@ class AoiReviewCoordinator(PageCoordinator):
         review_page.sam_cancel_requested.connect(aoi_ctrl.cancel_segmentation)
 
 
+def _connect_photo_model_flow(aoi_page: Any, photo_ctrl: Any, aoi_ctrl: Any) -> None:
+    """Photo-model check and training before mapping: AOI page requests go to the controller, results come back."""
+
+    def project_id() -> str:
+        return str(aoi_ctrl.active_project_id or "")
+
+    def source_for(recording_id: str, aoi_ids: Any) -> str:
+        return aoi_ctrl.mapping_source_id(
+            project_id=project_id(), recording_id=recording_id, aoi_ids=tuple(aoi_ids)
+        )
+
+    def check(aoi_ids: Any) -> None:
+        photo_ctrl.check_status(project_id(), tuple(aoi_ids))
+
+    def train(assume_no_overlap: bool, aoi_ids: Any) -> None:
+        recording_id = aoi_page.photo_preview_recording_id()  # empty: the controller reports it
+        photo_ctrl.train(
+            project_id(),
+            tuple(aoi_ids),
+            recording_id,
+            source_for(recording_id, aoi_ids),
+            assume_no_overlap=assume_no_overlap,
+        )
+
+    def rebuild_preview(revision_id: str, aoi_ids: Any) -> None:
+        recording_id = aoi_page.photo_preview_recording_id()
+        photo_ctrl.rebuild_preview(
+            project_id(),
+            tuple(aoi_ids),
+            revision_id,
+            recording_id,
+            source_for(recording_id, aoi_ids),
+        )
+
+    def report_failure(kind: str, error: Any, status: Any) -> None:
+        message = str(getattr(error, "message", error) or "")
+        if kind == "status":
+            aoi_page.on_photo_check_failed(message)
+        else:
+            aoi_page.on_photo_task_failed(kind, message, status)
+
+    aoi_page.photo_status_requested.connect(check)
+    aoi_page.photo_train_requested.connect(train)
+    aoi_page.photo_preview_requested.connect(rebuild_preview)
+    aoi_page.photo_confirm_requested.connect(
+        lambda revision_id, ids: photo_ctrl.confirm(project_id(), tuple(ids), revision_id)
+    )
+    aoi_page.photo_discard_requested.connect(
+        lambda revision_id, ids: photo_ctrl.discard(project_id(), tuple(ids), revision_id)
+    )
+    aoi_page.photo_cancel_requested.connect(photo_ctrl.cancel)
+    photo_ctrl.status_ready.connect(aoi_page.on_photo_status)
+    photo_ctrl.operation_failed.connect(report_failure)
+    photo_ctrl.operation_finished.connect(aoi_page.on_photo_task_finished)
+    photo_ctrl.operation_cancelled.connect(aoi_page.on_photo_task_cancelled)
+    photo_ctrl.progress_changed.connect(aoi_page.on_photo_progress)
+
+
 class AoiDefineCoordinator(PageCoordinator):
     """AOI definition page (AnalysisPage.AOI_DEFINE)."""
 
@@ -603,6 +677,7 @@ class AoiDefineCoordinator(PageCoordinator):
             )
 
         aoi_page.matching_requested.connect(_start_aoi_fixation_attribution)
+        _connect_photo_model_flow(aoi_page, host.photo_model_controller, aoi_ctrl)
 
         aoi_page.play_requested.connect(aoi_frame_ctrl.play)
         aoi_page.pause_requested.connect(aoi_frame_ctrl.pause)
@@ -839,6 +914,12 @@ class SyncCoordinator(PageCoordinator):
         sync_ctrl.external_frame_ready.connect(sync_page.set_external_presentation)
         sync_ctrl.gaze_transfer_state_changed.connect(sync_page.set_gaze_transfer_state)
         sync_ctrl.external_error.connect(sync_page.set_external_error)
+        sync_page.external_video_link_requested.connect(sync_ctrl.set_external_video)
+        sync_ctrl.external_video_link_finished.connect(sync_page.set_external_video_link_finished)
+        # The recording list shows which recordings have an external video.
+        sync_ctrl.external_video_link_finished.connect(
+            lambda _recording_id, ok: ok and host._refresh_sync_preview_sources(force=True)
+        )
 
         sync_page.play_requested.connect(sync_ctrl.play)
         sync_page.pause_requested.connect(sync_ctrl.pause)

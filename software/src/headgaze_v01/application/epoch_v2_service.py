@@ -17,6 +17,10 @@ from typing import Any, Iterable, Optional
 from headgaze_v01.api.contracts import (
     CommitEpochSegmentationRequest,
     DeleteEpochSectionRequest,
+    EditEpochDesignRequest,
+    EditEpochDesignResponse,
+    EpochDesignUsageDTO,
+    GetEpochDesignUsageRequest,
     EpochConditionDTO,
     EpochFactorAssignmentDTO,
     EpochFactorDTO,
@@ -120,6 +124,364 @@ class EpochV2Service:
             raise HeadGazeError(ErrorCode.EPOCH_DESIGN_INVALID, str(error)) from error
         return self._design_dto(design)
 
+    def edit_design(self, request: EditEpochDesignRequest) -> EditEpochDesignResponse:
+        """Add or remove one factor or level without creating a new design revision.
+
+        Removing only hides an item, and only when nothing uses it. With
+        ``cascade`` the saved epochs, zone bindings and marker rules that use it
+        are released first (see ``_release_design_item``). Adding the same name
+        again brings the hidden item back with its old ID.
+        """
+        changed = {"factor_id": request.factor_id, "level_id": request.level_id}
+        if request.cascade and request.action in ("remove_factor", "remove_level"):
+            current = self._store.load_design(request.project_id)
+            expected = request.expected_design_revision_id
+            if current is not None and (not expected or current.design_revision_id == expected):
+                level_id = request.level_id if request.action == "remove_level" else None
+                self._release_design_item(request.project_id, current, request.factor_id, level_id)
+
+        def update(current: ProjectEpochDesign | None) -> tuple[EpochFactor, ...]:
+            expected = request.expected_design_revision_id
+            if expected and (current is None or current.design_revision_id != expected):
+                raise HeadGazeError(
+                    ErrorCode.EPOCH_DESIGN_REVISION_CONFLICT,
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This recording uses an older design that does not match the project's current factors and levels, so they cannot be changed from here. Open a recording that uses the current design.")),
+                )
+            factors = list(current.factors) if current is not None else []
+            if request.action == "add_factor":
+                changed["factor_id"] = self._add_design_item(
+                    factors, request.name, "factor_id", lambda **item: EpochFactor(**item)
+                )
+                return tuple(factors)
+
+            index = next(
+                (i for i, item in enumerate(factors) if item.factor_id == request.factor_id and item.active),
+                None,
+            )
+            if index is None:
+                raise HeadGazeError(
+                    ErrorCode.EPOCH_DESIGN_INVALID,
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This factor no longer exists.")),
+                )
+            factor = factors[index]
+            levels = list(factor.levels)
+            if request.action == "add_level":
+                changed["level_id"] = self._add_design_item(
+                    levels, request.name, "level_id", lambda **item: EpochLevel(**item)
+                )
+                factors[index] = factor.model_copy(update={"levels": tuple(levels)})
+                return tuple(factors)
+
+            level_id = request.level_id if request.action == "remove_level" else None
+            if level_id is not None and not any(
+                item.level_id == level_id and item.active for item in levels
+            ):
+                raise HeadGazeError(
+                    ErrorCode.EPOCH_DESIGN_INVALID,
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "This level no longer exists.")),
+                )
+            assert current is not None  # a factor was found above
+            self._require_unused(request.project_id, current, factor.factor_id, level_id)
+            factors[index] = factor.model_copy(
+                update={
+                    "active": level_id is not None,
+                    "levels": tuple(
+                        item.model_copy(update={"active": False})
+                        if level_id is None or item.level_id == level_id
+                        else item
+                        for item in levels
+                    ),
+                }
+            )
+            return tuple(factors)
+
+        design = self._store.update_design(request.project_id, update)
+        return EditEpochDesignResponse(design=self._design_dto(design), **changed)
+
+    @staticmethod
+    def _add_design_item(items: list[Any], name: str, id_field: str, create: Any) -> str:
+        """Append a factor or level, or bring back the hidden one with this name."""
+        clean = name.strip()
+        if not clean:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_DESIGN_INVALID,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Enter a name first.")),
+            )
+        # Always last, so the codes (A1, B2, ...) of the other items stay the same.
+        order = max((item.order for item in items), default=-1) + 1
+        for index, item in enumerate(items):
+            if item.display_name.strip().casefold() != clean.casefold():
+                continue
+            if item.active:
+                raise HeadGazeError(
+                    ErrorCode.EPOCH_DESIGN_INVALID,
+                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "\"{name}\" already exists."), name=clean),
+                )
+            items[index] = item.model_copy(
+                update={"active": True, "display_name": clean, "order": order}
+            )
+            return str(getattr(item, id_field))
+        new_id = f"{id_field.removesuffix('_id')}_{new_ulid()[:10]}"
+        items.append(create(**{id_field: new_id, "display_name": clean, "order": order}))
+        return new_id
+
+    def get_design_usage(self, request: GetEpochDesignUsageRequest) -> EpochDesignUsageDTO:
+        """What a removal of this factor or level would have to release."""
+        design = self._store.load_design(request.project_id)
+        if design is None:
+            return EpochDesignUsageDTO()
+        usage = self._scan_design_usage(
+            request.project_id, design, request.factor_id, request.level_id or None
+        )
+        finalized = {
+            revision.recording_id
+            for revision, _ids in usage["revisions"]
+            if revision.status == EpochV2RevisionStatus.FINALIZED
+        }
+        return EpochDesignUsageDTO(
+            sections=sum(len(ids) for _revision, ids in usage["revisions"]),
+            recordings=len({revision.recording_id for revision, _ids in usage["revisions"]}),
+            finalized_recordings=len(finalized),
+            zones=len(usage["zones"]),
+            rules=len(usage["rules"]),
+        )
+
+    def _scan_design_usage(
+        self, project_id: str, design: ProjectEpochDesign, factor_id: str, level_id: str | None
+    ) -> dict[str, Any]:
+        """Saved epochs, zones and marker rules that use the item.
+
+        ``revisions`` pairs each active section revision with the IDs of its
+        sections that use it. An unreadable revision raises: "not used" must
+        never be a guess.
+        """
+
+        def uses(item: Any) -> bool:
+            return item.factor_id == factor_id and (level_id is None or item.level_id == level_id)
+
+        revisions: list[tuple[EpochSectionRevision, set[str]]] = []
+        for revision in self._store.load_active_section_revisions(project_id):
+            used = {
+                condition.condition_id
+                for condition in revision.conditions
+                if any(uses(item) for item in condition.assignments)
+            }
+            ids = {section.section_id for section in revision.sections if section.condition_id in used}
+            if ids:
+                revisions.append((revision, ids))
+        geofences = self._store.load_geofence_set(project_id)
+        zones = [zone for zone in (geofences.zones if geofences else ()) if uses(zone)]
+        marker_store = getattr(self._segmentation_service, "marker_store", None)
+        rule_set = (
+            marker_store.load_active_rule_revision(project_id, design.design_revision_id)
+            if marker_store is not None
+            else None
+        )
+        rules = [rule for rule in (rule_set.rules if rule_set else ()) if uses(rule)]
+        return {
+            "uses": uses,
+            "revisions": revisions,
+            "geofences": geofences,
+            "zones": zones,
+            "marker_store": marker_store,
+            "rule_set": rule_set,
+            "rules": rules,
+        }
+
+    def _release_design_item(
+        self, project_id: str, design: ProjectEpochDesign, factor_id: str, level_id: str | None
+    ) -> None:
+        """Free a factor or level before it is removed.
+
+        - Saved epochs that use it are deleted, each recording in one new draft
+          revision (a recording marked complete is reopened by this).
+        - GPS zones bound to it keep their shape and lose the binding: the level
+          for a removed level, factor and level for a removed factor.
+        - Marker rules that use it are dropped in a new rule revision.
+        """
+        usage = self._scan_design_usage(project_id, design, factor_id, level_id)
+        for parent, ids in usage["revisions"]:
+            retained = tuple(item for item in parent.sections if item.section_id not in ids)
+            revision = parent.model_copy(
+                update={
+                    "epoch_revision_id": "",
+                    "parent_revision_id": parent.epoch_revision_id,
+                    "status": EpochV2RevisionStatus.DRAFT,
+                    "finalized_at_utc": None,
+                    "sections": retained,
+                    "created_at_utc": utc_now_iso(),
+                }
+            )
+            sidecars = self._sidecars_for_deleted_sections(
+                project_id, parent.recording_id, parent.epoch_revision_id, ids
+            )
+            self._store.commit_section_revision(revision, sidecars or None)
+        geofences = usage["geofences"]
+        if usage["zones"] and geofences is not None:
+            uses = usage["uses"]
+            zones = tuple(
+                zone.model_copy(
+                    update={"level_id": ""} if level_id is not None else {"factor_id": "", "level_id": ""}
+                )
+                if uses(zone)
+                else zone
+                for zone in geofences.zones
+            )
+            self._store.save_geofence_set(
+                geofences.model_copy(
+                    update={
+                        "zones": zones,
+                        "geofence_revision_id": f"gf_{new_ulid()[:12]}",
+                        "updated_at_utc": utc_now_iso(),
+                    }
+                )
+            )
+        rule_set = usage["rule_set"]
+        if usage["rules"] and rule_set is not None:
+            uses = usage["uses"]
+            usage["marker_store"].commit_rule_revision(
+                rule_set.model_copy(
+                    update={
+                        "rule_revision_id": "",
+                        "parent_revision_id": rule_set.rule_revision_id,
+                        "rules": tuple(rule for rule in rule_set.rules if not uses(rule)),
+                        "created_at_utc": utc_now_iso(),
+                    }
+                )
+            )
+
+    def _sidecars_for_deleted_sections(
+        self, project_id: str, recording_id: str, parent_revision_id: str, ids: set[str]
+    ) -> dict[str, str]:
+        """Inherit the provenance sidecars and mark every deleted section in them."""
+        sidecars = self._store.load_generation_sidecars(project_id, recording_id, parent_revision_id)
+        origins_text = sidecars.get("section_origins.json")
+        if not origins_text:
+            return sidecars
+        try:
+            entries = [item for item in json.loads(origins_text) if isinstance(item, dict)]
+        except (ValueError, TypeError):
+            return sidecars
+        for entry in entries:
+            if entry.get("section_id") in ids:
+                entry["deleted"] = True
+        sidecars["section_origins.json"] = json.dumps(entries, ensure_ascii=False, indent=2)
+        return sidecars
+
+    def _require_unused(
+        self, project_id: str, design: ProjectEpochDesign, factor_id: str, level_id: str | None
+    ) -> None:
+        """Refuse to remove a factor or level that saved work still points to."""
+        usage = self._scan_design_usage(project_id, design, factor_id, level_id)
+        sections = sum(len(ids) for _revision, ids in usage["revisions"])
+        recordings = {revision.recording_id for revision, _ids in usage["revisions"]}
+        if sections:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_DESIGN_INVALID,
+                CoreText(
+                    QT_TRANSLATE_NOOP("HeadGazeCore", "Cannot remove it: {sections} saved epoch(s) in {recordings} recording(s) use it. Change or delete those epochs first."),
+                    sections=sections,
+                    recordings=len(recordings),
+                ),
+            )
+        zones = len(usage["zones"])
+        if zones:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_DESIGN_INVALID,
+                CoreText(
+                    QT_TRANSLATE_NOOP("HeadGazeCore", "Cannot remove it: {zones} geofence zone(s) use it. Change or delete those zones first."),
+                    zones=zones,
+                ),
+            )
+        if usage["rules"]:
+            raise HeadGazeError(
+                ErrorCode.EPOCH_DESIGN_INVALID,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Cannot remove it: the saved marker rules use it. Change those rules first.")),
+            )
+
+    @staticmethod
+    def _can_use_design(revision: EpochSectionRevision, design: ProjectEpochDesign) -> bool:
+        """Whether every saved interval means the same thing in ``design``.
+
+        IDs alone are not enough: older versions could reuse a removed level's ID
+        for another level, so the names must match too.
+        """
+        if revision.design_revision_id == design.design_revision_id:
+            return True
+
+        def names(source: ProjectEpochDesign, *, active_only: bool) -> dict[tuple[str, str], tuple[str, str]]:
+            return {
+                (factor.factor_id, level.level_id): (
+                    factor.display_name.strip().casefold(),
+                    level.display_name.strip().casefold(),
+                )
+                for factor in source.factors
+                for level in factor.levels
+                if not active_only or (factor.active and level.active)
+            }
+
+        old, new = names(revision.design, active_only=False), names(design, active_only=True)
+        used = {section.condition_id for section in revision.sections}
+        for condition in revision.conditions:
+            if condition.condition_id not in used:
+                continue
+            if len(condition.assignments) != 1:
+                return False
+            key = (condition.assignments[0].factor_id, condition.assignments[0].level_id)
+            if key not in new or old.get(key) != new[key]:
+                return False
+        return True
+
+    def move_to_design(
+        self, revision: EpochSectionRevision, design: ProjectEpochDesign
+    ) -> EpochSectionRevision | None:
+        """Return ``revision`` with its intervals on ``design``; ``None`` if they do not fit.
+
+        Nothing is committed here: the caller saves the result with its own change.
+        """
+        if not self._can_use_design(revision, design):
+            return None
+        if revision.design_revision_id == design.design_revision_id:
+            return revision.model_copy(update={"design": design})
+        used = {section.condition_id for section in revision.sections}
+        moved = {
+            condition.condition_id: self._condition_model(
+                self.resolve_condition(
+                    ResolveEpochConditionRequest(
+                        project_id=revision.project_id,
+                        design_revision_id=design.design_revision_id,
+                        assignments=[
+                            EpochFactorAssignmentDTO(factor_id=item.factor_id, level_id=item.level_id)
+                            for item in condition.assignments
+                        ],
+                        color_hex=condition.color_hex,
+                    )
+                )
+            )
+            for condition in revision.conditions
+            if condition.condition_id in used
+        }
+        return revision.model_copy(
+            update={
+                "design": design,
+                "design_revision_id": design.design_revision_id,
+                "conditions": tuple({item.condition_id: item for item in moved.values()}.values()),
+                "sections": tuple(
+                    section.model_copy(
+                        update={
+                            "condition_id": moved[section.condition_id].condition_id,
+                            "design_revision_id": design.design_revision_id,
+                        }
+                    )
+                    for section in revision.sections
+                ),
+            }
+        )
+
+    def _labelling_design(self, revision: EpochSectionRevision) -> ProjectEpochDesign | None:
+        current = self._store.load_design(revision.project_id)
+        return current if current is not None and self._can_use_design(revision, current) else None
+
     def resolve_condition(self, request: ResolveEpochConditionRequest) -> EpochConditionDTO:
         design = self._require_design(request.project_id, request.design_revision_id)
         assignments = self._validate_assignments(design, request.assignments)
@@ -166,7 +528,7 @@ class EpochV2Service:
             parent = self._store.load_section_revision(request.project_id, request.recording_id, active_id, request.analysis_source_id)
             if parent.video_sha256 != request.video_sha256 or parent.total_frames != request.total_frames:
                 raise HeadGazeError(ErrorCode.EPOCH_VIDEO_CHANGED, "The current video/source does not match the Epoch V2 revision.")
-            if parent.design_revision_id != request.design_revision_id:
+            if not self._can_use_design(parent, design):
                 raise HeadGazeError(ErrorCode.EPOCH_DESIGN_REVISION_CONFLICT, "The selected design is not the design used by this revision.")
             if parent.status == EpochV2RevisionStatus.FINALIZED:
                 raise HeadGazeError(
@@ -174,6 +536,7 @@ class EpochV2Service:
                     "This Epoch revision is finalized. Reopen it before editing sections.",
                     recoverable=True,
                 )
+            parent = self.move_to_design(parent, design)
         time_bounds = EpochTimeBoundaryResolver.resolve_section_bounds(
             request.start_frame_idx,
             request.end_frame_idx,
@@ -703,6 +1066,7 @@ class EpochV2Service:
             parent = self._store.load_section_revision(
                 request.project_id, request.recording_id, active_id, request.analysis_source_id,
             )
+            parent = self.move_to_design(parent, design) or parent
         origins = self._load_section_origins(request.project_id, request.recording_id, active_id)
         retained = list(parent.sections if parent else ())
         replaced_count = 0
@@ -1011,6 +1375,7 @@ class EpochV2Service:
         )
 
     def _revision_dto(self, revision: EpochSectionRevision) -> EpochSectionRevisionDTO:
+        labelling_design = self._labelling_design(revision)
         origins_by_section: dict[str, dict[str, Any]] = {}
         if revision.epoch_revision_id:
             for entry in self._load_section_origins(
@@ -1079,4 +1444,5 @@ class EpochV2Service:
             conditions=[self._condition_dto(item) for item in revision.conditions],
             design=self._design_dto(revision.design),
             finalized_at_utc=revision.finalized_at_utc,
+            labelling_design=self._design_dto(labelling_design) if labelling_design else None,
         )

@@ -91,7 +91,7 @@ class EpochMarkerViewModel(QObject):
             return self.tr("Batch mode: Epoch intervals will be generated for {batch_targets} recordings").format(batch_targets=len(self._batch_targets))
         if self._design_id():
             return self.tr("Generate Epoch intervals for this recording using the current experiment design")
-        return self.tr("No experiment design yet. Add factors and levels in Experiment design first")
+        return self.tr("No factors and levels yet. Add them in the Factor and Level lists of the Frame Epoch page first")
 
     @Property(str, notify=changed)
     def statusText(self) -> str:
@@ -442,7 +442,7 @@ class EpochMarkerViewModel(QObject):
     def saveRules(self) -> None:
         design_id = self._design_id()
         if not design_id:
-            self._set_status(self.tr("Define factors and levels in the experiment design first"), "warning")
+            self._set_status(self.tr("Add factors and levels in the Factor and Level lists first"), "warning")
             return
         if not self._rules:
             self._set_status(self.tr("Add at least one START/END rule"), "warning")

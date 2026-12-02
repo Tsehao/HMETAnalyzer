@@ -95,6 +95,7 @@ class SyncPreviewController(QObject):
     source_identity_verification_finished = Signal(object)  # SourceIdentityVerificationView
     source_identity_verification_error = Signal(str, object)  # recording_id, UserError
     source_identity_verification_cancelled = Signal(str)  # recording_id
+    external_video_link_finished = Signal(str, bool)  # recording_id, ok
 
     # Decode/port workers emit these requests; all QObject and QTimer state is
     # applied by slots on the controller's Qt owner thread.
@@ -120,6 +121,8 @@ class SyncPreviewController(QObject):
     _source_identity_error_requested = Signal(object, object)
     _existing_sync_artifacts_loaded_requested = Signal(object, object, int)
     _settings_loaded_requested = Signal(object, int)
+    _external_link_error_requested = Signal(object)
+    _external_link_finished_requested = Signal(str, str, bool)
     _event_runs_loaded_requested = Signal(object, int)
     _event_sources_loaded_requested = Signal(str, object, int)
     _overlay_window_requested = Signal(object, int)
@@ -287,6 +290,8 @@ class SyncPreviewController(QObject):
         self._overlay_fetch_finished_requested.connect(self._on_overlay_fetch_finished)
         self._resume_requested.connect(self._resume_playback)
         self._resume_external_requested.connect(self._resume_external_playback)
+        self._external_link_error_requested.connect(self._on_external_link_error)
+        self._external_link_finished_requested.connect(self._on_external_link_finished)
         self._alignment_auto_confirm_done_requested.connect(
             self._on_alignment_auto_confirm_done
         )
@@ -366,6 +371,49 @@ class SyncPreviewController(QObject):
         self._external_current_frame_index = 0
         self._set_playback_state(PlaybackState.EMPTY)
         self._set_external_playback_state(PlaybackState.EMPTY)
+
+    def set_external_video(self, video_path: str) -> None:
+        """Use a hand-picked file as the external video; an empty path removes it."""
+        project_id, recording_id = self._active_project_id, self._active_recording_id
+        if not project_id or not recording_id:
+            return
+        link = getattr(self._port, "link_external_video", None)
+        unlink = getattr(self._port, "unlink_external_video", None)
+        if not callable(link) or not callable(unlink):
+            return
+
+        def worker() -> None:
+            try:
+                if video_path:
+                    link(project_id, recording_id, video_path)
+                else:
+                    unlink(project_id, recording_id)
+                ok = True
+            except Exception as error:  # noqa: BLE001 - shown on the external pane
+                ok = False
+                self._external_link_error_requested.emit(
+                    error
+                    if isinstance(error, UserError)
+                    else UserError(
+                        code="EXTERNAL_VIDEO_LINK_FAILED",
+                        title=self.tr("External video not changed"),
+                        message=str(error),
+                        retryable=True,
+                    )
+                )
+            self._external_link_finished_requested.emit(project_id, recording_id, ok)
+
+        threading.Thread(target=worker, daemon=True, name="sync-external-link").start()
+
+    @Slot(object)
+    def _on_external_link_error(self, error: UserError) -> None:
+        self.external_error.emit(error)
+
+    @Slot(str, str, bool)
+    def _on_external_link_finished(self, project_id: str, recording_id: str, ok: bool) -> None:
+        if ok and (project_id, recording_id) == (self._active_project_id, self._active_recording_id):
+            self.load_recording(project_id, recording_id)
+        self.external_video_link_finished.emit(recording_id, ok)
 
     def load_recording(self, project_id: str, recording_id: str) -> None:
         self._active_project_id = project_id

@@ -176,6 +176,43 @@ class SaveEpochDesignCommand:
 
 
 @dataclass(frozen=True)
+class EditEpochDesignCommand:
+    """Add or remove one factor or level of the project's current design."""
+
+    project_id: str
+    action: str  # add_factor | add_level | remove_factor | remove_level
+    factor_id: str = ""
+    level_id: str = ""
+    name: str = ""
+    expected_design_revision_id: Optional[str] = None
+    # Removing only: also delete the epochs that use it, unbind its GPS zones
+    # and drop its marker rules (the user confirmed the usage first).
+    cascade: bool = False
+
+
+@dataclass(frozen=True)
+class EpochDesignUsageView:
+    """What still uses one factor or level; a removal would release all of it."""
+
+    sections: int = 0
+    recordings: int = 0
+    finalized_recordings: int = 0
+    zones: int = 0
+    rules: int = 0
+
+    @property
+    def in_use(self) -> bool:
+        return bool(self.sections or self.zones or self.rules)
+
+
+@dataclass(frozen=True)
+class EpochDesignEditView:
+    design: EpochDesignView
+    factor_id: str = ""
+    level_id: str = ""
+
+
+@dataclass(frozen=True)
 class SaveEpochSectionCommand:
     project_id: str
     recording_id: str

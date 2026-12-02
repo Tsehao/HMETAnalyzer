@@ -2,7 +2,7 @@
 
 # 安装指南
 
-HMET Analyzer（`v0.1.5-beta2`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
+HMET Analyzer（`v0.1.6-beta`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
 
 ## 1. 运行要求
 
@@ -16,9 +16,9 @@ HMET Analyzer（`v0.1.5-beta2`）既可以通过 Windows `.exe` 安装包直接�
 
 ## 2. 方式 A：使用 Windows 安装包（`.exe`）
 
-1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.5-beta2` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
+1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.6-beta` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
 2. 运行安装向导安装 `HMETAnalyzer.exe`（安装包已内置运行环境以及可选预编译的 `hmet_native` Rust 内核；PyTorch 在下一步下载）。
-3. 启动 **HMET Analyzer**，打开 **设置 → 模型权重**，在软件内下载所需模型权重与第三方源码依赖（见第 5 节）。其中包括 PyTorch：软件会按显卡和驱动选择 CUDA 13.0、CUDA 12.6 或 CPU 版本，下载完成后请重启软件。
+3. 启动 **HMET Analyzer**，打开 **设置 → 模型权重**，在软件内下载所需模型权重与第三方源码依赖（见第 5 节）。其中包括 PyTorch：显卡和驱动符合要求时，软件会选择 CUDA 13.0 或 CUDA 12.6 版。**不需要另外安装 CUDA Toolkit**，这些版本已经包含 CUDA 运行库，只需要 NVIDIA 显卡驱动（560 或更高版本，RTX 50 系列需要 580 或更高版本）。驱动缺失或版本过低时，软件不会自动下载 CPU 版：请更新驱动后点击 **重新检测**，也可以自行选择 CPU 版。使用 CPU 版时，视频同步和 AOI 映射可能非常慢，或者无法运行。下载 PyTorch 后请重启软件。
 
 ## 3. 方式 B：从源码运行
 
@@ -53,7 +53,7 @@ pip install -r requirements-aoi-env.txt
 
 ## 4. ffmpeg
 
-HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Windows 构建版本采用 GPL 许可，仓库和安装包都不随附二进制文件。最简单的方式是在 **设置 → 模型权重 → 外部开源依赖库 → FFmpeg** 点击「下载」，软件会把 gyan.dev 7.1.1 essentials 构建下载到 `software	oolsfmpeg\`。也可以从 <https://ffmpeg.org/download.html> 下载 Windows 版本后任选其一配置：
+HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Windows 构建版本采用 GPL 许可，仓库和安装包都不随附二进制文件。最简单的方式是在 **设置 → 模型权重 → 外部开源依赖库 → FFmpeg** 点击「下载」，软件会把 gyan.dev 7.1.1 essentials 构建下载到 `software\tools\ffmpeg\`。也可以从 <https://ffmpeg.org/download.html> 下载 Windows 版本后任选其一配置：
 
 - 将 `ffmpeg.exe`、`ffprobe.exe` 及随附 DLL 复制到 `software\bin\` 目录；或
 - 把它们所在的目录添加到系统环境变量 `PATH`。
@@ -116,14 +116,15 @@ software\run_hmet.bat
 | `2.8 – 3.6 GiB` | 中（medium） | LightGlue 同步运行在 GPU；Photo 与 YOLO AOI 速度更快 |
 | `≥ 3.6 GiB` | 中高 / 高（medium+ / high） | 启用 SAM2 GPU 推理；**可用包括 Frame AOI 在内的全部功能** |
 
-Photo AOI 暂时不可用，各档显卡目前都不能新建 Photo AOI。
+有两张或更多照片的 Photo AOI 需要先训练模型。在我们的测试中，用 RTX 3070 Ti 训练 22 张照片约 2.5 分钟，占用约 3.1 GB 显存；训练和映射不能同时进行。没有显卡时的训练时间还没有测过。
 
 开发机配置为 Intel Core i7-12700KF、32 GB 内存、RTX 3070 Ti（8 GB）。长视频建议使用同步页的关键帧模式，全视频逐采样稠密匹配耗时较长。
 
 ## 常见问题
 
 - **无法创建项目 / 报错缺少符号链接权限：** 请打开 Windows 开发者选项（`设置 → 系统 → 开发者选项`）中的开发人员模式后重试。
-- **`torch.cuda.is_available()` 返回 `False`：** 说明当前安装的是 CPU 版 PyTorch，请按第 3 节重装对应 CUDA 版本。
+- **不能使用 GPU（`torch.cuda.is_available()` 返回 `False`）：** 可能装的是 CPU 版 PyTorch，也可能是显卡驱动有问题。使用安装包时，请打开 **设置 → 模型权重**，按 PyTorch 一栏的提示更新驱动，或点击 **更换为 GPU 版**，然后重启软件。从源码运行时，请先检查驱动；如果装的是 CPU 版，再按第 3 节安装对应的 CUDA 版本。
+- **视频无法播放，并提示 `FFmpeg exited with code 4294967274`：** 旧版 HMET 不兼容 FFmpeg 7.0 或更高版本。请安装最新版 HMET，不需要重新下载 FFmpeg。
 - **视频无法播放或读取不到帧：** 检查 `ffmpeg.exe` 和 `ffprobe.exe` 是否已放入 `software\bin\` 或系统 `PATH`。
 - **AOI 页面提示“资源不完整”：** 前往 **设置 → 模型权重** 在线补齐缺失资产或重新扫描本地目录。
 - **自定义日志路径：** 可通过环境变量 `HMET_LOG_DIR` 指定日志目录，详情见 [docs/architecture/LOGGING.md](architecture/LOGGING.md)。

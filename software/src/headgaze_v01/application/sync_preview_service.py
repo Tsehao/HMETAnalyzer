@@ -890,7 +890,14 @@ class SyncPreviewService:
             try:
                 logical_video_path = video_path.relative_to(recording_path).as_posix()
             except ValueError:
-                return None, relative_source, relative_manifest
+                # A video chosen by hand lives elsewhere under the data root;
+                # its path relative to the recording is just as portable.
+                try:
+                    logical_video_path = Path(
+                        os.path.relpath(video_path, recording_path)
+                    ).as_posix()
+                except ValueError:
+                    return None, relative_source, relative_manifest
             resolved_video_path = relative_source[1] if relative_source is not None else video_path
             video_stat = self._video_cache_stat(
                 resolved_video_path, logical_path=logical_video_path

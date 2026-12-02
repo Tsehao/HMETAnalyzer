@@ -20,7 +20,7 @@ DOMINANT_OBJECT_REASON_PREFIX = "Dominant detection"
 
 _CUTOFF_SETTING = {
     "REFERENCE_V3": "reference_min_score",
-    "CUSTOM_YOLO_SEG": "custom_min_score",
+    "CUSTOM_YOLO_SEG": "photo_yolo_min_score",
     "PRETRAINED_YOLO": "pretrained_min_score",
 }
 _MATCHED = frozenset({"MATCHED", "MATCHED_LOW", "ASSIGNED"})

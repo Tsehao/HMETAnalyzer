@@ -1,6 +1,7 @@
 """Composite AOI mapping (Step 06), semantic/YOLO detection and mapping readiness."""
 from __future__ import annotations
 
+import functools
 import os
 import re
 from pathlib import Path
@@ -36,6 +37,7 @@ class _SequentialFrameFetcher:
         self._cap: Any | None = None
         # Index the next read() returns; None after a failed read, which forces a seek.
         self._next: int | None = 0
+        self.last_read_ok = True
 
     def __call__(self, frame_index: int) -> Any:
         import cv2
@@ -58,6 +60,8 @@ class _SequentialFrameFetcher:
         ok, frame = cap.read() if grabbed else (False, None)
 
         self._next = target + 1 if ok else None
+        # False when the frame could not be read; the photo strategy then leaves it out.
+        self.last_read_ok = bool(ok and frame is not None)
         if not ok or frame is None:
             return np.zeros(_COMPOSITE_FALLBACK_FRAME_SHAPE, dtype=np.uint8)
         return frame
@@ -67,6 +71,17 @@ class _SequentialFrameFetcher:
             self._cap.release()
             self._cap = None
             self._next = 0
+
+
+def _holds_mapping_gate(method):
+    """Run a composite mapping method while holding the engine's GPU mapping gate."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.photo_gate.mapping():
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class CompositeFacade:
@@ -100,6 +115,7 @@ class CompositeFacade:
                 model_registry=PretrainedYoloModelRegistry(
                     overrides=self.model_asset_overrides
                 ),
+                photo_service=self.photo_yolo_service,
             )
         return self._composite_aoi_service
 
@@ -244,6 +260,7 @@ class CompositeFacade:
         )
         return len(inputs.fixations)
 
+    @_holds_mapping_gate
     def run_composite_aoi_mapping(
         self,
         project_id: str,

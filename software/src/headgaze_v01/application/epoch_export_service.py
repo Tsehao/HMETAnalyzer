@@ -36,6 +36,14 @@ class EpochExportService:
                 request.analysis_source_id,
             )
             self._validate_revision(revision)
+            # The design can gain or hide factors without a new revision ID, so
+            # take its current copy: codes (A1, B2, ...) then match between the
+            # recordings that share it.
+            current_design = self._store.load_design(
+                request.project_id, revision.design_revision_id
+            )
+            if current_design is not None:
+                revision = revision.model_copy(update={"design": current_design})
             export_id = f"ex_{new_ulid()[:12]}"
             root = self._store._v2_recording_dir(request.project_id, request.recording_id) / "x"
             target = root / export_id

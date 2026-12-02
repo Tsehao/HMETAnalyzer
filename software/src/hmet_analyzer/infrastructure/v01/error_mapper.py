@@ -18,6 +18,7 @@ from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
 
 _ERROR_MAP: dict[ErrorCode, tuple[str, bool]] = {
     ErrorCode.PROJECT_ALREADY_EXISTS: (QT_TRANSLATE_NOOP("ErrorMapper", "Project already exists"), False),
+    ErrorCode.ALREADY_EXISTS: (QT_TRANSLATE_NOOP("ErrorMapper", "Already exists"), True),
     ErrorCode.PROJECT_NOT_FOUND: (QT_TRANSLATE_NOOP("ErrorMapper", "Project not found"), False),
     ErrorCode.RECORDING_NOT_FOUND: (QT_TRANSLATE_NOOP("ErrorMapper", "Recording not found"), False),
     ErrorCode.SOURCE_NOT_FOUND: (QT_TRANSLATE_NOOP("ErrorMapper", "Data source not found"), False),

@@ -24,6 +24,15 @@ Item {
     }
 
     Shortcut { sequence: "Space"; enabled: root.vm.pageVisible; onActivated: root.vm.togglePlayPause() }
+
+    // Guard hint action "Choose video…" (SyncViewModel._guard_action).
+    Connections {
+        target: root.vm
+        function onGuardLocalAction(name) {
+            if (name === "choose-external-video")
+                root.vm.chooseExternalVideo()
+        }
+    }
     Shortcut { sequence: "Left"; enabled: root.vm.pageVisible; onActivated: root.vm.stepFrames(-1) }
     Shortcut { sequence: "Right"; enabled: root.vm.pageVisible; onActivated: root.vm.stepFrames(1) }
 
@@ -57,8 +66,7 @@ Item {
             },
             Button {
                 text: qsTr("Manage versions…")
-                icon: "folder"
-                variant: "ghost"
+                variant: "secondary"
                 size: "sm"
                 onClicked: root.vm.manageVersions()
             }
@@ -142,6 +150,122 @@ Item {
                         anchors.fill: parent
                         Component.onCompleted: root.vm.attach_external_video_item(extFrame)
                     }
+
+                    // No external video found: pick the file by hand.
+                    Rectangle {
+                        visible: externalPicker.visible
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: Theme.stageBg
+                    }
+                    Column {
+                        id: externalPicker
+                        visible: root.vm.externalPickerVisible
+                        anchors.centerIn: parent
+                        width: Math.min(parent.width - 2 * Theme.sp6, 300)
+                        spacing: Theme.sp3
+
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: root.vm.externalLinkState === "missing" ? "alert" : "film"
+                            size: 28
+                            color: Qt.rgba(1, 1, 1, 0.55)
+                        }
+                        Text {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: root.vm.externalLinkState === "missing"
+                                  ? qsTr("The chosen video %1 can no longer be found").arg(root.vm.externalLinkedName)
+                                  : qsTr("No external camera video found")
+                            color: Qt.rgba(1, 1, 1, 0.92)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsLabel
+                            font.weight: Theme.weightSemibold
+                        }
+                        Text {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Choose this recording's external video file. The recording keeps its location, so you only do this once.")
+                            color: Qt.rgba(1, 1, 1, 0.62)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: Theme.sp2
+                            Button {
+                                text: root.vm.externalLinkState === "missing" ? qsTr("Choose again…") : qsTr("Import external video…")
+                                icon: "import"
+                                variant: "inverse"
+                                size: "sm"
+                                enabled: !root.vm.externalLinkBusy
+                                onClicked: root.vm.chooseExternalVideo()
+                            }
+                            Button {
+                                visible: root.vm.externalLinkState === "missing"
+                                text: qsTr("Remove link")
+                                variant: "inverse"
+                                size: "sm"
+                                enabled: !root.vm.externalLinkBusy
+                                onClicked: root.vm.removeExternalVideo()
+                            }
+                        }
+                    }
+
+                    // A video chosen by hand can be swapped or removed.
+                    Row {
+                        visible: root.vm.externalReady && root.vm.externalLinkState === "linked"
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 12
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { key: "change", icon: "refresh", text: qsTr("Change video") },
+                                { key: "remove", icon: "x", text: qsTr("Remove link") }
+                            ]
+                            delegate: Rectangle {
+                                id: linkPill
+                                required property var modelData
+                                height: 26
+                                radius: 13
+                                width: pillRow.implicitWidth + 20
+                                opacity: root.vm.externalLinkBusy ? 0.5 : 1
+                                color: pillHover.hovered && !root.vm.externalLinkBusy
+                                       ? Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.85)
+                                       : Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.6)
+                                Row {
+                                    id: pillRow
+                                    anchors.centerIn: parent
+                                    spacing: 5
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: linkPill.modelData.icon
+                                        size: 12
+                                        color: "#FFFFFF"
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: linkPill.modelData.text
+                                        color: "#FFFFFF"
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fsCaption
+                                        font.weight: Theme.weightSemibold
+                                    }
+                                }
+                                HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    enabled: !root.vm.externalLinkBusy
+                                    onTapped: linkPill.modelData.key === "change"
+                                              ? root.vm.chooseExternalVideo()
+                                              : root.vm.removeExternalVideo()
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -217,11 +341,73 @@ Item {
             }
         }
 
-        inspector: Item {
+        // Top: the alignment result. Bottom (inspectorControls): the two workflow steps
+        // with their settings, kept on the bottom edge.
+        inspector: Column {
+            visible: root.vm.hasAlignmentResult
+            width: parent ? parent.width : 288
+            spacing: Theme.sp2
+
+            Text {
+                text: qsTr("Alignment result")
+                color: Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsSection
+                font.weight: Font.DemiBold
+            }
+
+            Rectangle {
+                width: parent.width
+                height: alignmentSummary.implicitHeight + 2 * Theme.sp2
+                radius: Theme.rMd
+                color: Theme.bgSubtle
+
+                Column {
+                    id: alignmentSummary
+                    x: Theme.sp3
+                    y: Theme.sp2
+                    width: parent.width - 2 * Theme.sp3
+                    spacing: 4
+
+                    RowLayout {
+                        width: parent.width
+                        Badge {
+                            text: root.vm.alignmentStateText
+                            tone: root.vm.alignmentStateTone
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: qsTr("Confidence")
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
+                        Text {
+                            text: root.vm.alignmentConfidenceText
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsLabel
+                            font.weight: Font.DemiBold
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+                    Text {
+                        width: parent.width
+                        text: root.vm.alignmentResultText
+                        elide: Text.ElideRight
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
+                }
+            }
+        }
+
+        inspectorControls: Item {
             width: parent ? parent.width : 288
             height: Math.max(0, steps.implicitHeight - Theme.sp4)
 
-            // The steps run edge to edge, so cancel the inspector's padding.
+            // The steps run edge to edge, so cancel the inspector's side padding.
             Column {
                 id: steps
                 x: -Theme.sp4
@@ -239,53 +425,6 @@ Item {
                     expanded: root.vm.expandedStep === 1
                     onToggled: root.vm.toggleStep(1)
 
-                    Rectangle {
-                        visible: root.vm.hasAlignmentResult
-                        width: parent.width
-                        height: alignmentSummary.implicitHeight + 2 * Theme.sp2
-                        radius: Theme.rMd
-                        color: Theme.bgSubtle
-
-                        Column {
-                            id: alignmentSummary
-                            x: Theme.sp3
-                            y: Theme.sp2
-                            width: parent.width - 2 * Theme.sp3
-                            spacing: 4
-
-                            RowLayout {
-                                width: parent.width
-                                Badge {
-                                    text: root.vm.alignmentStateText
-                                    tone: root.vm.alignmentStateTone
-                                }
-                                Item { Layout.fillWidth: true }
-                                Text {
-                                    text: qsTr("Confidence")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fsCaption
-                                }
-                                Text {
-                                    text: root.vm.alignmentConfidenceText
-                                    color: Theme.textPrimary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fsLabel
-                                    font.weight: Font.DemiBold
-                                    font.features: { "tnum": 1 }
-                                }
-                            }
-                            Text {
-                                width: parent.width
-                                text: root.vm.alignmentResultText
-                                elide: Text.ElideRight
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fsCaption
-                            }
-                        }
-                    }
-
                     Column {
                         id: rangeBlock
                         width: parent.width
@@ -293,6 +432,7 @@ Item {
                         Text { text: qsTr("Alignment range"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Segmented {
                             width: parent.width
+                            size: "sm"
                             model: [qsTr("30 s"), qsTr("60 s"), qsTr("120 s"), qsTr("Full")]
                             currentIndex: root.vm.matchRangeIndex
                             onActivated: (idx) => root.vm.setMatchRangeIndex(idx)
@@ -341,25 +481,25 @@ Item {
                                 width: parent.cell
                                 spacing: 4
                                 Text { text: qsTr("Check interval"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
-                                Select { width: parent.width; model: [qsTr("2 min"), qsTr("5 min"), qsTr("10 min")]; currentIndex: root.vm.checkpointIntervalIndex; onActivated: (idx) => root.vm.setCheckpointIntervalIndex(idx) }
+                                Select { width: parent.width; size: "sm"; model: [qsTr("2 min"), qsTr("5 min"), qsTr("10 min")]; currentIndex: root.vm.checkpointIntervalIndex; onActivated: (idx) => root.vm.setCheckpointIntervalIndex(idx) }
                             }
                             Column {
                                 width: parent.cell
                                 spacing: 4
                                 Text { text: qsTr("Check window"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
-                                Select { width: parent.width; model: [qsTr("15 s"), qsTr("10 s"), qsTr("25 s")]; currentIndex: root.vm.checkpointWindowIndex; onActivated: (idx) => root.vm.setCheckpointWindowIndex(idx) }
+                                Select { width: parent.width; size: "sm"; model: [qsTr("15 s"), qsTr("10 s"), qsTr("25 s")]; currentIndex: root.vm.checkpointWindowIndex; onActivated: (idx) => root.vm.setCheckpointWindowIndex(idx) }
                             }
                             Column {
                                 width: parent.cell
                                 spacing: 4
                                 Text { text: qsTr("Motion sensitivity"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
-                                Select { width: parent.width; model: [qsTr("Standard 2.0σ"), qsTr("Sensitive 1.5σ"), qsTr("Relaxed 2.5σ")]; currentIndex: root.vm.motionSigmaIndex; onActivated: (idx) => root.vm.setMotionSigmaIndex(idx) }
+                                Select { width: parent.width; size: "sm"; model: [qsTr("Standard 2.0σ"), qsTr("Sensitive 1.5σ"), qsTr("Relaxed 2.5σ")]; currentIndex: root.vm.motionSigmaIndex; onActivated: (idx) => root.vm.setMotionSigmaIndex(idx) }
                             }
                             Column {
                                 width: parent.cell
                                 spacing: 4
                                 Text { text: qsTr("Max offset"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
-                                Select { width: parent.width; model: [qsTr("30 s"), qsTr("60 s"), qsTr("120 s")]; currentIndex: root.vm.maxOffsetIndex; onActivated: (idx) => root.vm.setMaxOffsetIndex(idx) }
+                                Select { width: parent.width; size: "sm"; model: [qsTr("30 s"), qsTr("60 s"), qsTr("120 s")]; currentIndex: root.vm.maxOffsetIndex; onActivated: (idx) => root.vm.setMaxOffsetIndex(idx) }
                             }
                         }
                     }
@@ -454,6 +594,7 @@ Item {
                         Text { text: qsTr("Input events"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
                             width: parent.width
+                            size: "sm"
                             model: root.vm.eventSourceOptions
                             currentIndex: root.vm.selectedEventSourceIndex
                             placeholderText: qsTr("Event source")
@@ -532,6 +673,7 @@ Item {
                         Text { text: qsTr("Output"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
                             width: parent.width
+                            size: "sm"
                             model: [qsTr("Result table"), qsTr("Result table + debug frames"), qsTr("Full QA")]
                             currentIndex: root.vm.outputProfileIndex
                             onActivated: (idx) => root.vm.setOutputProfileIndex(idx)
@@ -575,6 +717,7 @@ Item {
 
         inspectorFooter: Item {
             id: inspectorFooter
+            y: Theme.sp2
             width: wb.inspectorWidth - 1
             height: footerCol.implicitHeight
             Column {

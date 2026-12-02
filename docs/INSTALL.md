@@ -2,7 +2,7 @@
 
 # Installation guide
 
-HMET Analyzer (`v0.1.5-beta2`) can be installed either via the packaged Windows `.exe` installer or run from source. This page covers requirements, installer setup, source installation, third-party files not bundled in git (`ffmpeg`, model weights, offline maps), optional Rust kernels, and troubleshooting.
+HMET Analyzer (`v0.1.6-beta`) can be installed either via the packaged Windows `.exe` installer or run from source. This page covers requirements, installer setup, source installation, third-party files not bundled in git (`ffmpeg`, model weights, offline maps), optional Rust kernels, and troubleshooting.
 
 ## 1. Requirements
 
@@ -16,9 +16,9 @@ HMET Analyzer (`v0.1.5-beta2`) can be installed either via the packaged Windows 
 
 ## 2. Option A: Windows installer (`.exe`)
 
-1. Download the `HMETAnalyzer-Setup-0.1.5-beta2` files from [GitHub Releases](../../releases) (keep `setup.exe` and any `setup-*.bin` slices in the same directory).
+1. Download the `HMETAnalyzer-Setup-0.1.6-beta` files from [GitHub Releases](../../releases) (keep `setup.exe` and any `setup-*.bin` slices in the same directory).
 2. Run the setup wizard to install `HMETAnalyzer.exe` (includes the Python/PySide6 runtime and prebuilt `hmet_native` Rust kernels; PyTorch is downloaded in the next step).
-3. Launch **HMET Analyzer** and go to **Settings → Model checkpoints** to download model checkpoints and upstream libraries directly inside the app (Section 5). This includes PyTorch: the app picks the CUDA 13.0, CUDA 12.6 or CPU build for your GPU and driver. Restart the app after it is downloaded.
+3. Launch **HMET Analyzer** and go to **Settings → Model checkpoints** to download model checkpoints and upstream libraries directly inside the app (Section 5). This includes PyTorch: when the GPU and driver are suitable, the app picks the CUDA 13.0 or CUDA 12.6 build. **You do not need to install the CUDA Toolkit.** These builds include the CUDA runtime and only need the NVIDIA driver (560 or newer; 580 or newer for the RTX 50 series). If the driver is missing or too old, the app does not download the CPU build on its own: update the driver and click **Check again**, or choose the CPU build yourself. With the CPU build, video sync and AOI mapping may be very slow or may not run. Restart the app after PyTorch is downloaded.
 
 ## 3. Option B: Run from source
 
@@ -53,7 +53,7 @@ pip install -r requirements-aoi-env.txt
 
 ## 4. ffmpeg
 
-HMET uses `ffmpeg` and `ffprobe` for video decoding and metadata probing. Because Windows builds are GPL-licensed, they are not bundled in the repository or the installer. The simplest way is **Settings → Model checkpoints → Third-party open-source libraries → FFmpeg → Download**, which fetches the gyan.dev 7.1.1 essentials build into `software	oolsfmpeg\`. Alternatively, download a Windows build from <https://ffmpeg.org/download.html> and either:
+HMET uses `ffmpeg` and `ffprobe` for video decoding and metadata probing. Because Windows builds are GPL-licensed, they are not bundled in the repository or the installer. The simplest way is **Settings → Model checkpoints → Third-party open-source libraries → FFmpeg → Download**, which fetches the gyan.dev 7.1.1 essentials build into `software\tools\ffmpeg\`. Alternatively, download a Windows build from <https://ffmpeg.org/download.html> and either:
 
 - copy `ffmpeg.exe`, `ffprobe.exe`, and any adjacent DLLs into `software\bin\`, or
 - add the folder containing them to your system `PATH`.
@@ -116,14 +116,15 @@ Synchronisation and AOI mapping automatically select execution tiers from **free
 | `2.8 – 3.6 GiB` | medium | LightGlue also on GPU; faster Photo & YOLO AOI |
 | `≥ 3.6 GiB` | medium+ / high | SAM2 on GPU; **all features enabled, including Frame AOI** |
 
-Photo AOI is temporarily unavailable at every tier, so new Photo AOIs cannot be created for now.
+Photo AOIs with two or more photos need a trained model. In our test, training on 22 photos took about 2.5 minutes on an RTX 3070 Ti and used about 3.1 GB of GPU memory; training and mapping cannot run at the same time. Training without a GPU has not been timed.
 
 Reference development system: Intel Core i7-12700KF, 32 GB RAM, RTX 3070 Ti (8 GB). For long recordings, prefer keyframe mode on the Sync page; dense per-sample matching across long videos is slower.
 
 ## Troubleshooting
 
 - **Cannot create a project / symlink error:** Enable Windows Developer Mode (`Settings → System → For developers`) and retry.
-- **`torch.cuda.is_available()` returns `False`:** A CPU-only PyTorch wheel is active. Reinstall a CUDA-enabled wheel from pytorch.org.
+- **The GPU cannot be used (`torch.cuda.is_available()` returns `False`):** Either the CPU build of PyTorch is installed or there is a driver problem. With the installer, open **Settings → Model checkpoints** and follow the PyTorch row: update the driver, or click **Switch to GPU build**, then restart the app. When running from source, check the driver first; if the CPU build is installed, install a CUDA build as described in Section 3.
+- **Videos do not play and show `FFmpeg exited with code 4294967274`:** Older HMET versions do not work with FFmpeg 7.0 or newer. Install the latest HMET version; FFmpeg does not need to be downloaded again.
 - **Videos fail to decode or probe:** Ensure `ffmpeg.exe` and `ffprobe.exe` are inside `software\bin\` or on `PATH`.
 - **Resources incomplete badge on AOI page:** Open **Settings → Model checkpoints** to download missing checkpoints or re-scan your local folder.
 - **Logs:** Set `HMET_LOG_DIR` to override the default log location. Details in [docs/architecture/LOGGING.md](architecture/LOGGING.md).

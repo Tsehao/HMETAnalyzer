@@ -54,6 +54,7 @@ from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.statistics_store import StatisticsStore
 
 from headgaze_v01.api.facades.composite import CompositeFacade
+from headgaze_v01.api.facades.photo_yolo import PhotoYoloFacade
 from headgaze_v01.api.facades.projects import ProjectFacade
 from headgaze_v01.api.facades.data import DataFacade
 from headgaze_v01.api.facades.statistics import StatisticsFacade
@@ -73,6 +74,7 @@ from headgaze_v01.api.facades.composite import _SequentialFrameFetcher  # noqa: 
 
 class HeadGazeEngine(
     CompositeFacade,
+    PhotoYoloFacade,
     ProjectFacade,
     DataFacade,
     StatisticsFacade,

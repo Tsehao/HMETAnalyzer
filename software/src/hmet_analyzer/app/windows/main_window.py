@@ -601,6 +601,13 @@ class MainWindow(QMainWindow):
             lambda _error: self._finish_backend_task("error")
         )
         self.bootstrap.aoi_controller.state_changed.connect(self._on_aoi_state)
+        photo_model = self.bootstrap.photo_model_controller
+        photo_model.operation_started.connect(self._on_photo_model_started)
+        photo_model.progress_changed.connect(self._on_photo_model_progress)
+        photo_model.operation_finished.connect(self._on_photo_model_finished)
+        photo_model.operation_failed.connect(self._on_photo_model_failed)
+        photo_model.operation_cancelled.connect(self._on_photo_model_cancelled)
+        photo_model.busy_changed.connect(self._on_photo_model_busy)
         # Add Photo AOI owns a complete dialog flow; the reserved reference
         # upload action below remains only for the hidden legacy workspace.
         self.bootstrap.analysis_workspace.aoi_page.new_photo_aoi_requested.connect(
@@ -1192,7 +1199,9 @@ class MainWindow(QMainWindow):
         from hmet_analyzer.app.pages.analysis.aoi_photo_dialog import AoiPhotoDialog
 
         aoi_page = self.bootstrap.analysis_workspace.aoi_page
-        recordings, current_recording_id = aoi_page.photo_dialog_context()
+        photo_context = aoi_page.photo_dialog_context()
+        recordings = photo_context["recordings"]
+        current_recording_id = photo_context["recording_id"]
         project_context = self.bootstrap.project_context.current_context
         if project_context is None:
             QMessageBox.warning(
@@ -1211,8 +1220,7 @@ class MainWindow(QMainWindow):
                 QCoreApplication.translate("MainWindow", "Select the current recording before editing a photo AOI."),
             )
             return
-        selection_page = self.bootstrap.project_workspace.project_selection_page
-        project_path = selection_page.project_path_for_id(project_context.project_id)
+        project_path = self.bootstrap.project_folder(project_context.project_id)
         if project_path is None or not project_path.is_dir():
             QMessageBox.warning(
                 self,
@@ -1222,9 +1230,9 @@ class MainWindow(QMainWindow):
             return
         available_recording_ids = tuple(
             dict.fromkeys(
-                str(getattr(recording, "recording_id", "")).strip()
+                str(recording.get("recording_id", "")).strip()
                 for recording in recordings
-                if str(getattr(recording, "recording_id", "")).strip()
+                if str(recording.get("recording_id", "")).strip()
             )
         )
         dialog = AoiPhotoDialog(recordings, recording_id, self)
@@ -1448,6 +1456,120 @@ class MainWindow(QMainWindow):
                 QCoreApplication.translate("MainWindow", "The Event selection at the top only affects the video preview, not this V3 mapping input."),
             )
         )
+
+    _PHOTO_MODEL_TASK_ID = "photo_model_training"
+    _photo_model_progress = 0
+    _photo_model_kind = ""  # "train" or "preview" (preview only), while the row is open
+    _photo_model_open = False
+
+    def _photo_model_row_visible(self) -> bool:
+        return self._PHOTO_MODEL_TASK_ID in self.workspace_activity_bar.task_ids()
+
+    def _photo_model_title(self) -> str:
+        if self._photo_model_kind == "preview":
+            return QCoreApplication.translate("MainWindow", "Check images")
+        return QCoreApplication.translate("MainWindow", "Photo YOLO training")
+
+    def _on_photo_model_started(self, kind: str) -> None:
+        """Training, or a check-image run on its own, gets one row in the shared activity bar."""
+        if kind not in ("train", "preview"):
+            return
+        self._photo_model_progress = 0
+        self._photo_model_kind = kind
+        self._photo_model_open = True
+        self.workspace_activity_bar.remove_task(self._PHOTO_MODEL_TASK_ID)
+        self.workspace_activity_bar.start_task(
+            self._PHOTO_MODEL_TASK_ID,
+            workspace=self._current_workspace_name(),
+            message=self._photo_model_title(),
+            progress=0,
+            status="running",
+            project_name=self._current_project_name(),
+            details=QCoreApplication.translate("MainWindow", "Preparing…"),
+        )
+
+    def _on_photo_model_progress(self, percent: int, stage: str) -> None:
+        if not self._photo_model_row_visible():
+            return
+        value = max(self._photo_model_progress, max(0, min(100, int(percent))))
+        self._photo_model_progress = value
+        self.workspace_activity_bar.update_task(
+            self._PHOTO_MODEL_TASK_ID,
+            workspace=self._current_workspace_name(),
+            message=self._photo_model_title(),
+            progress=value,
+            status="running",
+            project_name=self._current_project_name(),
+            details=str(stage or ""),
+        )
+
+    def _close_photo_model_row(self) -> None:
+        self._photo_model_open = False
+
+    def _on_photo_model_finished(self, kind: str, _status: object) -> None:
+        if kind not in ("train", "preview") or not self._photo_model_row_visible():
+            return
+        self._close_photo_model_row()
+        if kind == "preview":
+            message = QCoreApplication.translate("MainWindow", "Check images ready")
+            details = QCoreApplication.translate("MainWindow", "Check the images before using the model.")
+        else:
+            message = QCoreApplication.translate("MainWindow", "Photo YOLO training finished")
+            details = QCoreApplication.translate("MainWindow", "Check the images before using the model.")
+        self.workspace_activity_bar.finish_task(self._PHOTO_MODEL_TASK_ID, message=message, details=details)
+
+    def _on_photo_model_failed(self, kind: str, error: object, _status: object) -> None:
+        if kind not in ("train", "preview") or not self._photo_model_row_visible():
+            return
+        self._close_photo_model_row()
+        text = str(getattr(error, "message", error) or "")
+        if kind == "train":
+            message = QCoreApplication.translate("MainWindow", "Photo YOLO training failed")
+            details = text
+        elif self._photo_model_kind == "train":
+            # The model exists; only its check images are missing.
+            message = QCoreApplication.translate("MainWindow", "Photo YOLO training")
+            details = QCoreApplication.translate("MainWindow", "The model was trained, but the check images were not created.")
+        else:
+            message = QCoreApplication.translate("MainWindow", "Check images failed")
+            details = text
+        self.workspace_activity_bar.fail_task(self._PHOTO_MODEL_TASK_ID, message=message, details=details)
+
+    def _on_photo_model_cancelled(self, kind: str, _status: object) -> None:
+        if kind not in ("train", "preview") or not self._photo_model_row_visible():
+            return
+        self._close_photo_model_row()
+        if kind == "preview" and self._photo_model_kind == "train":
+            message = QCoreApplication.translate("MainWindow", "Photo YOLO training cancelled")
+            details = QCoreApplication.translate("MainWindow", "The model was trained, but the check images were not created.")
+        elif kind == "preview":
+            message = QCoreApplication.translate("MainWindow", "Check images cancelled")
+            details = ""
+        else:
+            message = QCoreApplication.translate("MainWindow", "Photo YOLO training cancelled")
+            details = ""
+        self.workspace_activity_bar.update_task(
+            self._PHOTO_MODEL_TASK_ID,
+            workspace=self._current_workspace_name(),
+            message=message,
+            progress=0,
+            status="idle",
+            project_name=self._current_project_name(),
+            details=details,
+        )
+
+    def _on_photo_model_busy(self, busy: bool) -> None:
+        """A dropped (stale) result never reports its end. When the controller is idle again, close the row."""
+        if busy or not self._photo_model_open:
+            return
+        self._photo_model_open = False
+        if self._photo_model_row_visible():
+            message = (
+                QCoreApplication.translate("MainWindow", "Check images cancelled")
+                if self._photo_model_kind == "preview"
+                else QCoreApplication.translate("MainWindow", "Photo YOLO training cancelled")
+            )
+            self.workspace_activity_bar.cancel_task(self._PHOTO_MODEL_TASK_ID, message=message)
 
     def _on_aoi_mapping_preflight_started(self) -> None:
         """Reset cached input details without publishing automatic checks globally."""

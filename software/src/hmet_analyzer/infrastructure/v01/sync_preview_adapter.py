@@ -416,9 +416,34 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                 provenance=dto.provenance,
                 has_mapping=has_mapping,
                 has_analysis_source=has_analysis_source,
+                external_video_link=str(getattr(dto, "external_video_link", "none") or "none"),
+                linked_file_name=getattr(dto, "linked_file_name", None),
             )
         except HeadGazeError as err:
             raise map_v01_error(err) from err
+
+    def link_external_video(self, project_id: str, recording_id: str, video_path: str) -> str:
+        try:
+            name = self._engine.link_external_video(project_id, recording_id, video_path)
+        except HeadGazeError as err:
+            raise map_v01_error(err) from err
+        self._forget_choices(project_id)
+        return name
+
+    def unlink_external_video(self, project_id: str, recording_id: str) -> None:
+        try:
+            self._engine.unlink_external_video(project_id, recording_id)
+        except HeadGazeError as err:
+            raise map_v01_error(err) from err
+        self._forget_choices(project_id)
+
+    @staticmethod
+    def _forget_choices(project_id: str) -> None:
+        # The recordings-folder signature does not see the link file.
+        with _CHOICES_LOCK:
+            for old_key in tuple(_CHOICES_CACHE):
+                if old_key[0] == project_id:
+                    _CHOICES_CACHE.pop(old_key, None)
 
     def run_alignment(
         self,

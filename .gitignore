@@ -155,3 +155,7 @@ software/materials/sync_mapping/co-tracker/*
 
 # Machine-generated hardware probe, rewritten by the app on every run.
 hardware_snapshot.json
+
+# Local UI sandbox launchers (kept on disk, not published).
+start_ui_sandbox.bat
+software/start_ui_sandbox.bat

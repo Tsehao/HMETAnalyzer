@@ -46,7 +46,7 @@ LABELS: dict[str, str] = {
     "aoi-define": QT_TRANSLATE_NOOP("ShellController", "Define"),
     "aoi-review": QT_TRANSLATE_NOOP("ShellController", "Review"),
     "epoch": QT_TRANSLATE_NOOP("ShellController", "Epoch"),
-    "epoch-labels": QT_TRANSLATE_NOOP("ShellController", "Labels"),
+    "epoch-labels": QT_TRANSLATE_NOOP("ShellController", "Frame Epoch"),
     "gps-epoch": QT_TRANSLATE_NOOP("ShellController", "GPS Epoch"),
     "epoch-review": QT_TRANSLATE_NOOP("ShellController", "Review"),
     "external-camera": QT_TRANSLATE_NOOP("ShellController", "External camera"),
@@ -578,6 +578,8 @@ class ShellController(QObject):
             return self.tr("The server could not provide the file; retry later")
         if reason == "install_error":
             return self.tr("Downloaded, but could not be installed; please retry")
+        if reason == "verify_failed":
+            return self.tr("Downloaded, but it did not pass the check; please retry")
         if reason == "disk_full":
             return self.tr("Not enough disk space")
         if reason == "permission_error":

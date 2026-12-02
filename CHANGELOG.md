@@ -4,6 +4,27 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
+## [0.1.6-beta] - 2026-12-02
+
+### Added
+
+- **Photo AOI with a trained model**: The Photo button on the AOI page works again. Mark the object in each photo with SAM2 and save; with two or more photos the AOI is found by a YOLO model trained on your photos, and with one photo by reference matching as before. Saving does not train. When you run mapping and a model is needed, a window lists the AOIs, photo counts and estimated time; training runs in the background with progress and cancel. Afterwards it shows results on frames from the current recording, and the model is used only after you confirm it. All photo AOIs in a project share one model, which is reused until photos or marks change, and an AOI you did not mark in a photo is ignored there rather than treated as background. A fixation matches an AOI when its average score inside the detected mask reaches 0.50. In our test, 22 photos trained in about 2.5 minutes on an RTX 3070 Ti and used about 3.1 GB of GPU memory; training and mapping cannot run at the same time. Results have not yet been checked against hand-labelled fixations.
+- **Choosing the external video**: When no external camera video is found under a recording's names, the Sync page offers **Import external video…** on the external pane. The recording keeps the file's location relative to itself, so it is found again after the data folder moves, and every page reads the same file. The video has to be inside the data folder, like the recordings. A chosen video can be changed or removed until sync results are made with it; after that only the same file can be chosen again, for example after it was moved.
+
+### Changed
+
+- **Factors and levels**: The Experiment design tab is gone. Factors and levels are added with **+** at the bottom of the Factor and Level lists, and removed with the minus beside an item (click twice to confirm), on the Labels, GPS Epoch and Review pages. Changes no longer create a new design version, so saved epochs stay valid and Statistics can still combine recordings labelled before and after the change. Removing a factor or level that saved epochs, geofence zones or marker rules use first lists them. If you confirm, those epochs are deleted (a recording marked complete becomes a draft again), the zones keep their shapes but lose the binding, and those marker rules are removed. A removed item bursts into particles, and lists near the bottom of the window open upwards. Adding a removed name again brings it back. Recordings labelled with an older design move to the current one at their next save if their factors and levels keep the same names.
+- **Epoch page headers**: **Frame Epoch** (the former Labels tab), **GPS Epoch** and **Review** are one group of rounded tabs in a white track; the current tab is dark. The group sits at the right end of the header, in the same place on all three pages, and fades from the previous page's tab when you switch pages. The counts are centred in one row, with the buttons on the same line. GPS Epoch shows speed and heading on the map instead of the header.
+- **Side panels**: On the AOI, Events, Sync and Epoch pages the right-hand panel now has two parts. Lists, results and hints fill the top; settings and buttons sit at the bottom, right above the main action. The main list or the charts take the free height, so the panel has no large empty area. When the window is too short, the whole panel scrolls.
+- **GPS Epoch zones**: The zone panel no longer lists the vertex or centre coordinates of the selected zone. Zones are still drawn and edited on the map.
+- **Manage versions button**: On the Epoch, Sync and AOI Review pages it now has the same style as the other header buttons.
+
+### Fixed
+
+- **Video playback**: Videos now play with FFmpeg 7.0 and newer, including the 7.1.1 build downloaded in the app. Before, playback failed with `FFmpeg exited with code 4294967274`. After FFmpeg is downloaded, the app decodes a short test video before replacing the installed version.
+- **PyTorch build**: When the NVIDIA driver is missing or too old, the app no longer downloads the CPU build on its own. It asks you to install or update the driver, and lets you check again or choose the CPU build. If the CPU build is installed on a computer that can use the GPU build, you can switch in Settings; if PyTorch is in use, it is replaced after a restart. The app always downloads the build you agreed to. RTX 50 series GPUs now only use the CUDA 13.0 build, which needs driver 580 or newer.
+- **Hardware information**: The new path appears as soon as FFmpeg is downloaded, and a restart message appears after PyTorch is downloaded. The app now checks the hardware in the background after each start instead of relying on old saved results. The check runs in a separate process and does a small calculation on the GPU to confirm that it works. NVIDIA GPUs are also recognised when no driver is installed.
+
 ## [0.1.5-beta2] - 2026-12-01
 
 ### Fixed

@@ -22,6 +22,8 @@ from hmet_analyzer.application.dto.aoi import (
     AoiReviewView,
     AoiSegmentedMaskView,
     AoiVariantView,
+    PhotoModelPreviewView,
+    PhotoModelStatusView,
     PretrainedYoloModelView,
     TrackerCapabilityView,
     TrackingPreflightView,
@@ -303,6 +305,46 @@ class AOIPort(Protocol):
         prepared_scope: Optional[AoiCompositePreflightView] = None,
     ) -> AoiCompositeRunView:
         """Run the composite AOI mapping pipeline across enabled strategies."""
+        ...
+
+    def get_photo_model_status(
+        self,
+        project_id: str,
+        aoi_ids: Optional[Sequence[str]] = None,
+    ) -> PhotoModelStatusView:
+        """Photo model readiness; ``aoi_ids`` limits the AOIs that decide the overall state."""
+        ...
+
+    def train_photo_model(
+        self,
+        project_id: str,
+        *,
+        assume_no_overlap: bool,
+        progress: Optional[Callable[[int, int, str], None]] = None,
+        cancellation: Optional[CancellationPort] = None,
+    ) -> str:
+        """Train a new unconfirmed revision and return its revision id."""
+        ...
+
+    def build_photo_model_preview(
+        self,
+        project_id: str,
+        revision_id: str,
+        recording_id: str,
+        *,
+        analysis_source_id: str = "original_scene",
+        progress: Optional[Callable[[int, int, str], None]] = None,
+        cancellation: Optional[CancellationPort] = None,
+    ) -> PhotoModelPreviewView:
+        """Check a revision on one recording and save its preview images."""
+        ...
+
+    def confirm_photo_model(self, project_id: str, revision_id: str) -> None:
+        """Make a revision the active photo model."""
+        ...
+
+    def discard_photo_model(self, project_id: str, revision_id: str) -> None:
+        """Delete a revision that was never confirmed."""
         ...
 
     def save_semantic_aoi(

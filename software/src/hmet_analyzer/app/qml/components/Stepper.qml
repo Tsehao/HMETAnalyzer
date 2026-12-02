@@ -1,7 +1,7 @@
 import QtQuick
 import Theme
 
-// Number stepper (sheet .stepper): grid 32 | value | 32, height 36. The value changes instantly (B8 is P3).
+// Number stepper (sheet .stepper): grid 32 | value | 32, height 36 (30 with size "sm"). The value changes instantly (B8 is P3).
 // valueModified(real) fires only when the value actually changes.
 Rectangle {
     id: root
@@ -12,6 +12,7 @@ Rectangle {
     property real stepSize: 1
     property int decimals: 0
     property string suffix: ""
+    property string size: "md"
 
     // Gallery hook
     property bool forceFocus: false
@@ -31,7 +32,7 @@ Rectangle {
     }
 
     implicitWidth: 140
-    implicitHeight: 36
+    implicitHeight: size === "sm" ? 30 : 36
     width: implicitWidth
     height: implicitHeight
     radius: Theme.rSm

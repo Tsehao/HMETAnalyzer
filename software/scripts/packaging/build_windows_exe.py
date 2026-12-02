@@ -86,6 +86,11 @@ HIDDEN_IMPORTS = (
     "hmet_analyzer",
     "hmet_analyzer.app.main",
     "headgaze_v01",
+    # Photo YOLO training runs as a worker process started by run_app_frozen.py
+    # (--photo-yolo-train); the worker is not reachable from the app's import graph.
+    "headgaze_v01.application.aoi.photo_yolo.train_worker",
+    "headgaze_v01.application.aoi.photo_yolo.partial_loss",
+    "safetensors.torch",
     # gaze_transfer_pipeline.py is bundled as a data file and loaded by path at
     # runtime (GazeTransferService._load_pipeline), so its split implementation
     # package is not reachable by static analysis and must be collected explicitly.

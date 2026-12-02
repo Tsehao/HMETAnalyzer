@@ -752,10 +752,11 @@ class FFmpegVideoDecoder(VideoDecoderPort):
             self._ffmpeg_bin,
             "-nostdin",
             "-v", "error",
-            # Keep autorotation enabled so raw BGRA dimensions keep matching
-            # the display-oriented source descriptor used by the UI.
-            "-autorotate", "1",
         ]
+        # Autorotation stays on (FFmpeg's default) so raw BGRA dimensions match
+        # the display-oriented source descriptor used by the UI. Do not pass
+        # "-autorotate 1": since FFmpeg 7.0 the option takes no value, so "1"
+        # is read as an output file and every decode fails with EINVAL.
         self._append_hardware_input_args(cmd, selected_backend)
         if seek_time_us > 0:
             cmd.extend(["-ss", ss_val])
@@ -795,7 +796,6 @@ class FFmpegVideoDecoder(VideoDecoderPort):
             self._ffmpeg_bin,
             "-nostdin",
             "-v", "error",
-            "-autorotate", "1",
         ]
         self._append_hardware_input_args(cmd, selected_backend)
         if not indexed_seek:

@@ -6,7 +6,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
+import os
+
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtWidgets import QFileDialog
 
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
@@ -136,6 +139,8 @@ class SyncViewModel(PageViewModel):
 
     # --- Deep-access replacement signal (§4.3) ---
     refresh_subjects_requested = Signal()
+    # A hand-picked external video for the selected recording ("" removes it).
+    external_video_link_requested = Signal(str)
 
     # --- QML notify signals ---
     recordingsChanged = Signal()
@@ -155,6 +160,8 @@ class SyncViewModel(PageViewModel):
         self._errors: dict[str, str] = {"task": "", "video": "", "overlay": ""}
         self._scene_video_item: Any = None
         self._external_video_item: Any = None
+        self._external_link_busy = False
+        self._last_external_video_dir = ""
         self._last_scene_presentation: Any = None
         self._last_external_presentation: Any = None
 
@@ -1432,6 +1439,79 @@ class SyncViewModel(PageViewModel):
     def externalReady(self) -> bool:
         return self._pair_ready()
 
+    # --- Hand-picked external video ----------------------------------
+    def _current_pair(self) -> Any:
+        pair = self._sync_pair
+        if pair is None or str(getattr(pair, "recording_id", "") or "") != self._selected_recording_id:
+            return None
+        return pair
+
+    @Property(str, notify=alignmentChanged)
+    def externalLinkState(self) -> str:
+        """none, linked (chosen by hand) or missing (the chosen file is gone)."""
+        pair = self._current_pair()
+        return str(getattr(pair, "external_video_link", "none") or "none") if pair else "none"
+
+    @Property(str, notify=alignmentChanged)
+    def externalLinkedName(self) -> str:
+        pair = self._current_pair()
+        return str(getattr(pair, "linked_file_name", "") or "") if pair else ""
+
+    @Property(bool, notify=alignmentChanged)
+    def externalPickerVisible(self) -> bool:
+        """Offer the picker once this recording's videos are known and the external one is missing."""
+        pair = self._current_pair()
+        scene = getattr(pair, "scene", None)
+        return bool(
+            pair is not None
+            and not self._pair_ready()
+            and (scene is None or bool(getattr(scene, "video_available", True)))
+        )
+
+    @Property(bool, notify=alignmentChanged)
+    def externalLinkBusy(self) -> bool:
+        return self._external_link_busy or self._alignment_running or self._mapping_running
+
+    def _start_dir_for_external_video(self) -> str:
+        if self._last_external_video_dir and os.path.isdir(self._last_external_video_dir):
+            return self._last_external_video_dir
+        scene = getattr(self._current_pair(), "scene", None)
+        path = str(getattr(scene, "local_video_path", "") or "")
+        # Imported videos are links to the raw recording folder, where the
+        # external video usually sits as well.
+        return os.path.dirname(os.path.realpath(path)) if path else ""
+
+    @Slot()
+    def chooseExternalVideo(self) -> None:
+        if self.externalLinkBusy or self._current_pair() is None:
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            None,
+            self.tr("Choose the external camera video"),
+            self._start_dir_for_external_video(),
+            self.tr("Videos (*.mp4 *.mov *.m4v *.avi *.mkv *.webm *.mpg *.mpeg *.ts);;All files (*.*)"),
+        )
+        if not path:
+            return
+        self._last_external_video_dir = os.path.dirname(path)
+        self._external_link_busy = True
+        self._set_source_error("video", "")
+        self.alignmentChanged.emit()
+        self.external_video_link_requested.emit(path)
+
+    @Slot()
+    def removeExternalVideo(self) -> None:
+        if self.externalLinkBusy or self.externalLinkState == "none":
+            return
+        self._external_link_busy = True
+        self._set_source_error("video", "")
+        self.alignmentChanged.emit()
+        self.external_video_link_requested.emit("")
+
+    def set_external_video_link_finished(self, _recording_id: str, _ok: bool) -> None:
+        self._external_link_busy = False
+        self.alignmentChanged.emit()
+
     @Property("QVariantList", notify=runsChanged)
     def eventSourceOptions(self) -> list[dict[str, Any]]:
         return [
@@ -1890,8 +1970,9 @@ class SyncViewModel(PageViewModel):
             return (
                 self.tr("Find the external camera video"),
                 self.tr(
-                    "No external camera video was found for this recording. Check the recording "
-                    "folder, or the external video naming in Settings, then run the alignment again."
+                    "No external camera video was found for this recording. Choose the video "
+                    "file for it, or check the external video naming in Settings, then run the "
+                    "alignment again."
                 ),
             )
         return super()._guard_text(key)
@@ -1900,7 +1981,7 @@ class SyncViewModel(PageViewModel):
         if key == "no_events":
             return self.tr("Go to Events"), "events"
         if key == "no_external_video":
-            return self.tr("Go to Settings"), "settings"
+            return self.tr("Choose video…"), "#choose-external-video"
         return super()._guard_action(key)
 
     @Slot(int)

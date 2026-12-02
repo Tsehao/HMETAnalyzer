@@ -7,7 +7,9 @@ from typing import Any
 from headgaze_v01.infrastructure.device_manager import (
     ComputeRuntimeInfo,
     probe_compute_runtime,
+    probe_compute_runtime_isolated,
 )
+from headgaze_v01.infrastructure.nvidia_gpu import NvidiaGpuInfo, detect_nvidia_gpu
 
 
 def collect_core_about_metadata() -> dict[str, Any]:
@@ -181,4 +183,7 @@ __all__ = [
     "ComputeRuntimeInfo",
     "collect_core_about_metadata",
     "probe_compute_runtime",
+    "probe_compute_runtime_isolated",
+    "NvidiaGpuInfo",
+    "detect_nvidia_gpu",
 ]

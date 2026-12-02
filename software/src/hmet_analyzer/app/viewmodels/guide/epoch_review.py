@@ -27,9 +27,8 @@ EPOCH_REVIEW_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Switch between the tabs"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Review is the tab you are on. Labels and GPS Epoch come before it, and "
-                        "Experiment design, the fourth tab, defines the factors and levels that "
-                        "each interval is coded with.",
+                        "You are on Review. Frame Epoch and GPS Epoch, on the left, come before it. An "
+                        "interval's Factor and Level lists can also add or remove factors and levels.",
                     ),
                 ),
                 GuideStep(

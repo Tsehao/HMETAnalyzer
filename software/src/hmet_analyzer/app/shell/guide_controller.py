@@ -140,7 +140,8 @@ class GuideController(QObject):
         self._track_timer.setInterval(_TRACK_INTERVAL_MS)
         self._track_timer.timeout.connect(self._update_target)
 
-        language_notifier().changed.connect(lambda *_: self.stepChanged.emit())
+        # A bound slot, not a lambda: Qt drops the connection when this object is deleted.
+        language_notifier().changed.connect(self._on_language_changed)
         # Settings reaches the on/off switch through this singleton (viewmodels/_onboarding.py).
         onboarding_switch().bind(self._tours_enabled, self.setToursEnabled)
         # A panel with its own tour (Overview > Data management) counts as the page being visited.
@@ -220,6 +221,10 @@ class GuideController(QObject):
             return False
         anchors = guide.anchor_keys()
         return not anchors or anchor_registry().global_rect(anchors[0]) is not None
+
+    @Slot(object)
+    def _on_language_changed(self, _language: object) -> None:
+        self.stepChanged.emit()
 
     def _on_context_changed(self, page_key: str, _tour_key: str) -> None:
         if page_key and page_key == self._shell_page:

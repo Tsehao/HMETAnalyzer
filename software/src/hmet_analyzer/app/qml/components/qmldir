@@ -55,6 +55,7 @@ SyncTrustBar 1.0 SyncTrustBar.qml
 SyncStepSection 1.0 SyncStepSection.qml
 OptionCard 1.0 OptionCard.qml
 PerformanceWarningOverlay 1.0 PerformanceWarningOverlay.qml
+PhotoModelDialog 1.0 PhotoModelDialog.qml
 # Onboarding tour and guard hints (spotlight)
 SpotlightMask 1.0 SpotlightMask.qml
 SpringArrow 1.0 SpringArrow.qml
@@ -75,3 +76,10 @@ DownloadAgreeCard 1.0 DownloadAgreeCard.qml
 DownloadBatchDialog 1.0 DownloadBatchDialog.qml
 # AOI Review: next low-confidence fixation and its range
 RangeActionButton 1.0 RangeActionButton.qml
+# Page header read-outs (Epoch pages)
+HeaderStats 1.0 HeaderStats.qml
+# Epoch pages: Frame Epoch / GPS Epoch group and Review
+EpochModeSwitch 1.0 EpochModeSwitch.qml
+# Epoch pages: confirm removing a factor or level that is in use
+DesignRemovalDialog 1.0 DesignRemovalDialog.qml
+PillTabs 1.0 PillTabs.qml

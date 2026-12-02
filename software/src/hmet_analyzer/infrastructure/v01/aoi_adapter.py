@@ -79,6 +79,7 @@ from hmet_analyzer.infrastructure.v01.sync_preview_adapter import V01SyncPreview
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.view_conversion import ViewConversionMixin
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.library import LibraryMixin
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.photo_aoi import PhotoAoiMixin
+from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.photo_model import PhotoModelMixin
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.sam_segmentation import SamSegmentationMixin
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.aoi_edit_anchors import AoiEditAnchorMixin
 from hmet_analyzer.infrastructure.v01.aoi_adapter_parts.localization import LocalizationMixin
@@ -93,6 +94,7 @@ class V01AOIAdapter(
     ViewConversionMixin,
     LibraryMixin,
     PhotoAoiMixin,
+    PhotoModelMixin,
     SamSegmentationMixin,
     AoiEditAnchorMixin,
     LocalizationMixin,

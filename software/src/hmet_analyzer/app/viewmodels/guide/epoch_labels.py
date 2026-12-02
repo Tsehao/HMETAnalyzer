@@ -36,9 +36,10 @@ EPOCH_LABELS_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Define the design first"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Labels is the tab you are on. Before labelling, open Experiment design "
-                        "(the last tab), define the factors and levels, for example A = road type "
-                        "and A1 = school zone, then press Save design.",
+                        "You are on Frame Epoch. GPS Epoch sits next to it, and Review follows. Before labelling, "
+                        "open the Factor list on the right and use + Add factor at its bottom, for "
+                        "example road type, then add its levels in the Level list, for example "
+                        "school zone.",
                     ),
                 ),
             ),
@@ -80,7 +81,8 @@ EPOCH_LABELS_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP(
                         "Guide",
                         "Choose the condition this interval belongs to: the factor first, then "
-                        "its level, for example A1 or B2. The lists come from the saved design.",
+                        "its level, for example A1 or B2. + at the bottom of a list adds one; the "
+                        "minus beside an item removes it while no saved epoch uses it.",
                     ),
                 ),
                 GuideStep(

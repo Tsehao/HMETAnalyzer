@@ -15,11 +15,6 @@ from hmet_analyzer.app.theme.palette import AOI_DEFAULT, COOL_CATEGORICAL, GEOFE
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS
 from hmet_analyzer.app.viewmodels.epoch_labels_vm import EpochLabelsViewModel
 from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
-from hmet_analyzer.application.dto.epoch import (
-    EpochFactorView,
-    EpochLevelView,
-    SaveEpochDesignCommand,
-)
 
 _LIGHT = COLORS["light"]
 _EARTH_RADIUS_M = 6_371_000.0
@@ -624,8 +619,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
             return (
                 self.tr("Define Factors & Levels first"),
                 self.tr(
-                    "You can define Factors & Levels directly in the highlighted panel on the right "
-                    "(or inherit them from Labels / Experiment design). Saved conditions follow A1, A2, B1… coding."
+                    "Open the Factor list in the highlighted panel and use + Add factor at its bottom, "
+                    "then add a level. Frame Epoch and GPS Epoch share them, coded A1, A2, B1…"
                 ),
             )
         if key == "no_sections":
@@ -640,7 +635,7 @@ class GpsEpochViewModel(EpochLabelsViewModel):
 
     def _guard_action(self, key: str) -> tuple[str, str]:
         if key == "need_design":
-            return self.tr("Open Experiment design"), "#design-tab"
+            return self.tr("Add factor"), "#add-factor"
         return super()._guard_action(key)
 
     @Property("QVariantList", notify=gpsChanged)
@@ -1275,71 +1270,12 @@ class GpsEpochViewModel(EpochLabelsViewModel):
         z["priority"] = max(1, int(priority))
         self._commit_geofences_change(save=True)
 
-    @Slot(str, str)
-    def quickAddFactor(self, factor_name: str, first_level_name: str) -> None:
-        """Create a new Factor + initial Level directly from GPS Epoch inspector."""
-        fname = str(factor_name or "").strip()
-        lname = str(first_level_name or "").strip() or self.tr("Level 1")
-        if not fname:
+    def _select_added_design_item(self, target: str, factor_id: str, level_id: str) -> None:
+        if target == "zone" and factor_id:
+            # A new factor has no level yet; the zone stays unbound until one is added.
+            self.updateSelectedZoneBinding(factor_id, level_id)
             return
-        existing_factors = []
-        for f in getattr(self._design, "factors", ()) or ():
-            levels = tuple(
-                EpochLevelView(lv.level_id, lv.display_name, lv.order, getattr(lv, "active", True))
-                for lv in getattr(f, "levels", ())
-            )
-            existing_factors.append(
-                EpochFactorView(f.factor_id, f.display_name, f.order, getattr(f, "active", True), levels)
-            )
-        new_factor = EpochFactorView(
-            "",
-            fname,
-            len(existing_factors),
-            True,
-            (EpochLevelView("", lname, 0, True),),
-        )
-        existing_factors.append(new_factor)
-        project_id = self._project_id or getattr(self._design, "project_id", "") or ""
-        expected = getattr(self._design, "design_revision_id", None)
-        self.save_design_requested.emit(
-            SaveEpochDesignCommand(
-                project_id=project_id,
-                expected_design_revision_id=expected,
-                factors=tuple(existing_factors),
-            )
-        )
-
-    @Slot(str, str)
-    def quickAddLevel(self, factor_id: str, level_name: str) -> None:
-        """Add a new Level to an existing Factor directly from GPS Epoch inspector."""
-        fid = str(factor_id or "").strip()
-        lname = str(level_name or "").strip()
-        if not fid or not lname or self._design is None:
-            return
-        updated_factors = []
-        found = False
-        for f in getattr(self._design, "factors", ()) or ():
-            levels = [
-                EpochLevelView(lv.level_id, lv.display_name, lv.order, getattr(lv, "active", True))
-                for lv in getattr(f, "levels", ())
-            ]
-            if f.factor_id == fid:
-                levels.append(EpochLevelView("", lname, len(levels), True))
-                found = True
-            updated_factors.append(
-                EpochFactorView(f.factor_id, f.display_name, f.order, getattr(f, "active", True), tuple(levels))
-            )
-        if not found:
-            return
-        project_id = self._project_id or getattr(self._design, "project_id", "") or ""
-        expected = getattr(self._design, "design_revision_id", None)
-        self.save_design_requested.emit(
-            SaveEpochDesignCommand(
-                project_id=project_id,
-                expected_design_revision_id=expected,
-                factors=tuple(updated_factors),
-            )
-        )
+        super()._select_added_design_item(target, factor_id, level_id)
 
     @Slot()
     def computeEpochsFromGeofences(self) -> None:

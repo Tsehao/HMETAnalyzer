@@ -72,6 +72,12 @@ Item {
                 variant: "secondary"
                 size: "sm"
                 onClicked: root.vm.openDefine()
+            },
+            Button {
+                text: qsTr("Manage versions…")
+                variant: "secondary"
+                size: "sm"
+                onClicked: root.vm.manageVersions()
             }
         ]
 
@@ -196,7 +202,8 @@ Item {
             }
         }
 
-        // Right inspector: 1) AOI Library, 2) Mapping Version, 3) Fixation Review Controls
+        // Right inspector: the AOI library fills the top; the mapping version and the
+        // fixation review controls sit at the bottom (inspectorControls).
         inspector: [
             // Section 1: AOI library (selectable cards, matching AOI Define)
             // The list takes the free height, so the version and review sections sit at the bottom.
@@ -239,11 +246,10 @@ Item {
 
                 Flickable {
                     objectName: "reviewAoiList"
-                    // Height left by the other sections: two 1 px rules and four gaps between five items.
-                    readonly property real freeHeight: wb.inspectorAvailableHeight
+                    // The list fills the room above the bottom controls.
+                    readonly property real freeHeight: wb.inspectorTopRoom
                         - aoiLibraryHeader.height - aoiLibrarySection.spacing
                         - (noAoisText.visible ? noAoisText.height + aoiLibrarySection.spacing : 0)
-                        - versionSection.height - reviewControlsSection.height - 2 - 4 * Theme.sp4
                     width: parent.width
                     height: Math.max(Math.min(aoiListCol.implicitHeight, 166), freeHeight)
                     contentWidth: width
@@ -335,121 +341,93 @@ Item {
                         }
                     }
                 }
-            },
+            }
+        ]
 
-            Rectangle { width: parent ? parent.width : 288; height: 1; color: Theme.borderDefault },
-
-            // Section 2: Compact Mapping version switcher
-            Column {
+        // Dense settings tray: version on one row, a two-line read-out of the current
+        // fixation, then the actions in two 30 px rows.
+        inspectorControls: [
+            // Mapping version: label, picker and delete on one row
+            RowLayout {
                 id: versionSection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp2
 
-                RowLayout {
-                    width: parent.width
-                    spacing: Theme.sp2
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Mapping version")
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsSection
-                        font.weight: Font.DemiBold
+                Text {
+                    text: qsTr("Mapping version")
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsLabel
+                    font.weight: Font.DemiBold
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    implicitWidth: versionSelect.implicitWidth
+                    implicitHeight: versionSelect.implicitHeight
+
+                    Select {
+                        id: versionSelect
+                        anchors.fill: parent
+                        size: "sm"
+                        menuAlign: "right"
+                        menuMinWidth: 240
+                        model: root.vm.versionOptions
+                        currentIndex: root.vm.selectedVersionIndex
+                        placeholderText: qsTr("No mapping versions")
+                        enabled: root.vm.versionOptions.length > 0
+                        onActivated: (idx) => {
+                            const opts = root.vm.versionOptions
+                            if (idx >= 0 && idx < opts.length)
+                                root.vm.selectVersion(opts[idx].value)
+                        }
                     }
-                    Badge {
-                        visible: root.vm.versionStatusText !== ""
-                        text: root.vm.versionStatusText
-                        tone: root.vm.showsCompletedVersion ? "success" : "neutral"
+
+                    // A disabled Select takes no clicks: a tap explains the missing mapping version.
+                    TapHandler {
+                        enabled: !versionSelect.enabled
+                        onTapped: root.vm.explainVersionLocked()
                     }
                 }
 
-                RowLayout {
-                    width: parent.width
-                    spacing: Theme.sp2
-
-                    Item {
-                        Layout.fillWidth: true
-                        implicitWidth: versionSelect.implicitWidth
-                        implicitHeight: versionSelect.implicitHeight
-
-                        Select {
-                            id: versionSelect
-                            anchors.fill: parent
-                            model: root.vm.versionOptions
-                            currentIndex: root.vm.selectedVersionIndex
-                            placeholderText: qsTr("No mapping versions")
-                            enabled: root.vm.versionOptions.length > 0
-                            onActivated: (idx) => {
-                                const opts = root.vm.versionOptions
-                                if (idx >= 0 && idx < opts.length)
-                                    root.vm.selectVersion(opts[idx].value)
-                            }
-                        }
-
-                        // A disabled Select takes no clicks: a tap explains the missing mapping version.
-                        TapHandler {
-                            enabled: !versionSelect.enabled
-                            onTapped: root.vm.explainVersionLocked()
-                        }
+                // Two-step inline delete (checklist 3.1): the first click arms, the second deletes.
+                InlineDeleteButton {
+                    id: versionDelete
+                    Layout.alignment: Qt.AlignVCenter
+                    tooltip: qsTr("Delete selected version")
+                    enabled: root.vm.canDeleteSelectedVersion
+                    onConfirmed: {
+                        deleteBurst.burstFrom(versionDelete)
+                        root.vm.deleteSelectedVersion()
                     }
-
-                    // Two-step inline delete (checklist 3.1): the first click arms, the second deletes.
-                    InlineDeleteButton {
-                        id: versionDelete
-                        Layout.alignment: Qt.AlignVCenter
-                        tooltip: qsTr("Delete selected version")
-                        enabled: root.vm.canDeleteSelectedVersion
-                        onConfirmed: {
-                            deleteBurst.burstFrom(versionDelete)
-                            root.vm.deleteSelectedVersion()
-                        }
-                    }
-                }
-
-                Button {
-                    text: qsTr("Manage versions…")
-                    icon: "folder"
-                    variant: "ghost"
-                    size: "sm"
-                    onClicked: root.vm.manageVersions()
                 }
             },
 
-            Rectangle { width: parent ? parent.width : 288; height: 1; color: Theme.borderDefault },
-
-            // Section 3: Fixation manual review controls
+            // Fixation manual review controls
             Column {
                 id: reviewControlsSection
                 width: parent ? parent.width : 288
-                spacing: Theme.sp2
+                spacing: wb.controlSpacing
 
                 RowLayout {
                     width: parent.width
                     spacing: Theme.sp2
                     Text {
+                        Layout.fillWidth: true
                         text: qsTr("AOI review")
                         color: Theme.textPrimary
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsSection
+                        font.pixelSize: Theme.fsLabel
                         font.weight: Font.DemiBold
                     }
-                    // Why this fixation needs a check; hover for the full text.
-                    Text {
-                        id: reviewReasonText
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignRight
-                        text: root.vm.currentFixation.reviewReason
-                        elide: Text.ElideRight
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsCaption
-                        HoverHandler { id: reviewReasonHover }
-                        Tooltip {
-                            target: reviewReasonText
-                            text: reviewReasonText.text
-                            shown: reviewReasonHover.hovered && reviewReasonText.truncated
-                            fitBounds: reviewControlsSection
-                        }
+                    // Drafts that still have to be run; the footer shows the count.
+                    Button {
+                        visible: root.vm.stagedDrafts.length > 0
+                        text: qsTr("Apply")
+                        variant: "ghost"
+                        size: "sm"
+                        fixedHeight: 22
+                        onClicked: root.vm.applyCorrections()
                     }
                     Badge {
                         text: !root.vm.hasCurrentFixation ? qsTr("None")
@@ -465,123 +443,72 @@ Item {
                     }
                 }
 
-                // Compact staged indicator (visible only when pending drafts exist).
-                // Above the card, so the buttons at the bottom keep their place when it appears.
-                RowLayout {
-                    visible: root.vm.stagedCount > 0
+                // Current fixation in two lines: the AOI and the fixation, then why it
+                // needs a check (or the AOI in effect when it differs) and the score.
+                Rectangle {
                     width: parent.width
-                    spacing: Theme.sp2
+                    height: fixationInfo.implicitHeight + 2 * 6
+                    radius: Theme.rMd
+                    color: Theme.bgSurface
+                    border.width: 1
+                    border.color: Theme.borderDefault
 
-                    StatusDot { status: "ready" }
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Staged %1 changes").arg(root.vm.stagedCount)
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsCaption
-                        font.features: { "tnum": 1 }
-                    }
-                    Button {
-                        visible: root.vm.stagedDrafts.length > 0
-                        text: qsTr("Apply")
-                        variant: "ghost"
-                        size: "sm"
-                        onClicked: root.vm.applyCorrections()
-                    }
-                }
-
-                Card {
-                    width: parent.width
                     Column {
-                        width: parent.width
-                        spacing: Theme.sp2
+                        id: fixationInfo
+                        x: Theme.sp2 + 2
+                        y: 6
+                        width: parent.width - 2 * (Theme.sp2 + 2)
+                        spacing: 2
 
                         RowLayout {
                             width: parent.width
-                            spacing: Theme.sp3
-
-                            Column {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                spacing: 2
-                                Text {
-                                    text: qsTr("TARGET AOI")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 10
-                                    font.weight: Font.DemiBold
-                                }
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: 6
-                                    Rectangle {
-                                        width: 8
-                                        height: 8
-                                        radius: 4
-                                        color: root.vm.currentAoi.color || "#CBD5E1"
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: root.vm.currentAoi.name || qsTr("Not selected")
-                                        elide: Text.ElideRight
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fsLabel
-                                        font.weight: Font.DemiBold
-                                    }
-                                }
-                            }
-
-                            Column {
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                spacing: 2
-                                Text {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignRight
-                                    text: qsTr("CURRENT FIXATION")
-                                    color: Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 10
-                                    font.weight: Font.DemiBold
-                                }
-                                Text {
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignRight
-                                    text: root.vm.currentFixation.displayId + " · " + root.vm.currentFixation.frameRangeText
-                                    elide: Text.ElideRight
-                                    color: Theme.textPrimary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fsLabel
-                                    font.weight: Font.DemiBold
-                                    font.features: { "tnum": 1 }
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            width: parent.width
-                            height: 1
-                            color: Theme.borderDefault
-                        }
-
-                        RowLayout {
-                            width: parent.width
-                            spacing: Theme.sp2
-                            Text {
-                                text: qsTr("Effective")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fsCaption
+                            spacing: 6
+                            Rectangle {
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: root.vm.currentAoi.color || "#CBD5E1"
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: root.vm.currentFixation.aoiName
+                                text: root.vm.currentAoi.name || qsTr("Not selected")
                                 elide: Text.ElideRight
                                 color: Theme.textPrimary
                                 font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fsCaption
+                                font.pixelSize: Theme.fsLabel
                                 font.weight: Font.DemiBold
+                            }
+                            Text {
+                                text: root.vm.currentFixation.displayId + " · " + root.vm.currentFixation.frameRangeText
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsCaption
+                                font.features: { "tnum": 1 }
+                            }
+                        }
+
+                        RowLayout {
+                            width: parent.width
+                            spacing: 6
+                            Text {
+                                id: reviewReasonText
+                                Layout.fillWidth: true
+                                readonly property bool differs: root.vm.currentFixation.aoiName !== undefined
+                                    && root.vm.currentFixation.aoiName !== ""
+                                    && root.vm.currentFixation.aoiName !== (root.vm.currentAoi.name || "")
+                                text: differs ? qsTr("In effect: %1").arg(root.vm.currentFixation.aoiName)
+                                              : (root.vm.currentFixation.reviewReason || "")
+                                elide: Text.ElideRight
+                                color: Theme.textMuted
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsCaption
+                                HoverHandler { id: reviewReasonHover }
+                                Tooltip {
+                                    target: reviewReasonText
+                                    text: reviewReasonText.text
+                                    shown: reviewReasonHover.hovered && reviewReasonText.truncated
+                                    fitBounds: reviewControlsSection
+                                }
                             }
                             Text {
                                 text: root.vm.currentFixation.confidenceLabel + " · " + root.vm.currentFixation.scoreText
@@ -594,7 +521,7 @@ Item {
                     }
                 }
 
-                // Primary review actions
+                // Review actions on one row
                 RowLayout {
                     id: primaryActions
                     width: parent.width
@@ -603,6 +530,7 @@ Item {
                     Button {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
+                        size: "sm"
                         text: qsTr("Confirm")
                         // One primary per screen: the per-fixation Confirm leads until the
                         // review can be finished, then "Confirm review complete" takes over.
@@ -615,49 +543,46 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         text: qsTr("Delete AOI")
+                        size: "sm"
                         variant: "danger"
                         enabled: root.vm.canReviewAction
                         blocked: root.vm.reviewActionBlocked
                         onClicked: root.vm.unassignCurrent()
                     }
-                }
-
-                // Secondary subtle actions
-                RowLayout {
-                    width: parent.width
-                    spacing: Theme.sp2
-
-                    RangeActionButton {
-                        id: lowConfControl
-                        Layout.fillWidth: true
-                        // The count shows at once what a new range changes.
-                        text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
-                        tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
-                        value: root.vm.reviewRange
-                        from: root.vm.reviewRangeMin
-                        to: root.vm.reviewRangeMax
-                        rangeEnabled: root.vm.reviewRangeAvailable
-                        actionEnabled: root.vm.lowConfidenceCount > 0
-                        onValueModified: (v) => root.vm.setReviewRange(v)
-                        onClicked: root.vm.nextLowConfidenceFixation()
-                    }
                     Button {
-                        Layout.preferredWidth: 96
-                        text: qsTr("Restore\nauto")
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        text: qsTr("Restore auto")
                         variant: "secondary"
                         size: "sm"
-                        fixedHeight: lowConfControl.height
                         enabled: root.vm.canReviewAction
                         blocked: root.vm.reviewActionBlocked
                         onClicked: root.vm.restoreAuto()
                     }
+                }
+
+                // Next low-confidence fixation, with its range on the right
+                RangeActionButton {
+                    id: lowConfControl
+                    width: parent.width
+                    horizontal: true
+                    // The count shows at once what a new range changes.
+                    text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
+                    tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
+                    value: root.vm.reviewRange
+                    from: root.vm.reviewRangeMin
+                    to: root.vm.reviewRangeMax
+                    rangeEnabled: root.vm.reviewRangeAvailable
+                    actionEnabled: root.vm.lowConfidenceCount > 0
+                    onValueModified: (v) => root.vm.setReviewRange(v)
+                    onClicked: root.vm.nextLowConfidenceFixation()
                 }
             }
         ]
 
         // Pinned footer: Recording-level Review completion
         inspectorFooter: Item {
-            y: Theme.sp3
+            y: Theme.sp2
             width: wb.inspectorWidth - 1
             height: footerCol.implicitHeight
             Column {

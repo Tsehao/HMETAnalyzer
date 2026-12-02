@@ -611,6 +611,14 @@ class EpochReviewViewModel(GpsEpochViewModel):
     def captureEndFromCurrent(self) -> None:
         self.setDraftEndFrame(self._current_frame)
 
+    def _select_added_design_item(self, target: str, factor_id: str, level_id: str) -> None:
+        if target == "review" and factor_id:
+            self.setDraftFactor(factor_id)
+            if level_id:
+                self.setDraftLevel(level_id)
+            return
+        super()._select_added_design_item(target, factor_id, level_id)
+
     @Slot(str)
     def setDraftFactor(self, factor_id: str) -> None:
         if not self.hasSelectedInterval or self.isFinalized:

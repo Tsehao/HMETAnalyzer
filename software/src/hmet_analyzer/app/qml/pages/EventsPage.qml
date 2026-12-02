@@ -207,22 +207,154 @@ Item {
             }
         }
 
+        // Top: the last result, its charts filling the room. Bottom (inspectorControls):
+        // the event source and detector settings.
         inspector: [
             Column {
+                id: resultSection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp3
+                // The two charts share the room above the settings; on a short window they
+                // shrink (down to 96 and 110 px) before the settings are pushed out of view.
+                readonly property real chartExtra: wb.inspectorTopRoom
+                    - (implicitHeight - durationChart.height - mainSequenceChartItem.height + 150 + 170)
+
+                RowLayout {
+                    width: parent.width
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Last result")
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsSection
+                        font.weight: Font.DemiBold
+                    }
+                    Badge {
+                        text: root.vm.taskStatusText
+                        tone: root.vm.taskTone
+                    }
+                }
+
+                Text {
+                    objectName: "preprocessingResult"
+                    visible: text !== ""
+                    width: parent.width
+                    text: root.vm.preprocessingResult
+                    wrapMode: Text.WordWrap
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsCaption
+                }
+
+                Column {
+                    id: durationBlock
+                    width: parent.width
+                    spacing: 4
+
+                    RowLayout {
+                        width: parent.width
+                        Text { Layout.fillWidth: true; text: qsTr("Fixation duration"); elide: Text.ElideRight; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold }
+                        Text {
+                            text: root.vm.fixationChart.total > 0
+                                  ? qsTr("··· Median %1   - - Mean %2 ms").arg(root.vm.medianFixMs).arg(root.vm.meanFixMs)
+                                  : ""
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            font.features: { "tnum": 1 }
+                        }
+                    }
+
+                    DurationHistogramItem {
+                        id: durationChart
+                        objectName: "fixationDurationChart"
+                        width: parent.width
+                        height: Math.max(96, 150 + Math.round(resultSection.chartExtra / 2))
+                        chart: root.vm.fixationChart
+                        emptyText: qsTr("No fixation durations")
+                        fontFamily: Theme.fontFamily
+                        textColor: Theme.textMuted
+                        gridColor: Theme.borderDefault
+                        seriesColor: Theme.dataFixation
+                        accentColor: Theme.textSecondary
+                    }
+
+                    Text {
+                        visible: root.vm.fixationChart.total > 0
+                        width: parent.width
+                        text: qsTr("Cleaned ±3 SD · %1 of %2 fixations")
+                              .arg(root.vm.fixationChart.shown)
+                              .arg(root.vm.fixationChart.total)
+                        elide: Text.ElideRight
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                    }
+                }
+
+                Column {
+                    id: mainSequenceBlock
+                    width: parent.width
+                    spacing: 4
+
+                    RowLayout {
+                        width: parent.width
+                        Text { Layout.fillWidth: true; text: qsTr("Saccade main sequence"); elide: Text.ElideRight; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold }
+                        Text {
+                            visible: root.vm.mainSequenceChart.curve.length > 0
+                            text: qsTr("━ Fit")
+                            color: Theme.primary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                        }
+                    }
+
+                    MainSequenceItem {
+                        id: mainSequenceChartItem
+                        objectName: "mainSequenceChart"
+                        width: parent.width
+                        height: Math.max(110, 170 + Math.round(resultSection.chartExtra / 2))
+                        chart: root.vm.mainSequenceChart
+                        emptyText: qsTr("No amplitude and velocity data")
+                        fontFamily: Theme.fontFamily
+                        textColor: Theme.textMuted
+                        gridColor: Theme.borderDefault
+                        seriesColor: Theme.dataSaccade
+                        accentColor: Theme.primary
+                    }
+
+                    Text {
+                        visible: root.vm.mainSequenceChart.total > 0
+                        width: parent.width
+                        text: qsTr("Cleaned ±3 SD (log) · %1 of %2 saccades")
+                              .arg(root.vm.mainSequenceChart.shown)
+                              .arg(root.vm.mainSequenceChart.total)
+                        elide: Text.ElideRight
+                        color: Theme.textMuted
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                    }
+                }
+            }
+        ]
+
+        inspectorControls: [
+            Column {
+                width: parent ? parent.width : 288
+                spacing: wb.controlSpacing
 
                 Text {
                     text: qsTr("Event source")
                     color: Theme.textPrimary
                     font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsSection
+                    font.pixelSize: Theme.fsLabel
                     font.weight: Font.DemiBold
                 }
 
                 Segmented {
                     id: sourceSegmented
                     width: parent.width
+                    size: "sm"
                     model: [qsTr("Device native"), qsTr("Recompute")]
                     currentIndex: root.vm.sourceModeIndex
                     onActivated: (idx) => root.vm.setSourceModeIndex(idx)
@@ -232,16 +364,17 @@ Item {
                     id: detectorBlock
                     visible: root.vm.sourceModeIndex === 1
                     width: parent.width
-                    spacing: Theme.sp2
+                    spacing: wb.controlLabelGap
 
                     Text {
                         text: qsTr("Detector")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsLabel
+                        font.pixelSize: Theme.fsCaption
                     }
                     Select {
                         width: parent.width
+                        size: "sm"
                         model: root.vm.detectorOptions
                         currentIndex: root.indexOfOption(root.vm.detectorOptions, root.vm.selectedDetectorId)
                         onActivated: (idx) => {
@@ -257,12 +390,13 @@ Item {
                         Column {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            spacing: 4
+                            spacing: wb.controlLabelGap
                             Text { text: qsTr("Velocity threshold"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                             Stepper {
                                 id: velocityStepper
                                 objectName: "velocityStepper"
                                 width: parent.width
+                                size: "sm"
                                 from: root.vm.velocityMinimum
                                 to: root.vm.velocityMaximum
                                 stepSize: root.vm.velocityStep
@@ -280,10 +414,11 @@ Item {
                         Column {
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
-                            spacing: 4
+                            spacing: wb.controlLabelGap
                             Text { text: qsTr("Min fixation"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                             Stepper {
                                 width: parent.width
+                                size: "sm"
                                 from: 10
                                 to: 1000
                                 stepSize: 10
@@ -460,136 +595,11 @@ Item {
                         }
                     }
                 }
-            },
-
-            Rectangle {
-                width: parent ? parent.width : 288
-                height: 1
-                color: Theme.borderDefault
-            },
-
-            Column {
-                width: parent ? parent.width : 288
-                spacing: Theme.sp3
-
-                RowLayout {
-                    width: parent.width
-                    Text {
-                        Layout.fillWidth: true
-                        text: qsTr("Last result")
-                        color: Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsSection
-                        font.weight: Font.DemiBold
-                    }
-                    Badge {
-                        text: root.vm.taskStatusText
-                        tone: root.vm.taskTone
-                    }
-                }
-
-                Text {
-                    objectName: "preprocessingResult"
-                    visible: text !== ""
-                    width: parent.width
-                    text: root.vm.preprocessingResult
-                    wrapMode: Text.WordWrap
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
-                }
-
-                Column {
-                    id: durationBlock
-                    width: parent.width
-                    spacing: 4
-
-                    RowLayout {
-                        width: parent.width
-                        Text { Layout.fillWidth: true; text: qsTr("Fixation duration"); elide: Text.ElideRight; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold }
-                        Text {
-                            text: root.vm.fixationChart.total > 0
-                                  ? qsTr("··· Median %1   - - Mean %2 ms").arg(root.vm.medianFixMs).arg(root.vm.meanFixMs)
-                                  : ""
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            font.features: { "tnum": 1 }
-                        }
-                    }
-
-                    DurationHistogramItem {
-                        objectName: "fixationDurationChart"
-                        width: parent.width
-                        height: 150
-                        chart: root.vm.fixationChart
-                        emptyText: qsTr("No fixation durations")
-                        fontFamily: Theme.fontFamily
-                        textColor: Theme.textMuted
-                        gridColor: Theme.borderDefault
-                        seriesColor: Theme.dataFixation
-                        accentColor: Theme.textSecondary
-                    }
-
-                    Text {
-                        visible: root.vm.fixationChart.total > 0
-                        width: parent.width
-                        text: qsTr("Cleaned ±3 SD · %1 of %2 fixations")
-                              .arg(root.vm.fixationChart.shown)
-                              .arg(root.vm.fixationChart.total)
-                        elide: Text.ElideRight
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                    }
-                }
-
-                Column {
-                    id: mainSequenceBlock
-                    width: parent.width
-                    spacing: 4
-
-                    RowLayout {
-                        width: parent.width
-                        Text { Layout.fillWidth: true; text: qsTr("Saccade main sequence"); elide: Text.ElideRight; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold }
-                        Text {
-                            visible: root.vm.mainSequenceChart.curve.length > 0
-                            text: qsTr("━ Fit")
-                            color: Theme.primary
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                        }
-                    }
-
-                    MainSequenceItem {
-                        objectName: "mainSequenceChart"
-                        width: parent.width
-                        height: 170
-                        chart: root.vm.mainSequenceChart
-                        emptyText: qsTr("No amplitude and velocity data")
-                        fontFamily: Theme.fontFamily
-                        textColor: Theme.textMuted
-                        gridColor: Theme.borderDefault
-                        seriesColor: Theme.dataSaccade
-                        accentColor: Theme.primary
-                    }
-
-                    Text {
-                        visible: root.vm.mainSequenceChart.total > 0
-                        width: parent.width
-                        text: qsTr("Cleaned ±3 SD (log) · %1 of %2 saccades")
-                              .arg(root.vm.mainSequenceChart.shown)
-                              .arg(root.vm.mainSequenceChart.total)
-                        elide: Text.ElideRight
-                        color: Theme.textMuted
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                    }
-                }
             }
         ]
 
         inspectorFooter: Item {
+            y: Theme.sp2
             width: wb.inspectorWidth - 1
             height: footerCol.implicitHeight
             Column {

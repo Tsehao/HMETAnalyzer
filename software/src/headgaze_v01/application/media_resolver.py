@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import os
 
+from headgaze_v01.application.external_video_link import linked_external_video
 from headgaze_v01.application.relative_media import resolve_declared_media_path
 
 # Canonical priority order.  `sceneaction` first matches the historical
@@ -162,7 +163,12 @@ def iter_external_video_candidates(
     Search order: ``recording_dir/source`` first, then the recording root.
     Matching is extension-case-insensitive across common video extensions.
     Working symlinks are returned without an identity-validation prerequisite.
+    A video the user chose for this recording wins and is the only candidate,
+    even when the name search is turned off.
     """
+    linked = linked_external_video(recording_dir)
+    if linked is not None:
+        return (linked,)
     return tuple(match.path for match in _iter_candidate_matches(recording_dir, stems))
 
 

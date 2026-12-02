@@ -11,6 +11,7 @@ from typing import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from headgaze_v01.application.aoi.models import SemanticAoiBinding
+from headgaze_v01.application.aoi.photo_yolo.contracts import PhotoModelRef
 from headgaze_v01.application.aoi.reference_resolution import ResolvedAoiReference
 
 
@@ -90,8 +91,9 @@ class CompositeMappingConfig(BaseModel):
     # on the road / mirror / cluster, not on the reference object.
     reference_min_score: float = Field(default=0.60, ge=0.0, le=1.0)
     reference_lead_margin: float = Field(default=0.06, ge=0.0, le=1.0)
-    custom_min_score: float = Field(default=0.60, ge=0.0, le=1.0)
-    custom_lead_margin: float = Field(default=0.06, ge=0.0, le=1.0)
+    # Photo YOLO cutoff: a photo AOI needs this mean score (0..1) to be MATCHED.
+    # Not controlled by the V3 score settings on the Page.
+    photo_yolo_min_score: float = Field(default=0.50, ge=0.0, le=1.0)
     pretrained_asset_id: str = "bdd100k_yolo26s_det"
     pretrained_revision: str = "main"
     pretrained_imgsz: int = 960
@@ -150,6 +152,8 @@ class AoiExecutionPlan(BaseModel):
     excluded_reasons: dict[str, str] = Field(default_factory=dict)
     strategies: tuple[AoiStrategyKind, ...] = Field(default_factory=tuple)
     target_fixation_ids: tuple[str, ...] = Field(default_factory=tuple)
+    # Frozen photo model revision used by CUSTOM_YOLO_SEG bindings; None when the plan has no photo AOI.
+    photo_model: Optional[PhotoModelRef] = None
 
 
 class StrategyFixationEvidence(BaseModel):

@@ -7,6 +7,8 @@ from typing import Optional
 from headgaze_v01.api.contracts import (
     CommitGeofenceEpochsRequest,
     DeleteEpochSectionRequest,
+    EditEpochDesignRequest,
+    GetEpochDesignUsageRequest,
     ExportEpochSectionsRequest,
     FinalizeEpochSectionsRequest,
     GeofenceZoneDTO,
@@ -32,7 +34,10 @@ from headgaze_v01.api.engine import HeadGazeEngine
 
 from hmet_analyzer.application.dto.common import CapabilityState
 from hmet_analyzer.application.dto.epoch import (
+    EditEpochDesignCommand,
     EpochConditionView,
+    EpochDesignEditView,
+    EpochDesignUsageView,
     EpochDesignView,
     EpochExportResultView,
     EpochFactorAssignmentView,
@@ -82,6 +87,40 @@ class V01EpochAdapter(EpochPort):
             return self._design_view(self._engine.save_epoch_design(request))
         except HeadGazeError as error:
             raise map_v01_error(error) from error
+
+    def edit_design(self, command: EditEpochDesignCommand) -> EpochDesignEditView:
+        try:
+            response = self._engine.edit_epoch_design(
+                EditEpochDesignRequest(
+                    project_id=command.project_id,
+                    action=command.action,
+                    factor_id=command.factor_id,
+                    level_id=command.level_id,
+                    name=command.name,
+                    expected_design_revision_id=command.expected_design_revision_id,
+                    cascade=command.cascade,
+                )
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+        return EpochDesignEditView(
+            self._design_view(response.design), response.factor_id, response.level_id
+        )
+
+    def design_usage(self, project_id: str, factor_id: str, level_id: str = "") -> EpochDesignUsageView:
+        try:
+            usage = self._engine.get_epoch_design_usage(
+                GetEpochDesignUsageRequest(project_id=project_id, factor_id=factor_id, level_id=level_id)
+            )
+        except HeadGazeError as error:
+            raise map_v01_error(error) from error
+        return EpochDesignUsageView(
+            sections=usage.sections,
+            recordings=usage.recordings,
+            finalized_recordings=usage.finalized_recordings,
+            zones=usage.zones,
+            rules=usage.rules,
+        )
 
     def resolve_condition(self, project_id: str, design_revision_id: str, assignments: tuple[tuple[str, str], ...]) -> EpochConditionView:
         try:
@@ -445,4 +484,4 @@ class V01EpochAdapter(EpochPort):
 
     @classmethod
     def _section_revision_view(cls, item) -> EpochSectionRevisionView:
-        return EpochSectionRevisionView(item.schema_version, item.epoch_revision_id, item.project_id, item.recording_id, item.parent_revision_id, item.status, item.design_revision_id, item.analysis_source_id, item.analysis_source_kind, item.video_sha256, item.total_frames, item.created_at_utc, tuple(cls._section_view(section) for section in item.sections), tuple(cls._condition_view(condition) for condition in item.conditions), cls._design_view(item.design), item.finalized_at_utc)
+        return EpochSectionRevisionView(item.schema_version, item.epoch_revision_id, item.project_id, item.recording_id, item.parent_revision_id, item.status, item.design_revision_id, item.analysis_source_id, item.analysis_source_kind, item.video_sha256, item.total_frames, item.created_at_utc, tuple(cls._section_view(section) for section in item.sections), tuple(cls._condition_view(condition) for condition in item.conditions), cls._design_view(getattr(item, "labelling_design", None) or item.design), item.finalized_at_utc)

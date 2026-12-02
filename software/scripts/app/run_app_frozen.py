@@ -274,6 +274,22 @@ def run_smoke_check(root: Path, *, online_assets: bool = False) -> int:
 
 def main() -> int:
     root = configure_environment()
+    if "--photo-yolo-train" in sys.argv[1:]:
+        # Worker process for photo YOLO training; it must not import the app.
+        from headgaze_v01.application.aoi.photo_yolo.train_worker import main as train_photo_yolo
+
+        index = sys.argv.index("--photo-yolo-train")
+        if index + 1 >= len(sys.argv):
+            return 2
+        return train_photo_yolo(sys.argv[index + 1])
+    if "--probe-compute" in sys.argv[1:]:
+        # Worker process for the hardware check; it must not import the app.
+        from headgaze_v01.infrastructure.device_manager import run_probe_worker
+
+        index = sys.argv.index("--probe-compute")
+        if index + 1 >= len(sys.argv):
+            return 2
+        return run_probe_worker(sys.argv[index + 1])
     if "--check" in sys.argv[1:]:
         return run_smoke_check(
             root, online_assets=("--online-assets" in sys.argv[1:])

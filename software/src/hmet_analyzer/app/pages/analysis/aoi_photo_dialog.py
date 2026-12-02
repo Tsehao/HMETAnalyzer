@@ -23,6 +23,7 @@ import os
 import uuid
 from dataclasses import dataclass, field
 from enum import StrEnum
+from collections.abc import Mapping
 from typing import Any, Sequence
 
 from PySide6.QtCore import (
@@ -78,6 +79,7 @@ from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
 from hmet_analyzer.app.widgets.rounded_shadow_effect import RoundedShadowEffect
 from hmet_analyzer.app.widgets.style_state import set_style_property
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
+from hmet_analyzer.application.aoi_photo_models import PHOTO_YOLO_AVAILABLE, PhotoMatchMode, default_match_mode
 
 # First release accepts locally decodable PNG/JPEG only.  Other formats are
 # opened only after real decode capability is verified (plan section 4.1).
@@ -85,6 +87,12 @@ _PHOTO_NAME_FILTER = QT_TRANSLATE_NOOP(
     "PhotoReferenceStatus", "Reference images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG);;All files (*)"
 )
 _SUPPORTED_SUFFIXES = {".png", ".jpg", ".jpeg"}
+
+
+def _recording_id_of(item: Any) -> str:
+    """Recording id of a recording row (a mapping from the AOI page) or a recording object."""
+    value = item.get("recording_id", "") if isinstance(item, Mapping) else getattr(item, "recording_id", "")
+    return str(value or "").strip()
 
 # Interpretable Phase-1 decode guards.  The full background decode/EXIF
 # normalization pipeline with recorded limits belongs to the Phase-2 service;
@@ -324,6 +332,20 @@ class AoiPhotoCanvas(QWidget):
         return QPointF(x, y)
 
 
+def _elide_file_name(name: str, metrics, width: int) -> str:
+    """Shorten the stem of a file name with an ellipsis and keep the whole extension, when it fits."""
+    if metrics.horizontalAdvance(name) <= width:
+        return name
+    stem, dot, extension = name.rpartition(".")
+    suffix = f".{extension}" if dot else ""
+    head = stem if dot else name
+    while head and metrics.horizontalAdvance(head + "…" + suffix) > width:
+        head = head[:-1]
+    if head and suffix:
+        return head + "…" + suffix
+    return metrics.elidedText(name, Qt.TextElideMode.ElideRight, width)
+
+
 class _PhotoRailRow(QFrame):
     """One reference thumbnail row: thumbnail, short name, text status."""
 
@@ -333,6 +355,7 @@ class _PhotoRailRow(QFrame):
         super().__init__(parent)
         self.setObjectName("aoiPhotoRailRow")
         self._reference_id = item.reference_draft_id
+        self._file_name = item.file_name
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(item.file_name)
 
@@ -358,8 +381,10 @@ class _PhotoRailRow(QFrame):
         text_column.setSpacing(2)
         self.name_label = QLabel(item.file_name)
         self.name_label.setObjectName("aoiPhotoRailName")
-        metrics = self.name_label.fontMetrics()
-        self.name_label.setText(metrics.elidedText(item.file_name, Qt.TextElideMode.ElideMiddle, 120))
+        # The name is elided to the label's real width (see _elide_name); the full name is in the tooltip.
+        self.name_label.setToolTip(item.file_name)
+        self.name_label.setMinimumWidth(0)
+        self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         text_column.addWidget(self.name_label)
         self.status_label = QLabel(item.status.display_text)
         self.status_label.setObjectName("aoiPhotoRailStatus")
@@ -371,6 +396,26 @@ class _PhotoRailRow(QFrame):
     @property
     def reference_id(self) -> str:
         return self._reference_id
+
+    def displayed_name(self) -> str:
+        return self.name_label.text()
+
+    def _elide_name(self) -> None:
+        """Middle-elide the file name to the width the layout gave the label, so the extension stays visible."""
+        width = self.name_label.width()
+        if width <= 0:
+            return
+        text = _elide_file_name(self._file_name, self.name_label.fontMetrics(), max(0, width - 2))
+        if text != self.name_label.text():
+            self.name_label.setText(text)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().resizeEvent(event)
+        self._elide_name()
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().showEvent(event)
+        self._elide_name()
 
     def set_status(self, status: PhotoReferenceStatus) -> None:
         self.status_label.setText(status.display_text)
@@ -507,7 +552,7 @@ class AoiPhotoDialog(QDialog):
         self.header_title.setObjectName("aoiPhotoHeaderTitle")
         header_layout.addWidget(self.header_title)
         header_layout.addStretch(1)
-        self.close_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "✕ Close"))
+        self.close_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Close"))
         self.close_button.setObjectName("aoiPhotoCloseButton")
         self.close_button.setAutoDefault(False)
         self.close_button.clicked.connect(self._request_close)
@@ -629,7 +674,7 @@ class AoiPhotoDialog(QDialog):
         layout.setSpacing(10)
 
         self.phase_notice_label = QLabel(
-            QCoreApplication.translate("PhotoReferenceStatus", "Stage 1: the SAM2 segmentation and save backend is not connected yet. You can switch reference images and preview clicks, but cannot confirm an object mask or save the AOI.")
+            QCoreApplication.translate("PhotoReferenceStatus", "Mark the object on each photo, confirm its mask, then save the AOI.")
         )
         self.phase_notice_label.setObjectName("aoiPhotoPhaseNotice")
         self.phase_notice_label.setWordWrap(True)
@@ -658,8 +703,19 @@ class AoiPhotoDialog(QDialog):
 
         self.existing_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Existing matching (single reference)"))
         self.existing_match_radio.setChecked(True)
-        self.yolo_match_radio = QRadioButton(QCoreApplication.translate("PhotoReferenceStatus", "Photo-trained YOLO (not available yet)"))
-        self.yolo_match_radio.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Training a small YOLO model from these photos is planned for a later version."))
+        self.yolo_match_radio = QRadioButton(
+            QCoreApplication.translate("PhotoReferenceStatus", "Photo-trained YOLO")
+            if PHOTO_YOLO_AVAILABLE
+            else QCoreApplication.translate("PhotoReferenceStatus", "Photo-trained YOLO (not available yet)")
+        )
+        self.yolo_match_radio.setToolTip(
+            QCoreApplication.translate(
+                "PhotoReferenceStatus",
+                "Saving does not train the model. Training starts before mapping, when you run the mapping.",
+            )
+            if PHOTO_YOLO_AVAILABLE
+            else QCoreApplication.translate("PhotoReferenceStatus", "Training a small YOLO model from these photos is planned for a later version.")
+        )
         self.yolo_match_radio.setEnabled(False)
         match_row.addWidget(self.existing_match_radio)
         match_row.addWidget(self.yolo_match_radio)
@@ -815,6 +871,9 @@ class AoiPhotoDialog(QDialog):
                 background-color: {ANALYSIS_LIGHT_ACCENT};
                 color: #FFFFFF;
                 border: 1px solid {ANALYSIS_LIGHT_ACCENT};
+                border-radius: {Radius.CONTROL}px;
+                padding: 6px 14px;
+                min-height: 28px;
                 font-weight: 600;
             }}
             QPushButton#aoiPhotoEnterEditButton:hover:enabled,
@@ -1214,9 +1273,7 @@ class AoiPhotoDialog(QDialog):
         )
         self._set_saving_controls(saving)
         if self._controller is not None:
-            # Phase 2: real confirm, Library save still deferred to Phase 3.
             self.save_button.setEnabled(bool(all_confirmed and not saving))
-            self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Library persistence becomes available once stage 3 is connected"))
             self.save_button.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving…") if saving else QCoreApplication.translate("PhotoReferenceStatus", "Save AOI"))
             self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Saving the confirmed reference photos to the AOI library.") if saving else QCoreApplication.translate("PhotoReferenceStatus", "Confirm the masks of all reference photos, then save to the AOI library."))
             self.phase_notice_label.setVisible(saving or not all_confirmed)
@@ -1300,7 +1357,6 @@ class AoiPhotoDialog(QDialog):
         controller.draft_restored.connect(self._on_draft_restored)
         controller.photo_aoi_saved.connect(self._on_photo_aoi_saved)
         self.phase_notice_label.setText(self._phase2_notice())
-        self.save_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Library persistence becomes available once stage 3 is connected"))
         expected = self._recovery_context()
         if expected.get("project_id") and expected.get("canonical_recording_id"):
             self._recovery_scan_pending = True
@@ -1363,9 +1419,7 @@ class AoiPhotoDialog(QDialog):
         available = context.get("available_recording_ids")
         if available is None:
             available = tuple(
-                str(getattr(item, "recording_id", ""))
-                for item in self._recordings
-                if getattr(item, "recording_id", "")
+                rec_id for rec_id in (_recording_id_of(item) for item in self._recordings) if rec_id
             )
         return {
             "project_id": str(context.get("project_id", "")),
@@ -1680,13 +1734,12 @@ class AoiPhotoDialog(QDialog):
         primary_index = combo.findData(primary_id) if primary_id else (0 if confirmed else -1)
         combo.setCurrentIndex(primary_index)
         needs_primary = bool(rules.get("existing_requires_primary"))
-        combo.setVisible(needs_primary)
         if session is not None and session.match_mode is not None:
             selected_mode = session.match_mode.value
         else:
-            # First completion uses reference matching. A restored or
-            # user-selected mode lives in the session and is kept on refreshes.
-            selected_mode = "EXISTING_REFERENCE"
+            # A session that has not chosen a mode gets the default for these photos.
+            # A restored or user-selected mode lives in the session and is kept on refreshes.
+            selected_mode = default_match_mode(len(confirmed)).value
         if session is not None:
             self.existing_match_radio.blockSignals(True)
             self.yolo_match_radio.blockSignals(True)
@@ -1695,21 +1748,23 @@ class AoiPhotoDialog(QDialog):
             self.existing_match_radio.blockSignals(False)
             self.yolo_match_radio.blockSignals(False)
         combo.blockSignals(False)
+        # The main-photo choice only matters for reference matching.
+        combo.setVisible(needs_primary and selected_mode == "EXISTING_REFERENCE")
         single_photo = len(confirmed) == 1
         yolo_allowed = bool(rules.get("allow_yolo_training"))
         self.yolo_match_radio.setEnabled(yolo_allowed)
-        hint = str(rules.get("small_sample_hint", ""))
-        if not yolo_allowed and selected_mode == "YOLO_MODEL":
+        if PHOTO_YOLO_AVAILABLE and yolo_allowed and selected_mode == "YOLO_MODEL":
+            hint = QCoreApplication.translate(
+                "PhotoReferenceStatus",
+                "Saving does not train the model. Training starts before mapping. Photos taken from more different angles and under more lighting help the model.",
+            )
+        elif selected_mode == "YOLO_MODEL":
             # A draft from an earlier version: keep its choice until the user changes it.
             hint = QCoreApplication.translate("PhotoReferenceStatus", "This draft uses photo-trained YOLO, which is not available yet. Choose existing matching and check the main photo before saving.")
-        elif not yolo_allowed and not single_photo:
+        elif single_photo:
+            hint = QCoreApplication.translate("PhotoReferenceStatus", "Only one confirmed image: the existing single-reference matching is kept.")
+        else:
             hint = QCoreApplication.translate("PhotoReferenceStatus", "{confirmed} images confirmed. Matching uses only the main photo selected here; the others are just saved.").format(confirmed=len(confirmed))
-        elif not hint:
-            hint = (
-                QCoreApplication.translate("PhotoReferenceStatus", "Only one confirmed image: the existing single-reference matching is kept.")
-                if single_photo
-                else QCoreApplication.translate("PhotoReferenceStatus", "{confirmed} images confirmed; more images do not guarantee better training.").format(confirmed=len(confirmed))
-            )
         self.match_hint_label.setText(hint)
         self._match_refreshing = False
         self._apply_match_mode()
@@ -1721,26 +1776,26 @@ class AoiPhotoDialog(QDialog):
         controller = self._controller
         if controller is None or not self._match_panel.isVisible():
             return
-        from hmet_analyzer.application.aoi_photo_models import PhotoMatchMode
-
         mode = (
             PhotoMatchMode.YOLO_MODEL
             if self.yolo_match_radio.isChecked()
             else PhotoMatchMode.EXISTING_REFERENCE
         )
         primary = self.primary_photo_combo.currentData()
-        if mode is PhotoMatchMode.EXISTING_REFERENCE and self.primary_photo_combo.isVisible():
+        # The main-photo choice is hidden under YOLO, but reference matching still needs it.
+        needs_primary = bool(controller.match_rules().get("existing_requires_primary"))
+        if mode is PhotoMatchMode.EXISTING_REFERENCE and needs_primary:
             if primary is None:
                 return
         session = controller.session
         if (
             session is not None
             and session.match_mode is mode
-            and session.primary_reference_id == (primary if mode is PhotoMatchMode.EXISTING_REFERENCE and self.primary_photo_combo.isVisible() else None)
+            and session.primary_reference_id == (primary if mode is PhotoMatchMode.EXISTING_REFERENCE and needs_primary else None)
         ):
             return
         previous_mode = session.match_mode if session is not None else None
-        if mode is PhotoMatchMode.EXISTING_REFERENCE and self.primary_photo_combo.isVisible():
+        if mode is PhotoMatchMode.EXISTING_REFERENCE and needs_primary:
             controller.set_match_mode(mode, primary)
         else:
             controller.set_match_mode(mode)

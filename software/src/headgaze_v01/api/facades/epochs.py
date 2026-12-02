@@ -21,6 +21,10 @@ from headgaze_v01.api.contracts import (
     ReopenEpochSectionsRequest,
     ResolveEpochConditionRequest,
     RestoreGpsEpochSectionRequest,
+    EditEpochDesignRequest,
+    EditEpochDesignResponse,
+    EpochDesignUsageDTO,
+    GetEpochDesignUsageRequest,
     SaveEpochDesignRequest,
     SaveEpochSectionRequest,
     SaveGeofenceSetRequest,
@@ -56,6 +60,14 @@ class EpochFacade:
     # services; the engine only keeps the public request boundary thin.
     def get_epoch_design(self, request: GetEpochDesignRequest) -> ProjectEpochDesignDTO:
         return self.epoch_v2_service.get_design(request)
+
+    def get_epoch_design_usage(self, request: GetEpochDesignUsageRequest) -> EpochDesignUsageDTO:
+        """Count the saved epochs, GPS zones and marker rules that use one factor or level."""
+        return self.epoch_v2_service.get_design_usage(request)
+
+    def edit_epoch_design(self, request: EditEpochDesignRequest) -> EditEpochDesignResponse:
+        """Add or remove one factor or level of the current design."""
+        return self.epoch_v2_service.edit_design(request)
 
     def save_epoch_design(self, request: SaveEpochDesignRequest) -> ProjectEpochDesignDTO:
         return self.epoch_v2_service.save_design(request)

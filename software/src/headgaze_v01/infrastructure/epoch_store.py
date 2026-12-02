@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
 from pathlib import Path
 import shutil
 from threading import RLock
@@ -197,6 +198,51 @@ class EpochStore:
                     shutil.rmtree(staging, ignore_errors=True)
                 raise HeadGazeError(ErrorCode.INTERNAL_ERROR, f"Failed to commit Epoch V2 design: {error}", recoverable=True) from error
             return design
+
+    def update_design(
+        self,
+        project_id: str,
+        update: Callable[[ProjectEpochDesign | None], tuple[EpochFactor, ...]],
+    ) -> ProjectEpochDesign:
+        """Edit the current design in place, or create the first one.
+
+        Only for changes that keep every ID and name in use valid: the revision
+        ID and the condition catalog stay the same.
+        """
+        with self._v2_write_lock:
+            current = self.load_design(project_id)
+            factors = update(current)
+            if current is None:
+                return self.commit_design(project_id, factors)
+            # Validate again: ``model_copy`` would skip the unique-name checks.
+            design = ProjectEpochDesign.model_validate(
+                {**current.model_dump(), "factors": [item.model_dump() for item in factors]}
+            )
+            self._write_json_atomic(
+                self._v2_design_dir(project_id, design.design_revision_id) / "design.json",
+                design.model_dump(mode="json"),
+                operation="edit Epoch V2 design",
+            )
+            return design
+
+    def load_active_section_revisions(self, project_id: str) -> Iterator[EpochSectionRevision]:
+        """Read the current revision of every recording and source, without creating folders."""
+        recordings = self._filesystem_store.recordings_dir(project_id)
+        if not recordings.is_dir():
+            return
+        for recording in sorted(recordings.iterdir()):
+            active = recording / "derived" / "e2" / "active.json"
+            if recording.name.startswith(".") or not active.is_file():
+                continue
+            payload = self._read_json(active)
+            by_source = payload.get("by_source") if isinstance(payload, dict) else None
+            if not isinstance(by_source, dict):
+                raise HeadGazeError(
+                    ErrorCode.SOURCE_NOT_READABLE,
+                    f"The saved Epoch pointer of recording {recording.name} is unreadable",
+                )
+            for revision_id in sorted({str(value) for value in by_source.values() if value}):
+                yield self.load_section_revision(project_id, recording.name, revision_id)
 
     def load_conditions(self, project_id: str, design_revision_id: str) -> tuple[EpochCondition, ...]:
         path = self._v2_design_dir(project_id, design_revision_id) / "conditions.json"

@@ -27,7 +27,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from headgaze_v01.api.runtime import probe_compute_runtime
+from headgaze_v01.api.runtime import detect_nvidia_gpu, probe_compute_runtime_isolated
 from PySide6.QtCore import QCoreApplication
 
 
@@ -175,13 +175,14 @@ def _format_torch_probe(info: object) -> tuple[str, str, str]:
     return (
         QCoreApplication.translate("ProbeItem", "{version} (CUDA unavailable: this environment cannot access a CUDA device)").format(version=version),
         "unavailable",
-        QCoreApplication.translate("ProbeItem", "Processing pipelines run with their own CPU/fallback behaviour"),
+        str(getattr(info, "error", "") or "")
+        or QCoreApplication.translate("ProbeItem", "Processing pipelines run with their own CPU/fallback behaviour"),
     )
 
 
 def _probe_torch() -> tuple[str, str, str]:
     """Return (value, status, detail) for the torch runtime in THIS env."""
-    return _format_torch_probe(probe_compute_runtime())
+    return _format_torch_probe(probe_compute_runtime_isolated())
 
 
 def _parse_int_or_none(raw: str | None) -> int | None:
@@ -219,7 +220,7 @@ def probe_hardware() -> HardwareSnapshot:
     gpu_vram_total_mib = _parse_int_or_none(total_mib)
     gpu_vram_free_mib = _parse_int_or_none(free_mib)
 
-    runtime_info = probe_compute_runtime()
+    runtime_info = probe_compute_runtime_isolated()
     cuda_available = bool(
         runtime_info.installed and not runtime_info.probe_failed and runtime_info.cuda_available
     )
@@ -236,9 +237,17 @@ def probe_hardware() -> HardwareSnapshot:
             detail=QCoreApplication.translate("ProbeItem", "Dynamic snapshot · nvidia-smi"),
         )
     else:
+        # nvidia-smi comes with the driver, so ask Windows before saying "no GPU".
+        connected = detect_nvidia_gpu()
+        if connected.present:
+            no_driver = QCoreApplication.translate(
+                "ProbeItem", "{name} (driver missing or not working)"
+            ).format(name=connected.name or "NVIDIA GPU")
+        else:
+            no_driver = QCoreApplication.translate("ProbeItem", "No NVIDIA GPU detected")
         gpu = ProbeItem(
             label="GPU",
-            value=QCoreApplication.translate("ProbeItem", "No NVIDIA GPU detected (nvidia-smi unavailable)"),
+            value=no_driver,
             status="unavailable",
         )
         gpu_driver = ProbeItem(label=QCoreApplication.translate("ProbeItem", "GPU driver"), value="—", status="unavailable")
