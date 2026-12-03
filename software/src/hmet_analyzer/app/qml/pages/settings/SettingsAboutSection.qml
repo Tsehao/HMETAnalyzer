@@ -78,7 +78,7 @@ Column {
                         width: parent.width
                         elide: Text.ElideRight
                         text: qsTr("Release %1 · Author: %2 · %3")
-                            .arg(root.vm.aboutSoftware.releaseDate || "2026-10-31")
+                            .arg(root.vm.aboutSoftware.releaseDate || "")
                             .arg(root.vm.aboutSoftware.author || "Tsehao Huang")
                             .arg(root.vm.aboutSoftware.repositoryUrl || "")
                         color: Theme.textMuted
@@ -113,7 +113,7 @@ Column {
             }
 
             Badge {
-                text: root.vm.aboutSoftware.engineVersion || "v1.0.0 · API v1"
+                text: root.vm.aboutSoftware.engineVersion || "v1.1.0 · API v1"
                 tone: "info"
             }
         }

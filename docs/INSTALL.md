@@ -2,7 +2,7 @@
 
 # Installation guide
 
-HMET Analyzer (`v0.1.6-beta`) can be installed either via the packaged Windows `.exe` installer or run from source. This page covers requirements, installer setup, source installation, third-party files not bundled in git (`ffmpeg`, model weights, offline maps), optional Rust kernels, and troubleshooting.
+HMET Analyzer (`v0.1.7-beta`) can be installed either via the packaged Windows `.exe` installer or run from source. This page covers requirements, installer setup, source installation, third-party files not bundled in git (`ffmpeg`, model weights, offline maps), optional Rust kernels, and troubleshooting.
 
 ## 1. Requirements
 
@@ -16,7 +16,7 @@ HMET Analyzer (`v0.1.6-beta`) can be installed either via the packaged Windows `
 
 ## 2. Option A: Windows installer (`.exe`)
 
-1. Download the `HMETAnalyzer-Setup-0.1.6-beta` files from [GitHub Releases](../../releases) (keep `setup.exe` and any `setup-*.bin` slices in the same directory).
+1. Download the `HMETAnalyzer-Setup-0.1.7-beta` files from [GitHub Releases](../../releases) (keep `setup.exe` and any `setup-*.bin` slices in the same directory).
 2. Run the setup wizard to install `HMETAnalyzer.exe` (includes the Python/PySide6 runtime and prebuilt `hmet_native` Rust kernels; PyTorch is downloaded in the next step).
 3. Launch **HMET Analyzer** and go to **Settings → Model checkpoints** to download model checkpoints and upstream libraries directly inside the app (Section 5). This includes PyTorch: when the GPU and driver are suitable, the app picks the CUDA 13.0 or CUDA 12.6 build. **You do not need to install the CUDA Toolkit.** These builds include the CUDA runtime and only need the NVIDIA driver (560 or newer; 580 or newer for the RTX 50 series). If the driver is missing or too old, the app does not download the CPU build on its own: update the driver and click **Check again**, or choose the CPU build yourself. With the CPU build, video sync and AOI mapping may be very slow or may not run. Restart the app after PyTorch is downloaded.
 
@@ -77,7 +77,7 @@ No model weights are committed to git. Each file's expected byte size and SHA-25
 | `best.pt` (`bdd100k_yolo26s`) | YOLO semantic AOI (vehicles, traffic signs, etc.) | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s) | AGPL-3.0; BDD100K data restricted to research/non-profit use |
 | `cutie-base-mega.pth`, `cutie-small-mega.pth` | Optional video object tracking | [hkchengrex/Cutie](https://github.com/hkchengrex/Cutie) | MIT |
 
-See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) for complete license notices.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete license notices.
 
 **Download in-app or link offline:**
 

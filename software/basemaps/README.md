@@ -55,4 +55,4 @@ Do not bulk-scrape tiles from `tile.openstreetmap.org`. If no road package match
 - Satellite imagery (EOX): CC BY-NC-SA 4.0, non-commercial only, credit `"EOxCloudless, EOX IT Services GmbH (Contains modified Copernicus Sentinel data)"`.
 - Road data (OpenStreetMap): ODbL 1.0, credit `"© OpenStreetMap contributors"`.
 
-See [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) for the full notice table.
+See [THIRD_PARTY_NOTICES.md](../../docs/THIRD_PARTY_NOTICES.md) for the full notice table.

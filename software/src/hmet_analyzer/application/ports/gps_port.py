@@ -8,4 +8,9 @@ from hmet_analyzer.application.dto.gps import GpsTrackView
 
 
 class GpsPort(Protocol):
-    def get_gps_track(self, project_id: str, recording_id: str) -> GpsTrackView: ...
+    def get_gps_track(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str = "original_scene",
+    ) -> GpsTrackView: ...

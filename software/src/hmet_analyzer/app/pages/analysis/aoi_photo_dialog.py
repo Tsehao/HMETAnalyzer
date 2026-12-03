@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import os
 import uuid
+from pathlib import Path
 from dataclasses import dataclass, field
 from enum import StrEnum
 from collections.abc import Mapping
@@ -59,19 +60,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hmet_analyzer.app.pages.analysis.photo_aoi_tour import DialogTour
+from hmet_analyzer.app.viewmodels.guide.photo_aoi import PHOTO_AOI_GUIDES
 from hmet_analyzer.app.pages.analysis.aoi_save_dialog import (
     _get_next_random_color,
 )
 from hmet_analyzer.app.widgets.aoi_frame_canvas import _get_bold_crosshair_cursor
-from hmet_analyzer.app.themes.analysis_light_theme import (
-    ANALYSIS_LIGHT_ACCENT,
-    ANALYSIS_LIGHT_BORDER,
-    ANALYSIS_LIGHT_CARD,
-    ANALYSIS_LIGHT_MUTED,
-    ANALYSIS_LIGHT_SECONDARY,
-    ANALYSIS_LIGHT_TEXT,
-    is_analysis_light_widget,
-)
+from hmet_analyzer.app.themes.analysis_light_theme import is_analysis_light_widget
+from hmet_analyzer.app.theme.generated_tokens import COLORS as _TOKEN_COLORS
+from hmet_analyzer.app.theme.qss import apply_tokens
 from hmet_analyzer.app.themes.tokens import Radius
 from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
     RecordingMultiSelectDropdown,
@@ -102,6 +99,235 @@ _MAX_IMAGE_PIXELS = 48_000_000
 
 # Transparent margin around the opaque rounded card, reserved for the shadow.
 _SHADOW_GUTTER = 28
+
+# Dialog-scoped stylesheet on the shared design tokens (``@{token}``, see
+# app/theme/tokens.json): white card with rLg corners, 20 px title, 36 px
+# inputs, secondary buttons by default, dark primary for the main action and a
+# grey footer bar, the same as the QML Dialog, Input and Button components.
+_DIALOG_QSS = """
+QFrame#aoiPhotoCard {
+    background-color: @{bg-surface};
+    border: 1px solid @{border-default};
+    border-radius: 12px;
+}
+QFrame#aoiPhotoCard QWidget {
+    font-family: @{font-sans};
+}
+QWidget#aoiPhotoHeader, QWidget#aoiPhotoBody, QStackedWidget#aoiPhotoStack,
+QWidget#aoiPhotoDefinePage, QWidget#aoiPhotoEditPage, QWidget#aoiPhotoEditorArea,
+QWidget#aoiPhotoMatchPanel {
+    background: transparent;
+}
+QLabel {
+    color: @{text-secondary};
+    font-size: 13px;
+    background: transparent;
+}
+QLabel#aoiPhotoHeaderTitle {
+    color: @{text-primary};
+    font-size: 20px;
+    font-weight: 600;
+}
+QFrame#aoiPhotoFooter {
+    background-color: @{bg-canvas};
+    border: none;
+    border-top: 1px solid @{border-default};
+    border-bottom-left-radius: 12px;
+    border-bottom-right-radius: 12px;
+}
+QLineEdit, QComboBox {
+    background-color: @{bg-surface};
+    color: @{text-primary};
+    border: 1px solid @{border-default};
+    border-radius: 6px;
+    padding: 0 10px;
+    min-height: 34px;
+    font-size: 13px;
+    selection-background-color: @{primary-subtle};
+    selection-color: @{text-primary};
+}
+QLineEdit:hover, QComboBox:hover {
+    border-color: @{border-strong};
+}
+QLineEdit:focus, QComboBox:focus, QComboBox:on {
+    border: 1px solid @{primary};
+}
+QLineEdit:disabled, QComboBox:disabled {
+    background-color: @{bg-subtle};
+    color: @{text-muted};
+}
+QComboBox::drop-down {
+    width: 28px;
+    border: none;
+    background: transparent;
+}
+QComboBox::down-arrow {
+    image: url(%CHEVRON%);
+    width: 10px;
+    height: 7px;
+}
+QComboBox QAbstractItemView {
+    background-color: @{bg-surface};
+    color: @{text-primary};
+    border: 1px solid @{border-default};
+    outline: none;
+    padding: 4px;
+    selection-background-color: @{bg-hover};
+    selection-color: @{text-primary};
+}
+QPushButton {
+    background-color: @{bg-surface};
+    color: @{text-primary};
+    border: 1px solid @{border-default};
+    border-radius: 6px;
+    padding: 0 12px;
+    min-height: 30px;
+    font-size: 13px;
+    font-weight: 500;
+}
+QPushButton:hover {
+    background-color: @{bg-hover};
+    border-color: @{border-strong};
+}
+QPushButton:pressed {
+    background-color: @{bg-subtle};
+}
+QPushButton:disabled {
+    background-color: @{bg-subtle};
+    color: @{text-muted};
+    border-color: @{border-default};
+}
+QPushButton#aoiPhotoEnterEditButton, QPushButton#aoiPhotoSaveButton,
+QPushButton#aoiPhotoActivateSamButton:checked {
+    background-color: @{primary};
+    color: @{text-on-primary};
+    border: 1px solid @{primary};
+    border-radius: 8px;
+    padding: 0 14px;
+    min-height: 34px;
+    font-weight: 600;
+}
+QPushButton#aoiPhotoEnterEditButton:hover, QPushButton#aoiPhotoSaveButton:hover,
+QPushButton#aoiPhotoActivateSamButton:checked:hover {
+    background-color: @{primary-hover};
+    border-color: @{primary-hover};
+}
+QPushButton#aoiPhotoEnterEditButton:pressed, QPushButton#aoiPhotoSaveButton:pressed {
+    background-color: @{text-primary};
+}
+QPushButton#aoiPhotoEnterEditButton:disabled, QPushButton#aoiPhotoSaveButton:disabled {
+    background-color: @{bg-subtle};
+    color: @{text-muted};
+    border-color: @{border-default};
+}
+QPushButton#aoiPhotoActivateSamButton:checked {
+    border-radius: 6px;
+    min-height: 30px;
+    padding: 0 12px;
+}
+QPushButton#aoiPhotoCancelButton, QPushButton#aoiPhotoBackButton {
+    border-radius: 8px;
+    padding: 0 14px;
+    min-height: 34px;
+}
+QPushButton#aoiPhotoCloseButton, QPushButton#aoiPhotoTourButton {
+    background-color: transparent;
+    border: none;
+    color: @{text-secondary};
+    padding: 0 10px;
+    min-height: 30px;
+}
+QPushButton#aoiPhotoCloseButton:hover, QPushButton#aoiPhotoTourButton:hover {
+    background-color: @{bg-hover};
+    color: @{text-primary};
+}
+QPushButton#aoiPhotoColorPreview {
+    padding: 0;
+    min-height: 0;
+}
+QLabel#aoiPhotoCountLabel, QLabel#aoiPhotoCanvasStatus, QLabel#aoiPhotoConfirmProgress,
+QLabel#aoiPhotoMatchHint, QLabel#aoiPhotoHint {
+    color: @{text-secondary};
+    font-size: 12px;
+}
+QLabel#aoiPhotoStatus {
+    color: @{text-secondary};
+    background-color: @{bg-subtle};
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+QLabel#aoiPhotoAllRecordingsLabel {
+    color: @{text-primary};
+    background-color: @{bg-subtle};
+    border: 1px solid @{border-default};
+    border-radius: 6px;
+    padding: 0 10px;
+}
+QLabel#aoiPhotoPhaseNotice {
+    color: @{text-secondary};
+    background-color: @{bg-subtle};
+    border: none;
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+QRadioButton {
+    color: @{text-primary};
+    font-size: 13px;
+    spacing: 6px;
+    background: transparent;
+}
+QRadioButton:disabled {
+    color: @{text-muted};
+}
+QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border-radius: 8px;
+    border: 1px solid @{border-strong};
+    background: @{bg-surface};
+}
+QRadioButton::indicator:checked {
+    border: 5px solid @{primary};
+    background: @{bg-surface};
+    width: 6px;
+    height: 6px;
+}
+QFrame#aoiPhotoRail {
+    background-color: @{bg-subtle};
+    border: none;
+    border-radius: 8px;
+}
+QScrollArea#aoiPhotoRailScroll, QScrollArea#aoiPhotoRailScroll > QWidget > QWidget {
+    background: transparent;
+}
+QLabel#aoiPhotoRailTitle {
+    color: @{text-primary};
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0 2px 2px 2px;
+}
+QFrame#aoiPhotoRailRow {
+    background-color: @{bg-surface};
+    border: 1px solid @{border-default};
+    border-radius: 8px;
+}
+QFrame#aoiPhotoRailRow:hover {
+    border-color: @{border-strong};
+}
+QFrame#aoiPhotoRailRow[photoRowSelected="true"] {
+    border: 1px solid @{primary};
+    background-color: @{primary-subtle};
+}
+QLabel#aoiPhotoRailName {
+    color: @{text-primary};
+    font-size: 12px;
+    font-weight: 500;
+}
+QLabel#aoiPhotoRailStatus {
+    font-size: 12px;
+}
+"""
 # One linear 240-300 ms transition per the frozen interaction requirement.
 _EXPAND_ANIMATION_MS = 260
 _EDITOR_CONTENT_FRACTION = 0.75
@@ -132,14 +358,18 @@ class PhotoReferenceStatus(StrEnum):
         }[self]
 
 
+_TOKENS = _TOKEN_COLORS["light"]
+_TEXT_PRIMARY = _TOKENS["text-primary"]
+_BORDER_STRONG = _TOKENS["border-strong"]
+
 _STATUS_TEXT_COLOR = {
-    PhotoReferenceStatus.UNEDITED: ANALYSIS_LIGHT_MUTED,
+    PhotoReferenceStatus.UNEDITED: _TOKENS["text-muted"],
     PhotoReferenceStatus.DIRTY: "#B45309",
-    PhotoReferenceStatus.SEGMENTING: "#1D4ED8",
+    PhotoReferenceStatus.SEGMENTING: _TOKENS["success"],
     PhotoReferenceStatus.CANDIDATE: "#B45309",
-    PhotoReferenceStatus.VALIDATING: "#1D4ED8",
-    PhotoReferenceStatus.CONFIRMED: "#047857",
-    PhotoReferenceStatus.FAILED: "#B91C1C",
+    PhotoReferenceStatus.VALIDATING: _TOKENS["success"],
+    PhotoReferenceStatus.CONFIRMED: _TOKENS["data-fixation"],
+    PhotoReferenceStatus.FAILED: _TOKENS["danger"],
 }
 
 
@@ -288,7 +518,7 @@ class AoiPhotoCanvas(QWidget):
 
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#1A1A1A"))
+        painter.fillRect(self.rect(), QColor(_TOKENS["stage-bg"]))
         if self._pixmap is None or self._image is None:
             painter.setPen(QColor("#9CA3AF"))
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._placeholder_text)
@@ -367,13 +597,16 @@ class _PhotoRailRow(QFrame):
         self.thumbnail_label.setObjectName("aoiPhotoRailThumb")
         self.thumbnail_label.setFixedSize(64, 48)
         self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        thumb = QPixmap.fromImage(item.image).scaled(
-            64,
-            48,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        self.thumbnail_label.setPixmap(thumb)
+        # In controller mode the photos are read in the background, so the
+        # rail is first built without images and rebuilt once they arrive.
+        if item.image is not None and not item.image.isNull():
+            thumb = QPixmap.fromImage(item.image).scaled(
+                64,
+                48,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            self.thumbnail_label.setPixmap(thumb)
         layout.addWidget(self.thumbnail_label)
 
         text_column = QVBoxLayout()
@@ -387,6 +620,8 @@ class _PhotoRailRow(QFrame):
         self.name_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         text_column.addWidget(self.name_label)
         self.status_label = QLabel(item.status.display_text)
+        self.status_label.setMinimumWidth(0)
+        self.status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.status_label.setObjectName("aoiPhotoRailStatus")
         text_column.addWidget(self.status_label)
         layout.addLayout(text_column, 1)
@@ -420,7 +655,7 @@ class _PhotoRailRow(QFrame):
     def set_status(self, status: PhotoReferenceStatus) -> None:
         self.status_label.setText(status.display_text)
         self.status_label.setStyleSheet(
-            f"color: {_STATUS_TEXT_COLOR.get(status, ANALYSIS_LIGHT_TEXT)};"
+            f"color: {_STATUS_TEXT_COLOR.get(status, _TEXT_PRIMARY)};"
             " font-size: 12px;"
         )
         self.setProperty("photoRowStatus", status.value)
@@ -457,6 +692,17 @@ class _DynamicSizeStack(QStackedWidget):
         if widget is None:
             return super().minimumSizeHint()
         return widget.minimumSizeHint()
+
+
+# Step tours open once per app run each, a moment after the window settles.
+_TOURS_SHOWN_THIS_RUN: set[str] = set()
+_TOUR_DELAY_MS = 350
+_TOUR_MAX_ATTEMPTS = 40
+
+
+def reset_photo_tours_shown() -> None:
+    """Tours were turned back on: show the dialog's tours again in this run."""
+    _TOURS_SHOWN_THIS_RUN.clear()
 
 
 class AoiPhotoDialog(QDialog):
@@ -506,10 +752,16 @@ class AoiPhotoDialog(QDialog):
         self._animation_target = QRect()
         self._skipped_duplicates = 0
         self._failed_files: list[tuple[str, str]] = []
+        # Step tours (see photo_aoi_tour). Without a store (tests, other
+        # openers) they open only from the Tips button.
+        self._onboarding_store: Any = None
+        self._tour_attempts = 0
 
         self._build_ui()
         self._apply_dialog_qss()
         self._position_define_form()
+        self._tour = DialogTour(self.card, self._tour_anchor)
+        self._tour.finished.connect(self._on_tour_finished)
 
     # ------------------------------------------------------------------
     # UI construction
@@ -536,7 +788,7 @@ class AoiPhotoDialog(QDialog):
                 Radius.ELEVATED,
                 grow=22,
                 offset_y=8,
-                color=QColor(40, 34, 22, 78),
+                color=QColor(15, 23, 42, 46),
                 edge_inset=0.5,
                 parent=self.card,
             )
@@ -546,18 +798,25 @@ class AoiPhotoDialog(QDialog):
         header = QWidget()
         header.setObjectName("aoiPhotoHeader")
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(20, 14, 14, 8)
+        header_layout.setContentsMargins(24, 16, 16, 8)
         header_layout.setSpacing(8)
         self.header_title = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Add photo AOI"))
         self.header_title.setObjectName("aoiPhotoHeaderTitle")
         header_layout.addWidget(self.header_title)
         header_layout.addStretch(1)
+        self.tour_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Tips"))
+        self.tour_button.setObjectName("aoiPhotoTourButton")
+        self.tour_button.setAutoDefault(False)
+        self.tour_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Show the tips for this step again"))
+        self.tour_button.clicked.connect(self._replay_tour)
+        header_layout.addWidget(self.tour_button)
         self.close_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Close"))
         self.close_button.setObjectName("aoiPhotoCloseButton")
         self.close_button.setAutoDefault(False)
         self.close_button.clicked.connect(self._request_close)
         header_layout.addWidget(self.close_button)
         card_layout.addWidget(header)
+        self._header_widget = header
 
         self.stack = _DynamicSizeStack()
         self.stack.setObjectName("aoiPhotoStack")
@@ -568,45 +827,58 @@ class AoiPhotoDialog(QDialog):
     def _build_define_page(self) -> QWidget:
         page = QWidget()
         page.setObjectName("aoiPhotoDefinePage")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 4, 20, 16)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
+        body = QWidget()
+        body.setObjectName("aoiPhotoBody")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(24, 8, 24, 20)
         layout.setSpacing(12)
+        page_layout.addWidget(body)
 
         form = QFormLayout()
-        form.setSpacing(8)
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
 
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText(QCoreApplication.translate("PhotoReferenceStatus", "Enter an AOI name"))
-        self.name_edit.setMinimumHeight(32)
+        self.name_edit.setMinimumHeight(36)
         form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Name"), self.name_edit)
 
         self.description_edit = QLineEdit()
         self.description_edit.setPlaceholderText(QCoreApplication.translate("PhotoReferenceStatus", "Enter a description (optional)"))
-        self.description_edit.setMinimumHeight(32)
+        self.description_edit.setMinimumHeight(36)
         form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Description"), self.description_edit)
 
         initial_color = _get_next_random_color()
         self.color_edit = QLineEdit(initial_color)
         self.color_preview = QPushButton()
         self.color_preview.setObjectName("aoiPhotoColorPreview")
-        self.color_preview.setFixedSize(28, 28)
+        self.color_preview.setFixedSize(36, 36)
         self.color_preview.setCursor(Qt.CursorShape.PointingHandCursor)
         self.color_preview.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Click to pick a colour"))
         self.color_preview.setAutoDefault(False)
         self.color_preview.clicked.connect(self._pick_color)
         self.color_edit.textChanged.connect(self._update_color_preview)
         color_container = QWidget()
+        color_container.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         color_layout = QHBoxLayout(color_container)
         color_layout.setContentsMargins(0, 0, 0, 0)
         color_layout.setSpacing(8)
+        self.color_edit.setMinimumHeight(36)
         color_layout.addWidget(self.color_preview)
         color_layout.addWidget(self.color_edit, 1)
         self._update_color_preview(initial_color)
         form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Colour"), color_container)
+        self.color_container = color_container
 
         self.scope_combo = QComboBox()
         self.scope_combo.addItem(QCoreApplication.translate("PhotoReferenceStatus", "All participants (every recording contains this AOI)"), "ALL")
         self.scope_combo.addItem(QCoreApplication.translate("PhotoReferenceStatus", "Only the selected recordings"), "EXPLICIT")
+        self.scope_combo.setMinimumHeight(36)
         self.scope_combo.currentIndexChanged.connect(self._scope_changed)
         form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Applies to"), self.scope_combo)
 
@@ -616,9 +888,9 @@ class AoiPhotoDialog(QDialog):
         )
         self.all_recordings_label = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "All participants"))
         self.all_recordings_label.setObjectName("aoiPhotoAllRecordingsLabel")
-        self.all_recordings_label.setFixedHeight(34)
+        self.all_recordings_label.setFixedHeight(36)
         self.recording_box = QWidget()
-        self.recording_box.setFixedHeight(34)
+        self.recording_box.setFixedHeight(36)
         recording_stack = QStackedLayout(self.recording_box)
         recording_stack.setContentsMargins(0, 0, 0, 0)
         recording_stack.addWidget(self.all_recordings_label)
@@ -627,7 +899,8 @@ class AoiPhotoDialog(QDialog):
         layout.addLayout(form)
 
         photo_row = QHBoxLayout()
-        photo_row.setSpacing(10)
+        photo_row.setContentsMargins(0, 4, 0, 0)
+        photo_row.setSpacing(12)
         self.select_photos_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Select reference images"))
         self.select_photos_button.setObjectName("aoiPhotoSelectButton")
         self.select_photos_button.setAutoDefault(False)
@@ -639,16 +912,35 @@ class AoiPhotoDialog(QDialog):
         photo_row.addWidget(self.photo_count_label, 1)
         layout.addLayout(photo_row)
 
+        self.photo_hint_label = QLabel(
+            QCoreApplication.translate(
+                "PhotoReferenceStatus",
+                "Choose several clear photos of the same object, taken from different angles and "
+                "distances (PNG or JPEG). In the next step you mark the object in each photo with SAM2.",
+            )
+        )
+        self.photo_hint_label.setObjectName("aoiPhotoHint")
+        self.photo_hint_label.setWordWrap(True)
+        layout.addWidget(self.photo_hint_label)
+
         self.photo_status_label = QLabel("")
         self.photo_status_label.setObjectName("aoiPhotoStatus")
         self.photo_status_label.setWordWrap(True)
+        # Hidden while empty so it adds no blank row above the footer.
+        self.photo_status_label.setVisible(False)
+        # Any rounding slack goes below the last line, never between form rows.
+        layout.addStretch(1)
         layout.addWidget(self.photo_status_label)
 
-        layout.addStretch(1)
-
-        actions = QHBoxLayout()
-        actions.setSpacing(10)
+        # Footer bar (same look as the QML Dialog footer). No stretch above it:
+        # the form's height follows its content (see _define_form_rect).
+        footer_bar = QFrame()
+        footer_bar.setObjectName("aoiPhotoFooter")
+        actions = QHBoxLayout(footer_bar)
+        actions.setContentsMargins(24, 11, 24, 11)
+        actions.setSpacing(8)
         actions.addStretch(1)
+        page_layout.addWidget(footer_bar)
         self.cancel_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Cancel"))
         self.cancel_button.setObjectName("aoiPhotoCancelButton")
         self.cancel_button.setAutoDefault(False)
@@ -661,7 +953,6 @@ class AoiPhotoDialog(QDialog):
         self.enter_edit_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Available after selecting at least one decodable reference image"))
         self.enter_edit_button.clicked.connect(self._enter_edit_page)
         actions.addWidget(self.enter_edit_button)
-        layout.addLayout(actions)
 
         self._scope_changed(0)
         return page
@@ -669,9 +960,15 @@ class AoiPhotoDialog(QDialog):
     def _build_edit_page(self) -> QWidget:
         page = QWidget()
         page.setObjectName("aoiPhotoEditPage")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(20, 4, 20, 16)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setSpacing(0)
+        body_widget = QWidget()
+        body_widget.setObjectName("aoiPhotoBody")
+        layout = QVBoxLayout(body_widget)
+        layout.setContentsMargins(24, 4, 24, 16)
         layout.setSpacing(10)
+        page_layout.addWidget(body_widget, 1)
 
         self.phase_notice_label = QLabel(
             QCoreApplication.translate("PhotoReferenceStatus", "Mark the object on each photo, confirm its mask, then save the AOI.")
@@ -733,8 +1030,12 @@ class AoiPhotoDialog(QDialog):
         self.yolo_match_radio.toggled.connect(self._on_match_mode_changed)
         self.primary_photo_combo.currentIndexChanged.connect(self._on_match_mode_changed)
 
-        footer = QHBoxLayout()
-        footer.setSpacing(10)
+        footer_bar = QFrame()
+        footer_bar.setObjectName("aoiPhotoFooter")
+        footer = QHBoxLayout(footer_bar)
+        footer.setContentsMargins(24, 11, 24, 11)
+        footer.setSpacing(8)
+        page_layout.addWidget(footer_bar)
         self.back_to_define_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Back to Define"))
         self.back_to_define_button.setObjectName("aoiPhotoBackButton")
         self.back_to_define_button.setAutoDefault(False)
@@ -750,7 +1051,6 @@ class AoiPhotoDialog(QDialog):
         )
         self.save_button.clicked.connect(self._request_save)
         footer.addWidget(self.save_button)
-        layout.addLayout(footer)
         return page
 
     def _build_editor_area(self) -> QWidget:
@@ -778,6 +1078,9 @@ class AoiPhotoDialog(QDialog):
         self.activate_sam_button.setAutoDefault(False)
         self.activate_sam_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Turn on point prompts for the current image; click again to leave point mode without deleting results"))
         self.activate_sam_button.clicked.connect(self._toggle_sam_prompt)
+        # Point prompts are switched on when the editor opens, so the toggle is
+        # hidden; it stays as an object for the saving/animation lock lists.
+        self.activate_sam_button.setVisible(False)
         actions.addWidget(self.activate_sam_button)
         self.reset_points_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Reset points"))
         self.reset_points_button.setObjectName("aoiPhotoResetPointsButton")
@@ -789,7 +1092,7 @@ class AoiPhotoDialog(QDialog):
         self.confirm_button.setObjectName("aoiPhotoConfirmButton")
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.setEnabled(False)
-        self.confirm_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Requires a finished, non-empty segmentation (backend not connected in stage 1)"))
+        self.confirm_button.setToolTip(QCoreApplication.translate("PhotoReferenceStatus", "Accept the current mask and open the next photo"))
         self.confirm_button.clicked.connect(self._confirm_current_photo)
         actions.addWidget(self.confirm_button)
         self.cancel_photo_button = QPushButton(QCoreApplication.translate("PhotoReferenceStatus", "Cancel"))
@@ -805,10 +1108,11 @@ class AoiPhotoDialog(QDialog):
     def _build_reference_rail(self) -> QWidget:
         rail = QFrame()
         rail.setObjectName("aoiPhotoRail")
-        rail.setMinimumWidth(160)
+        self.reference_rail = rail
+        rail.setMinimumWidth(208)
         rail.setMaximumWidth(280)
         rail_layout = QVBoxLayout(rail)
-        rail_layout.setContentsMargins(0, 0, 0, 0)
+        rail_layout.setContentsMargins(8, 8, 8, 8)
         rail_layout.setSpacing(6)
 
         rail_title = QLabel(QCoreApplication.translate("PhotoReferenceStatus", "Reference images"))
@@ -833,82 +1137,10 @@ class AoiPhotoDialog(QDialog):
         # Locally scoped rules only: the shared application stylesheet keeps
         # providing the standard QPushButton/QLineEdit hover/focus/disabled
         # behaviour, and nothing here overrides QWidget/QPushButton globally.
-        self.setStyleSheet(
-            f"""
-            QFrame#aoiPhotoCard {{
-                background-color: {ANALYSIS_LIGHT_CARD};
-                border: 1px solid {ANALYSIS_LIGHT_BORDER};
-                border-radius: {Radius.ELEVATED}px;
-            }}
-            QLabel#aoiPhotoHeaderTitle {{
-                color: {ANALYSIS_LIGHT_TEXT};
-                font-size: 17px;
-                font-weight: 700;
-            }}
-            QPushButton#aoiPhotoCloseButton {{
-                background-color: transparent;
-                border: none;
-                color: {ANALYSIS_LIGHT_MUTED};
-                padding: 4px 8px;
-            }}
-            QPushButton#aoiPhotoCloseButton:hover {{
-                background-color: {ANALYSIS_LIGHT_SECONDARY};
-                border: 1px solid {ANALYSIS_LIGHT_BORDER};
-            }}
-            QLabel#aoiPhotoCountLabel, QLabel#aoiPhotoStatus,
-            QLabel#aoiPhotoCanvasStatus, QLabel#aoiPhotoConfirmProgress {{
-                color: {ANALYSIS_LIGHT_MUTED};
-                font-size: 13px;
-            }}
-            QLabel#aoiPhotoPhaseNotice {{
-                color: #92400E;
-                background-color: #FEF3C7;
-                border: 1px solid #FDE68A;
-                border-radius: {Radius.CONTROL}px;
-                padding: 8px 10px;
-            }}
-            QPushButton#aoiPhotoEnterEditButton, QPushButton#aoiPhotoSaveButton {{
-                background-color: {ANALYSIS_LIGHT_ACCENT};
-                color: #FFFFFF;
-                border: 1px solid {ANALYSIS_LIGHT_ACCENT};
-                border-radius: {Radius.CONTROL}px;
-                padding: 6px 14px;
-                min-height: 28px;
-                font-weight: 600;
-            }}
-            QPushButton#aoiPhotoEnterEditButton:hover:enabled,
-            QPushButton#aoiPhotoSaveButton:hover:enabled {{
-                background-color: #2563EB;
-                border-color: #2563EB;
-            }}
-            QFrame#aoiPhotoRail {{
-                background-color: {ANALYSIS_LIGHT_SECONDARY};
-                border: 1px solid {ANALYSIS_LIGHT_BORDER};
-                border-radius: {Radius.CARD}px;
-            }}
-            QLabel#aoiPhotoRailTitle {{
-                color: {ANALYSIS_LIGHT_TEXT};
-                font-weight: 600;
-                padding: 2px 4px;
-            }}
-            QFrame#aoiPhotoRailRow {{
-                background-color: {ANALYSIS_LIGHT_CARD};
-                border: 1px solid {ANALYSIS_LIGHT_BORDER};
-                border-radius: {Radius.CONTROL}px;
-            }}
-            QFrame#aoiPhotoRailRow[photoRowSelected="true"] {{
-                border: 2px solid {ANALYSIS_LIGHT_ACCENT};
-                background-color: #EAF1FD;
-            }}
-            QLabel#aoiPhotoRailName {{
-                color: {ANALYSIS_LIGHT_TEXT};
-                font-size: 12px;
-            }}
-            QLabel#aoiPhotoRailStatus {{
-                font-size: 12px;
-            }}
-            """
-        )
+        # Colours, radii and type come from the same design tokens as the QML
+        # Dialog/Button/Input components, so this window matches the QML pages.
+        chevron = (Path(__file__).resolve().parents[2] / "assets" / "chevron_down.svg").as_posix()
+        self.setStyleSheet(apply_tokens(_DIALOG_QSS.replace("%CHEVRON%", chevron)))
 
     # ------------------------------------------------------------------
     # Definition-form behaviour
@@ -1051,7 +1283,12 @@ class AoiPhotoDialog(QDialog):
                 more = "" if len(self._failed_files) <= 3 else QCoreApplication.translate("PhotoReferenceStatus", " and {failed_files} more").format(failed_files=len(self._failed_files))
                 notes.append(QCoreApplication.translate("PhotoReferenceStatus", "Unusable: {details}{more}").format(details=details, more=more))
             self.photo_status_label.setText("；".join(notes))
+        self.photo_status_label.setVisible(bool(self.photo_status_label.text()))
         self.enter_edit_button.setEnabled(count > 0)
+        if self.stack.currentIndex() == 0 and not self._animating and self.isVisible():
+            target = self._define_form_rect()
+            if target.height() != self.height():
+                self.setGeometry(target)
 
     # ------------------------------------------------------------------
     # Editor behaviour (Phase 1: UI only, backend explicitly not attached)
@@ -1069,6 +1306,10 @@ class AoiPhotoDialog(QDialog):
             self._start_controller_session()
             self.photo_canvas.set_placeholder_text(QCoreApplication.translate("PhotoReferenceStatus", "Reading reference images in the background (normalizing EXIF orientation)…"))
         self._rebuild_rail()
+        if self._controller is not None:
+            self.activate_sam_button.setChecked(True)
+            self._sam_prompt_active = True
+            self.photo_canvas.set_prompt_enabled(True)
         first = self._items[0]
         self._select_reference(first.reference_draft_id)
         self.stack.setCurrentIndex(1)
@@ -1078,6 +1319,7 @@ class AoiPhotoDialog(QDialog):
     def _return_to_define_page(self) -> None:
         if self._animating:
             return
+        self._tour.stop()
         self.activate_sam_button.setChecked(False)
         self._sam_prompt_active = False
         self.photo_canvas.set_prompt_enabled(False)
@@ -1120,6 +1362,15 @@ class AoiPhotoDialog(QDialog):
             if isinstance(widget, _PhotoRailRow):
                 widget.set_selected(widget.reference_id == reference_id)
         self._refresh_editor_states()
+        if self._sam_prompt_active and self._controller is not None:
+            self.canvas_status_label.setText(self._photo_hint(target))
+
+    def _photo_hint(self, item: PhotoDraftItem) -> str:
+        if item.image is None:
+            return QCoreApplication.translate("PhotoReferenceStatus", "Reading reference images in the background…")
+        if item.status is PhotoReferenceStatus.CONFIRMED:
+            return QCoreApplication.translate("PhotoReferenceStatus", "{file_name}: confirmed. Click the photo again only if you want to change the mask.").format(file_name=item.file_name)
+        return QCoreApplication.translate("PhotoReferenceStatus", "{file_name}: left-click the object (right-click marks background), then click Confirm.").format(file_name=item.file_name)
 
     def _current_item(self) -> PhotoDraftItem | None:
         if self._current_reference_id is None:
@@ -1222,7 +1473,7 @@ class AoiPhotoDialog(QDialog):
 
     def _request_save(self) -> None:
         controller = self._controller
-        if controller is None or not self._phase1_backend_attached:
+        if controller is None:
             return
         session = controller.session
         session_state = getattr(session, "state", None) if session is not None else None
@@ -1411,9 +1662,14 @@ class AoiPhotoDialog(QDialog):
         self._sync_items_from_drafts(list(photos), list(failures or []))
 
     def _phase2_notice(self) -> str:
-        return (
-            QCoreApplication.translate("PhotoReferenceStatus", "All reference photo masks are confirmed; after saving you can find them in the AOI library.")
+        # Shown while some photos are still unconfirmed (see _refresh_editor_states).
+        return QCoreApplication.translate(
+            "PhotoReferenceStatus",
+            "1. Left-click the object in the photo (right-click marks background).  "
+            "2. When the mask covers the object, click Confirm; the next photo opens.  "
+            "3. When every photo is confirmed, click Save AOI.",
         )
+
     def _recovery_context(self) -> dict[str, Any]:
         context = self._controller_context
         available = context.get("available_recording_ids")
@@ -1465,7 +1721,7 @@ class AoiPhotoDialog(QDialog):
         self.description_edit.setText(session.description)
         self.color_edit.setText(session.color_hex)
         self.color_preview.setStyleSheet(
-            f"background-color: {session.color_hex}; border: 1px solid {ANALYSIS_LIGHT_BORDER};"
+            f"background-color: {session.color_hex}; border: 1px solid {_BORDER_STRONG};"
         )
         scope_index = self.scope_combo.findData(session.scope_mode)
         if scope_index >= 0:
@@ -1644,7 +1900,26 @@ class AoiPhotoDialog(QDialog):
         if reference_id == self._current_reference_id:
             self.photo_canvas.set_points(item.points, item.point_labels)
             self.photo_canvas.set_mask_overlay(self._render_item_mask_overlay(item))
+            self._advance_after_confirm(reference_id)
         self._refresh_editor_states()
+
+    def _advance_after_confirm(self, reference_id: str) -> None:
+        """Open the next photo that still needs a mask, or say that all are done."""
+        ids = [entry.reference_draft_id for entry in self._items]
+        if reference_id not in ids:
+            return
+        start = ids.index(reference_id)
+        ordered = self._items[start + 1:] + self._items[:start]
+        following = next(
+            (entry for entry in ordered if entry.status is not PhotoReferenceStatus.CONFIRMED),
+            None,
+        )
+        if following is not None:
+            self._select_reference(following.reference_draft_id)
+            return
+        self.canvas_status_label.setText(
+            QCoreApplication.translate("PhotoReferenceStatus", "All photos are confirmed. Choose how the AOI is matched below, then click Save AOI.")
+        )
 
     def _on_confirm_progress(self, confirmed: int, total: int) -> None:
         self.confirm_progress_label.setText(QCoreApplication.translate("PhotoReferenceStatus", "Confirmed {confirmed}/{total}").format(confirmed=confirmed, total=total))
@@ -1881,8 +2156,19 @@ class AoiPhotoDialog(QDialog):
     def _define_form_rect(self) -> QRect:
         available = self._available_geometry()
         content_width = min(_DEFINE_FORM_WIDTH, max(320, available.width() - 2 * _SHADOW_GUTTER))
+        # Measure the define page alone: QStackedLayout's height-for-width
+        # takes the tallest page, which would be the (hidden) editor.
+        page_layout = self.stack.widget(0).layout()
+        page_layout.activate()
+        inner_width = content_width - 2  # card border
+        page_height = (
+            page_layout.totalHeightForWidth(inner_width)
+            if page_layout.hasHeightForWidth()
+            else page_layout.totalSizeHint().height()
+        )
+        natural_height = self._header_widget.sizeHint().height() + page_height + 2
         content_height = min(
-            max(360, self.stack.currentWidget().sizeHint().height() + 96),
+            natural_height,
             max(320, available.height() - 2 * _SHADOW_GUTTER),
         )
         width = content_width + 2 * _SHADOW_GUTTER
@@ -1959,6 +2245,10 @@ class AoiPhotoDialog(QDialog):
         self.setGeometry(QRect(self._animation_target))
         self._animating = False
         self._set_interaction_enabled(True)
+        if self._tour.is_active():
+            self._tour.relayout()
+        elif self.stack.currentIndex() == 1:
+            self._schedule_tour("photo-aoi-edit")
 
     def _set_interaction_enabled(self, enabled: bool) -> None:
         # Animation only moves the top-level geometry; never decode images,
@@ -1981,6 +2271,7 @@ class AoiPhotoDialog(QDialog):
             self.close_button.setEnabled(True)
             self.cancel_button.setEnabled(True)
             self.activate_sam_button.setEnabled(True)
+            self.back_to_define_button.setEnabled(True)
             self.reset_points_button.setEnabled(True)
             self.cancel_photo_button.setEnabled(True)
 
@@ -2062,6 +2353,7 @@ class AoiPhotoDialog(QDialog):
         self.setEnabled(False)
 
     def _finish_close(self) -> None:
+        self._tour.stop()
         self._shutdown_controller_session()
         self._close_authorized = True
         super().reject()
@@ -2087,6 +2379,77 @@ class AoiPhotoDialog(QDialog):
             return
         event.ignore()
         self._request_close()
+
+    # ------------------------------------------------------------------
+    # Step tours
+    # ------------------------------------------------------------------
+
+    def set_onboarding_store(self, store: Any) -> None:
+        """Use the shell tours' store: tours open on their own and honour its choices."""
+        self._onboarding_store = store
+
+    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+        super().showEvent(event)
+        if self.stack.currentIndex() == 0:
+            self._schedule_tour("photo-aoi-define")
+
+    def _tour_anchor(self, name: str) -> QWidget | None:
+        widget = getattr(self, name, None)
+        return widget if isinstance(widget, QWidget) else None
+
+    def _current_tour_key(self) -> str:
+        return "photo-aoi-edit" if self.stack.currentIndex() == 1 else "photo-aoi-define"
+
+    def _schedule_tour(self, page_key: str) -> None:
+        store = self._onboarding_store
+        guide = PHOTO_AOI_GUIDES.get(page_key)
+        if store is None or guide is None or page_key in _TOURS_SHOWN_THIS_RUN:
+            return
+        try:
+            if store.is_all_disabled() or store.is_dismissed(page_key, guide.version):
+                return
+        except Exception:
+            return
+        self._tour_attempts = 0
+        QTimer.singleShot(_TOUR_DELAY_MS, self, lambda key=page_key: self._open_scheduled_tour(key))
+
+    def _open_scheduled_tour(self, page_key: str) -> None:
+        if (
+            not self.isVisible()
+            or self._tour.is_active()
+            or self._current_tour_key() != page_key
+            or page_key in _TOURS_SHOWN_THIS_RUN
+            or self._close_authorized
+        ):
+            return
+        if self._animating or self._recovery_prompt_open:
+            # The window is still moving, or the draft-recovery question is up.
+            self._tour_attempts += 1
+            if self._tour_attempts < _TOUR_MAX_ATTEMPTS:
+                QTimer.singleShot(_TOUR_DELAY_MS, self, lambda key=page_key: self._open_scheduled_tour(key))
+            return
+        self._start_tour(page_key)
+
+    def _start_tour(self, page_key: str) -> None:
+        guide = PHOTO_AOI_GUIDES.get(page_key)
+        if guide is None:
+            return
+        _TOURS_SHOWN_THIS_RUN.add(page_key)
+        self._tour.start(guide)
+
+    def _replay_tour(self) -> None:
+        if self._animating:
+            return
+        self._start_tour(self._current_tour_key())
+
+    def _on_tour_finished(self, page_key: str, dont_show_again: bool) -> None:
+        store = self._onboarding_store
+        guide = PHOTO_AOI_GUIDES.get(page_key)
+        if dont_show_again and store is not None and guide is not None:
+            try:
+                store.set_dismissed(page_key, guide.version)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Public API (used by tests and by later phases)

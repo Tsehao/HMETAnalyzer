@@ -51,6 +51,7 @@ PlayPauseIcon 1.0 PlayPauseIcon.qml
 ScrubBar 1.0 ScrubBar.qml
 Timeline 1.0 Timeline.qml
 VideoStage 1.0 VideoStage.qml
+VideoLoadingOverlay 1.0 VideoLoadingOverlay.qml
 SyncTrustBar 1.0 SyncTrustBar.qml
 SyncStepSection 1.0 SyncStepSection.qml
 OptionCard 1.0 OptionCard.qml

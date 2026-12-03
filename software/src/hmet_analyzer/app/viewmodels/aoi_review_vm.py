@@ -14,6 +14,7 @@ from hmet_analyzer.app.pages.analysis.review_fixation_index import (
     fixation_identity,
     select_fixation_for_frame,
 )
+from hmet_analyzer.app.viewmodels._base import same_items
 from hmet_analyzer.app.viewmodels._local_time import local_time_text
 from hmet_analyzer.app.viewmodels.aoi_define_vm import (
     AoiDefineViewModel,
@@ -224,7 +225,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._selected_source_by_recording[recording_id] = target
         self.runsChanged.emit()
         self.versionsChanged.emit()
-        self.analysis_source_changed.emit(recording_id, target)
+        self._switch_after_paint(lambda: self.analysis_source_changed.emit(recording_id, target))
         return True
 
     def review_mapping_source_id(self, history: Any = None) -> str | None:
@@ -253,6 +254,43 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     def set_mapped_source_ids_by_recording(self, mapping: Mapping[str, Any]) -> None:
         self._mapped_source_ids_by_recording = dict(mapping or {})
+        self.runsChanged.emit()  # the picker marks sources without a mapping run
+
+    def _mapped_source_ids(self, recording_id: str) -> frozenset[str] | None:
+        """Sources of ``recording_id`` with an AOI mapping run; None while unknown.
+
+        A recording without any mapping run also gives None: Review has nothing
+        to show for any source then, so no source is singled out.
+        """
+        mapped = self._mapped_source_ids_by_recording.get(str(recording_id or ""))
+        if not mapped:
+            return None
+        return frozenset(str(item) for item in mapped)
+
+    def _analysis_source_options(self) -> list[dict[str, Any]]:
+        options = super()._analysis_source_options()
+        mapped = self._mapped_source_ids(self._page6_current_recording_id)
+        if mapped is None:
+            return options
+        current = self.analysis_source_id_for_recording(self._page6_current_recording_id)
+        marked: list[dict[str, Any]] = []
+        for option in options:
+            value = str(option.get("value") or "")
+            if value in mapped or value == current:
+                marked.append(option)
+                continue
+            # Review shows the video a mapping version was made on. Choosing a
+            # source without one loaded it and then switched straight back to the
+            # mapping's source: two loads, and the choice did not stick.
+            row = dict(option)
+            row["disabled"] = True
+            row["detail"] = self.tr("No AOI mapping for this source")
+            marked.append(row)
+        return marked
+
+    def _can_select_analysis_source(self, recording_id: str, source_id: str) -> bool:
+        mapped = self._mapped_source_ids(recording_id)
+        return mapped is None or source_id in mapped
 
     def set_fixation_commit_available(self, available: bool) -> None:
         self._fixation_commit_available = bool(available)
@@ -620,7 +658,12 @@ class AoiReviewViewModel(AoiDefineViewModel):
         return (self._selected_frame_range,)
 
     def set_review_fixations(self, fixations: Iterable[Any]) -> None:
-        self._raw_fixations = tuple(fixations or ())
+        fixations = tuple(fixations or ())
+        # The shared fixation cache is re-sent whenever an Epoch page opens;
+        # the same snapshot keeps the rows instead of rebuilding them.
+        if fixations and same_items(self._raw_fixations, fixations):
+            return
+        self._raw_fixations = fixations
         self._review_fixation_index = None
         self._rebuild_fixation_rows()
         self._rebuild_review_timeline()
@@ -1079,7 +1122,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self._timeline_lanes = [
             {"name": self.tr("Fixation"), "color": FIXATION, "blocks": fixation_blocks},
             {"name": "AOI", "color": AOI_DEFAULT, "blocks": aoi_blocks},
-            {"name": self.tr("Confidence"), "color": COLORS["light"]["success"], "blocks": confidence_blocks},
+            {"name": self.tr("Confidence"), "color": _CONFIDENCE_COLORS["high"], "blocks": confidence_blocks},
         ]
         self.timelineChanged.emit()
         self.reviewTimelineChanged.emit()
@@ -1206,6 +1249,11 @@ class AoiReviewViewModel(AoiDefineViewModel):
     def showMappingMasks(self) -> bool:
         return self._show_mapping_masks
 
+    @Property(str, constant=True)
+    def confirmColor(self) -> str:
+        """Fill of the Confirm AOI button: the high-confidence green of the lane."""
+        return _CONFIDENCE_COLORS["high"]
+
     @Property(str, notify=versionsChanged)
     def mappingVersionText(self) -> str:
         versions = [str(_val(v, "version_id") or "") for v in self._review_version_history]
@@ -1224,6 +1272,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
                     or f"v{index + 1} · {local_time_text(_val(v, 'created_at_utc'))}".rstrip(" ·")
                 ),
                 "status": str(_val(v, "status") or ""),
+                "created": local_time_text(_val(v, "created_at_utc")),
                 "current": str(_val(v, "version_id") or "") == self._review_display_version_id,
             }
             for index, v in enumerate(self._review_version_history)
@@ -1231,7 +1280,14 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     @Property("QVariantList", notify=versionsChanged)
     def versionOptions(self) -> list[dict[str, str]]:
-        return [{"text": v["label"], "value": v["id"]} for v in self.versionHistory]
+        return [
+            {
+                "text": v["label"],
+                "value": v["id"],
+                "detail": self.tr("Created {time}").format(time=v["created"]) if v["created"] else "",
+            }
+            for v in self.versionHistory
+        ]
 
     @Property(int, notify=versionsChanged)
     def selectedVersionIndex(self) -> int:

@@ -130,7 +130,7 @@ Item {
 
                 Select {
                     id: videoSourceSelect
-                    width: 200
+                    width: 260
                     model: root.vm.analysisSourceOptions
                     currentIndex: root.indexOfOption(root.vm.analysisSourceOptions, root.vm.selectedAnalysisSourceId)
                     placeholderText: qsTr("Video source")
@@ -194,6 +194,8 @@ Item {
                 Layout.minimumHeight: 240
                 overlayLabel: root.vm.overlayLabel
                 overlayMeta: root.vm.overlayMeta
+                loading: root.vm.videoLoading
+                loadingText: qsTr("Loading video…")
                 frameSize: videoFrame.hasFrame ? videoFrame.frameSize : Qt.size(16, 9)
 
                 content: VideoFrameItem {
@@ -225,7 +227,7 @@ Item {
 
             Timeline {
                 Layout.fillWidth: true
-                lanes: root.vm.timelineLanes
+                laneSet: root.vm.timelineLaneSet
                 duration: root.vm.durationSeconds
                 position: root.vm.currentTimeSeconds
                 defaultSpan: 6
@@ -241,6 +243,16 @@ Item {
                 id: aoiLibrarySection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp2
+                // As wide as the widest kind badge, so every badge centres on one line.
+                readonly property int kindColumnWidth: {
+                    let w = 28
+                    const rows = root.vm.aois
+                    for (let i = 0; i < rows.length; ++i)
+                        w = Math.max(w, Math.ceil(kindMetrics.advanceWidth(rows[i].tag || "")) + 16)
+                    return w
+                }
+
+                FontMetrics { id: kindMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
 
                 RowLayout {
                     id: aoiLibraryHeader
@@ -269,6 +281,7 @@ Item {
                         onClicked: root.vm.newFrameAoi()
                     }
                     Button {
+                        id: aoiPhotoButton
                         objectName: "aoiPhotoButton"
                         Layout.fillWidth: true
                         text: qsTr("Photo")
@@ -387,7 +400,6 @@ Item {
                                                 font.pixelSize: Theme.fsLabel
                                                 font.weight: Font.DemiBold
                                             }
-                                            Badge { text: aoiCard.modelData.tag; tone: "info" }
                                         }
                                         Text {
                                             width: parent.width
@@ -396,6 +408,19 @@ Item {
                                             color: Theme.textMuted
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fsCaption
+                                        }
+                                    }
+
+                                    // Kind (YOLO / Photo / …) across both lines, one width in
+                                    // every card so the badges line up (as on AOI Review).
+                                    Item {
+                                        Layout.preferredWidth: aoiLibrarySection.kindColumnWidth
+                                        Layout.fillHeight: true
+                                        Badge {
+                                            anchors.centerIn: parent
+                                            visible: aoiCard.modelData.tag !== ""
+                                            text: aoiCard.modelData.tag
+                                            tone: "info"
                                         }
                                     }
 
@@ -555,17 +580,29 @@ Item {
                     size: "md"
                     text: root.vm.mappingRunning
                           ? qsTr("Running mapping…")
-                          : (root.vm.checkedIndexes.length > 0
-                             ? qsTr("Run mapping · %1 recording(s)").arg(root.vm.checkedIndexes.length)
-                             : qsTr("Run mapping"))
+                          : root.vm.mappingDone
+                            ? qsTr("Map again · %1 recording(s)").arg(root.vm.checkedIndexes.length)
+                            : (root.vm.checkedIndexes.length > 0
+                               ? qsTr("Run mapping · %1 recording(s)").arg(root.vm.checkedIndexes.length)
+                               : qsTr("Run mapping"))
+                    variant: root.vm.mappingDone ? "secondary" : "primary"
                     runningText: qsTr("Running mapping…")
-                    variant: "primary"
                     enabled: root.vm.canRunMapping
                     blocked: root.vm.mappingBlocked
                     runState: root.vm.mappingRunning ? "running" : "idle"
                     progress: root.vm.mappingProgress
                     onClicked: root.vm.runMapping()
                     onCancelRequested: root.vm.runMapping()
+                }
+                // After a completed run: go straight to checking its results.
+                Button {
+                    objectName: "aoiReviewResultsButton"
+                    width: parent.width
+                    visible: root.vm.mappingDone
+                    text: qsTr("Review mapping results")
+                    variant: "primary"
+                    size: "md"
+                    onClicked: root.vm.openReview()
                 }
                 Text {
                     width: parent.width
@@ -607,6 +644,7 @@ Item {
     GuideTarget { key: "aoiDefine.eventPreview"; target: eventRunSelect }
     GuideTarget { key: "aoiDefine.video"; target: videoStage }
     GuideTarget { key: "aoiDefine.libraryTabs"; target: aoiSourceRow }
+    GuideTarget { key: "aoiDefine.photoAoi"; target: aoiPhotoButton }
     GuideTarget { key: "aoiDefine.library"; target: aoiLibrarySection }
     GuideTarget { key: "aoiDefine.recordList"; target: recordList }
     GuideTarget { key: "aoiDefine.mappingParams"; target: mappingParamsSection }

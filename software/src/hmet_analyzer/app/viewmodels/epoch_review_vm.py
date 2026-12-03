@@ -71,6 +71,8 @@ class EpochReviewViewModel(GpsEpochViewModel):
         self.reviewSelectionChanged.emit()
 
     def set_experiment_design(self, design: Any) -> None:
+        if self._same_design(design):
+            return
         super().set_experiment_design(design)
         self._rebuild_review_queue(preserve_selection=True, seek=False)
 
@@ -280,6 +282,8 @@ class EpochReviewViewModel(GpsEpochViewModel):
                     }
                 )
             lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
+        if (review_lane := self._review_lane()) is not None:
+            lanes.append(review_lane)
         self._timeline_lanes = lanes
         self.timelineChanged.emit()
 
@@ -488,14 +492,9 @@ class EpochReviewViewModel(GpsEpochViewModel):
         self._track_index = idx
         self._update_telemetry_at(idx)
         self.gpsChanged.emit()
-        if self._total_frames <= 0:
-            self.set_notice(self.tr("Video frames of this recording are not loaded yet, so this GPS track point cannot be located."))
+        frame = self._frame_for_track_point(pt)
+        if frame is None:
             return
-        t_us = pt["t_session_us"]
-        frame = min(
-            self._total_frames - 1,
-            max(0, int(round((max(0, t_us) / 1_000_000.0) * max(1.0, self._fps)))),
-        )
         self.seekToFrame(frame)
         matched = next(
             (x for x in self._all_intervals if int(x["startFrame"]) <= frame <= int(x["endFrame"])),

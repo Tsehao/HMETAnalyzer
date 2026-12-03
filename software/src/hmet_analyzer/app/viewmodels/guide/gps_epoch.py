@@ -23,15 +23,6 @@ GPS_EPOCH_GUIDE = PageGuide(
             QT_TRANSLATE_NOOP("Guide", "Before you draw"),
             (
                 GuideStep(
-                    "gpsEpoch.tabs",
-                    QT_TRANSLATE_NOOP("Guide", "Switch between the tabs"),
-                    QT_TRANSLATE_NOOP(
-                        "Guide",
-                        "You are on GPS Epoch. Frame Epoch goes back to labelling by video frame "
-                        "and Review opens the check page.",
-                    ),
-                ),
-                GuideStep(
                     "gpsEpoch.design",
                     QT_TRANSLATE_NOOP("Guide", "Define Factors & Levels first"),
                     QT_TRANSLATE_NOOP(

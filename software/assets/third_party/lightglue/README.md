@@ -27,6 +27,6 @@ python software/scripts/fetch_third_party.py
 
 The script fetches exactly the revision above (needs `git` and internet access) and copies the files listed here into this folder. To fetch only this component: `python software/scripts/fetch_third_party.py lightglue`.
 
-The SuperPoint weights LightGlue can load are not redistributed; see `THIRD_PARTY_NOTICES.md`.
+The SuperPoint weights LightGlue can load are not redistributed; see `docs/THIRD_PARTY_NOTICES.md`.
 
 If the code differs from what you see upstream, or something does not work with it, please open an issue at <https://github.com/Tsehao/HMETAnalyzer/issues>.

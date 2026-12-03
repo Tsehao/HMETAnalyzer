@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 import pandas as pd
 
+from headgaze_v01.application.gaze_transfer.frame_grays import GrayFrameStore
 from headgaze_v01.application.gaze_transfer.models import VideoMeta
 
 
@@ -80,8 +81,18 @@ class VideoFrameReader:
     OpenCV build supports it and falls back to the default open otherwise.
     """
 
-    def __init__(self, path: Path, read_ahead: int = 0, hw_accel: bool = False) -> None:
+    def __init__(
+        self,
+        path: Path,
+        read_ahead: int = 0,
+        hw_accel: bool = False,
+        gray_store: Optional[GrayFrameStore] = None,
+    ) -> None:
         self.path = path
+        # With a gray store every decoded frame, including frames that are only
+        # passed over, is reduced once to its small grayscale copies before it
+        # is handed out, so trackers never have to seek back for them.
+        self._observe = gray_store.observer(str(path)) if gray_store is not None else None
         self.capture: Optional[cv2.VideoCapture] = None
         self.next_frame_index: Optional[int] = None
         self.seek_supported = True
@@ -162,7 +173,7 @@ class VideoFrameReader:
 
         frame: Optional[np.ndarray] = None
         while self.next_frame_index <= frame_index:
-            if self.next_frame_index < frame_index:
+            if self.next_frame_index < frame_index and self._observe is None:
                 if not self.capture.grab():
                     return None
                 self.frames_grabbed += 1
@@ -171,7 +182,10 @@ class VideoFrameReader:
                 if not ok:
                     return None
                 self.frames_decoded += 1
-                frame = decoded
+                if self._observe is not None:
+                    self._observe(self.next_frame_index, decoded)
+                if self.next_frame_index == frame_index:
+                    frame = decoded
             self.next_frame_index += 1
         return frame
 
@@ -230,8 +244,11 @@ class VideoFrameReader:
                             break
                         self._cond.wait()
                     store = index >= self._last_requested
-                if store:
+                if store or self._observe is not None:
                     ok, decoded = capture.read()
+                    if ok and self._observe is not None:
+                        # Observed before the frame becomes visible to readers.
+                        self._observe(index, decoded)
                 else:
                     ok, decoded = capture.grab(), None
                 with self._cond:
@@ -297,7 +314,13 @@ def read_frame_range(path: Path, start_frame: int, end_frame: int) -> list[np.nd
     return frames
 
 
-_FRAME_READER_DEFAULTS: dict[str, Any] = {"read_ahead": 0, "hw_accel": False}
+_FRAME_READER_DEFAULTS: dict[str, Any] = {"read_ahead": 0, "hw_accel": False, "gray_store": None}
+
+
+def active_gray_store() -> Optional[GrayFrameStore]:
+    """The current run's gray store; the pipeline sets it for one run, otherwise None."""
+    store = _FRAME_READER_DEFAULTS.get("gray_store")
+    return store if isinstance(store, GrayFrameStore) else None
 
 
 def _cached_frame(

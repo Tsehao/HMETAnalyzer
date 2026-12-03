@@ -1175,8 +1175,11 @@ class SandboxBootstrap(QObject):
         aoi_define_vm.set_analysis_sources_by_recording(
             {
                 "rec_01": (
-                    SimpleNamespace(source_id="original_scene", kind="original_scene", display_name="Original scene", available=True),
-                    SimpleNamespace(source_id="sync:demo_1", kind="synced_external", display_name="External synced", available=True),
+                    SimpleNamespace(source_id="original_scene", kind="original_scene", display_name="Original scene", available=True, video_file_name="scenevideo.mp4"),
+                    SimpleNamespace(source_id="sync:demo_1", kind="synced_external", display_name="External synced", available=True,
+                                    created_at_utc="2026-11-28T06:41:00Z", video_file_name="GX010245.MP4"),
+                    SimpleNamespace(source_id="sync:demo_1b", kind="synced_external", display_name="External synced", available=True,
+                                    created_at_utc="2026-12-02T02:15:00Z", video_file_name="GX010245.MP4"),
                 ),
                 "rec_02": (
                     SimpleNamespace(source_id="original_scene", kind="original_scene", display_name="Original scene", available=True),
@@ -2133,6 +2136,35 @@ class UiSandboxWindow(QMainWindow):
                 "aoi": StepState.READY,
             }
         )
+        bar = self.workspace_activity_bar
+        # Run Monitor history comes from the same activity bar, as in the main window.
+        from hmet_analyzer.app.shell.shell_controller import activity_task_rows
+
+        run_vm = self.bootstrap.analysis_workspace.run_monitor_page.vm
+
+        def _push_history(*_args: object) -> None:
+            run_vm.set_active_tasks(activity_task_rows(bar))
+
+        for task_signal in (bar.task_started, bar.task_updated, bar.task_finished, bar.task_removed):
+            task_signal.connect(_push_history)
+        bar.start_task(
+            "demo_events_task",
+            workspace="Events",
+            message="Detecting events",
+            recording_label="REC-01_Day_Highway",
+            details="I-VT 3D · 100 deg/s",
+            progress=0,
+        )
+        bar.finish_task("demo_events_task", message="Events detected")
+        bar.start_task(
+            "demo_sync_task",
+            workspace="Sync",
+            message="Synced gaze",
+            recording_label="REC-03_Night_Arterial",
+            details="MASt3R FP16",
+            progress=12,
+        )
+        bar.fail_task("demo_sync_task", message="Sync failed", details="CUDA out of memory (Demo)")
         self.workspace_activity_bar.start_task(
             "demo_track_task",
             workspace="AOI Tracking",
@@ -2750,6 +2782,11 @@ def build_sandbox_application(argv: list[str] | None = None) -> tuple[QApplicati
     )
     args, qt_args = parser.parse_known_args(argv)
 
+    # The Run Monitor terminal reads the session console; the sandbox has no setup_logging.
+    from loguru import logger as _logger
+    from hmet_analyzer.infrastructure.logging.session_console import console_sink
+
+    _logger.add(console_sink, level="INFO", format="{message}")
     configure_qt_font_engine()
     app = QApplication.instance()
     if app is None:

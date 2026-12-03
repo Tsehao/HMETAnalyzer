@@ -158,6 +158,18 @@ def select_basemap(
     return best
 
 
+def managed_basemap_directory() -> Path:
+    r"""Folder that Settings > Import basemap files copies MBTiles into.
+
+    It sits in the per-user HMET folder next to the logs
+    (``%LOCALAPPDATA%\HMET Analyzer\basemaps`` when installed), so it
+    survives updates and the uninstaller can remove it on request.
+    """
+    from hmet_analyzer.infrastructure.logging import default_log_dir
+
+    return default_log_dir().parent / "basemaps"
+
+
 def default_basemap_directories() -> tuple[Path, ...]:
     """Built-in fallback search directories for offline basemaps in order of preference."""
     software_root = Path(__file__).resolve().parents[4]
@@ -173,7 +185,7 @@ def resolve_basemap_candidate_directories(
     configured_root: Optional[str] = None,
     env_value: Optional[str] = None,
 ) -> tuple[Path, ...]:
-    """Build candidate directories in order: configured settings -> env -> default built-ins.
+    """Build candidate directories: configured settings -> env -> imported -> built-ins.
 
     Deduplicates directories while preserving resolution order.
     """
@@ -194,6 +206,10 @@ def resolve_basemap_candidate_directories(
     text_env = (env_value or "").strip()
     if text_env:
         add(Path(text_env))
+
+    managed = managed_basemap_directory()
+    if managed.is_dir():
+        add(managed)
 
     for default_dir in default_basemap_directories():
         add(default_dir)

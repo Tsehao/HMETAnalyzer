@@ -32,14 +32,13 @@ EPOCH_LABELS_GUIDE = PageGuide(
                     ),
                 ),
                 GuideStep(
-                    "epochLabels.tabs",
+                    "epochLabels.design",
                     QT_TRANSLATE_NOOP("Guide", "Define the design first"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "You are on Frame Epoch. GPS Epoch sits next to it, and Review follows. Before labelling, "
-                        "open the Factor list on the right and use + Add factor at its bottom, for "
-                        "example road type, then add its levels in the Level list, for example "
-                        "school zone.",
+                        "Before labelling, open the Factor list on the right and use + Add factor at "
+                        "its bottom, for example road type, then add its levels in the Level list, "
+                        "for example school zone.",
                     ),
                 ),
             ),

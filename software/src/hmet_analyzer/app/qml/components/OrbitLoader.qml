@@ -2,13 +2,15 @@ import QtQuick
 import Theme
 
 // Project-loading orbit (checklist 2.2): 12 dots on a tilted ellipse, shaded by depth.
-// Depth maps to dot size (4-10.5 px) and opacity (0.18-1). Colour is Theme.primary.
+// Depth maps to dot size (4-10.5 px) and opacity (0.18-1). Colour is dotColor (Theme.primary;
+// white over video, see VideoLoadingOverlay).
 // One revolution is two motion.loopPulse cycles (3.2 s, close to the reference demo).
 // Under reduce motion, or while the window is minimised, the ring stays where it is (static equivalent).
 Item {
     id: root
 
     property int dotCount: 12
+    property color dotColor: Theme.primary
     readonly property bool _alive: visible && (Window.window ? Window.window.visibility !== Window.Minimized : true)
 
     property real phase: 0                  // orbit angle in radians
@@ -48,7 +50,7 @@ Item {
             width: dotSize
             height: dotSize
             radius: dotSize / 2
-            color: Theme.primary
+            color: root.dotColor
             opacity: 0.18 + depth * 0.82
             z: Math.round(depth * 10)
             x: root.width / 2 + px - dotSize / 2

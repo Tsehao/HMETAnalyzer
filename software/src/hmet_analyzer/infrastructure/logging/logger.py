@@ -54,6 +54,8 @@ import uuid
 
 from loguru import logger
 
+from .session_console import console_sink
+
 
 _MAX_VALUE_LENGTH = 600
 _MAX_SEQUENCE_ITEMS = 24
@@ -752,6 +754,10 @@ def setup_logging(
                     diagnose=False,
                 )
             )
+        # Run Monitor terminal: what the console shows, kept for this launch only.
+        _handler_ids.append(
+            logger.add(console_sink, level="INFO", format="{message}", backtrace=False, diagnose=False)
+        )
         app_hid = logger.add(
             Path(app_path), level=file_level, filter=_app_filter, **common_file_options
         )

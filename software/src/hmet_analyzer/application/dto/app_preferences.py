@@ -44,6 +44,12 @@ SYNC_DEFAULT_OUTPUT_PROFILE = "preview"
 SYNC_DEFAULT_RANSAC_THRESHOLD_NORM = 0.025
 SYNC_RANSAC_THRESHOLD_NORM_MIN = 0.010
 SYNC_RANSAC_THRESHOLD_NORM_MAX = 0.050
+# MASt3R matching (2026-12-03): 384 px + FP16 halves the cost per match, so the
+# adaptive budget makes about twice as many matches at the same run time.
+SYNC_MAST3R_INPUT_SIZES = (256, 384, 512)
+SYNC_DEFAULT_MAST3R_INPUT_SIZE = 384
+SYNC_MAST3R_PRECISIONS = ("fp16", "fp32")
+SYNC_DEFAULT_MAST3R_PRECISION = "fp16"
 
 # AOI V3 defaults mirror Page6's current production values (plan §4.4).
 AOI_DEFAULT_COVERAGE_MODE = "slow"  # 25% -> slow, 50% -> medium, 100% -> fast
@@ -90,6 +96,8 @@ class SyncPreferences:
     mapping_output_profile: str = SYNC_DEFAULT_OUTPUT_PROFILE
     enable_cotracker: bool = False
     local_homography_ransac_threshold_norm: float = SYNC_DEFAULT_RANSAC_THRESHOLD_NORM
+    mast3r_input_size: int = SYNC_DEFAULT_MAST3R_INPUT_SIZE
+    mast3r_precision: str = SYNC_DEFAULT_MAST3R_PRECISION
     initial_window_sec: float = 15.0
     enable_checkpoints: bool = True
     checkpoint_interval_sec: float = 120.0
@@ -254,6 +262,20 @@ def normalize_video_names(raw_names) -> tuple[str, ...]:
     return tuple(cleaned)
 
 
+def normalize_mast3r_input_size(value) -> int:
+    """A supported MASt3R input size; anything else (old or hand-edited settings) uses the default."""
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        return SYNC_DEFAULT_MAST3R_INPUT_SIZE
+    return size if size in SYNC_MAST3R_INPUT_SIZES else SYNC_DEFAULT_MAST3R_INPUT_SIZE
+
+
+def normalize_mast3r_precision(value) -> str:
+    precision = str(value or "").strip().lower()
+    return precision if precision in SYNC_MAST3R_PRECISIONS else SYNC_DEFAULT_MAST3R_PRECISION
+
+
 def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
     """Return a trimmed, canonical copy of ``prefs`` (no validation)."""
     general = replace(
@@ -282,6 +304,8 @@ def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
             str(prefs.sync.mapping_mode or SYNC_DEFAULT_MAPPING_MODE).strip().lower()
             in {"visual_control_cotracker", "legacy_anchor_tracking"}
         ),
+        mast3r_input_size=normalize_mast3r_input_size(prefs.sync.mast3r_input_size),
+        mast3r_precision=normalize_mast3r_precision(prefs.sync.mast3r_precision),
     )
     aoi = replace(
         prefs.aoi,

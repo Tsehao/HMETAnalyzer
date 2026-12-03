@@ -83,6 +83,7 @@ from headgaze_v01.application.gaze_transfer.frame_quality import (
     calibrate_sharpness_thresholds,
     detect_imu_motion_intervals,
 )
+from headgaze_v01.application.gaze_transfer.frame_grays import GrayFrameStore
 from headgaze_v01.application.gaze_transfer.frame_reader import (
     _FRAME_READER_DEFAULTS,
     _prune_frame_cache,
@@ -257,6 +258,11 @@ def run_pipeline(
     previous_frame_reader_defaults = dict(_FRAME_READER_DEFAULTS)
     _FRAME_READER_DEFAULTS["read_ahead"] = max(0, int(config.video_read_ahead_frames))
     _FRAME_READER_DEFAULTS["hw_accel"] = bool(config.video_hw_accel)
+    gray_store = GrayFrameStore(
+        flow_max_side=int(config.keyframe_flow_max_side),
+        limit_per_video=int(config.video_gray_cache_frames),
+    )
+    _FRAME_READER_DEFAULTS["gray_store"] = gray_store if gray_store.limit > 0 else None
     try:
         raise_if_cancelled(config, "startup")
         report_progress(config, "load_inputs", 8.0, "sync.gaze_transfer_load_inputs")
@@ -771,6 +777,14 @@ def run_pipeline(
                 "cotracker_weights": str(config.cotracker_weights) if config.cotracker_weights else None,
                 "device": device,
                 "cotracker_available": bool(cotracker.available),
+                # Matching settings change the mapped coordinates; recorded per run
+                # (the algorithm name stays stable so earlier runs remain valid sources).
+                "mast3r_matching": {
+                    "input_size": int(config.mast3r_size),
+                    "precision_requested": str(config.mast3r_precision),
+                    "precision_used": str(getattr(mast3r, "precision", config.mast3r_precision)),
+                    "descriptor_subsample": int(config.mast3r_subsample),
+                },
             },
             "runtime": {
                 "output_profile": str(config.output_profile),
@@ -1033,6 +1047,10 @@ def run_pipeline(
                 cotracker_prefetch_executor.shutdown(wait=True, cancel_futures=True)
             for reader in frame_readers.values():
                 reader.close()
+            run_stats["gray_store_frames_reduced"] = int(gray_store.puts)
+            run_stats["gray_store_flow_hits"] = int(gray_store.flow_hits)
+            run_stats["gray_store_quality_hits"] = int(gray_store.quality_hits)
+            gray_store.clear()
             _FRAME_READER_DEFAULTS.clear()
             _FRAME_READER_DEFAULTS.update(previous_frame_reader_defaults)
             if mast3r is not None:
@@ -1109,7 +1127,8 @@ def parse_args(argv: Optional[list[str]] = None) -> Config:
     parser.add_argument("--head-motion-min-inlier-ratio", type=float, default=0.60)
     parser.add_argument("--head-motion-min-features", type=int, default=20)
     parser.add_argument("--cotracker-max-fb-error-px", type=float, default=50.0)
-    parser.add_argument("--mast3r-size", type=int, default=512)
+    parser.add_argument("--mast3r-size", type=int, default=384)
+    parser.add_argument("--mast3r-precision", choices=("fp16", "fp32"), default="fp16")
     parser.add_argument("--mast3r-subsample", type=int, default=16)
     parser.add_argument(
         "--mast3r-match-device",
@@ -1246,6 +1265,7 @@ def parse_args(argv: Optional[list[str]] = None) -> Config:
         head_motion_min_features=args.head_motion_min_features,
         cotracker_max_fb_error_px=args.cotracker_max_fb_error_px,
         mast3r_size=args.mast3r_size,
+        mast3r_precision=args.mast3r_precision,
         mast3r_subsample=args.mast3r_subsample,
         profile_mast3r_matches=args.profile_mast3r_matches,
         local_match_radius=args.local_match_radius,

@@ -16,6 +16,13 @@ from .logger import (
     setup_logging,
     shutdown_logging,
 )
+from .session_console import (
+    ConsoleLine,
+    clear_console,
+    console_line_count,
+    console_lines_since,
+    export_console,
+)
 from .qt import (
     QtActionAudit,
     QtSignalAudit,
@@ -24,6 +31,11 @@ from .qt import (
 )
 
 __all__ = [
+    "ConsoleLine",
+    "clear_console",
+    "console_line_count",
+    "console_lines_since",
+    "export_console",
     "LoggingPaths",
     "current_log_context",
     "default_log_dir",

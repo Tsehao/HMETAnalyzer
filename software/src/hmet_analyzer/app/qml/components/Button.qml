@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import Theme
 
 // Button (components.css .btn, sheet section 1).
-// variant: primary | secondary | muted | ghost | danger | inverse (light fill for dark surfaces, e.g. the tour dim). size: sm (30 px) | md (36 px) | lg (44 px).
+// variant: primary | secondary | muted | ghost | danger | success (the "confirmed" colour, for accepting a result) | inverse (light fill for dark surfaces, e.g. the tour dim). size: sm (30 px) | md (36 px) | lg (44 px).
 // `loading` swaps the icon for a spinner and keeps the label; clicks are ignored while loading.
 // `blocked`: the workflow is not ready for this action yet. The button looks muted with a lock
 // icon but stays clickable, so the click can explain what to do first (GuardHint).
@@ -18,6 +18,11 @@ Item {
     property int fixedHeight: 0      // > 0 replaces the size height, for example for a label on two lines
     property bool loading: false
     property bool blocked: false
+    // > 0 replaces the size's label size (and grows the icon with it), for a button that
+    // must read larger than its height class, e.g. the main review actions.
+    property int labelPixelSize: 0
+    // Fill of the success variant; the AOI review sets the confidence green.
+    property color successColor: Theme.success
 
     // Gallery hooks: force a look without real pointer or keyboard input.
     property bool forceHover: false
@@ -28,32 +33,38 @@ Item {
 
     // Variant used for the colours: a blocked button always looks muted.
     readonly property string look: blocked ? "muted" : variant
-    readonly property bool solid: look === "primary" || look === "danger" || look === "inverse"
+    readonly property bool solid: look === "primary" || look === "danger" || look === "success" || look === "inverse"
     readonly property bool down: enabled && (tap.pressed || forcePressed)
     readonly property bool hot: enabled && (hover.hovered || forceHover)
     readonly property bool windowLive: Window.window ? Window.window.visibility !== Window.Minimized : true
     readonly property int controlHeight: fixedHeight > 0 ? fixedHeight : size === "sm" ? 30 : (size === "lg" ? 44 : 36)
     readonly property int padX: size === "sm" ? 10 : 14
+    readonly property int labelSize: labelPixelSize > 0 ? labelPixelSize
+        : size === "sm" ? Theme.fsControlSm : (size === "lg" ? Theme.fsBody : Theme.fsControl)
+    readonly property int iconSize: labelPixelSize > 0 ? Math.max(16, labelPixelSize + 3) : 16
     readonly property int radius: size === "sm" ? Theme.rSm : Theme.rMd
     // Per-variant feel (sheet L1/L2/L3): primary lifts 1 px on hover and presses to 0.97 with a spring release;
     // secondary and inverse press crisply to 0.98; danger presses to 0.97; ghost and muted change colour only.
     readonly property bool lifted: look === "primary" && hot && !down
-    readonly property real pressScale: (look === "primary" || look === "danger") ? 0.97
+    readonly property real pressScale: (look === "primary" || look === "danger" || look === "success") ? 0.97
         : (look === "secondary" || look === "inverse") ? 0.98 : 1
 
     readonly property color bgRest: look === "primary" ? Theme.primary
         : look === "danger" ? Theme.danger
+        : look === "success" ? root.successColor
         : look === "muted" ? Theme.bgSubtle
         : look === "inverse" ? "#E7EBF1"
         : look === "secondary" ? Theme.bgSurface : "transparent"
     readonly property color bgHot: look === "primary" ? Theme.primaryHover
         : look === "danger" ? Qt.darker(Theme.danger, 1.1)
+        : look === "success" ? Qt.darker(root.successColor, 1.12)
         : look === "muted" ? Theme.borderDefault
         : look === "inverse" ? "#FFFFFF"
         : Theme.bgHover
     // Pressed primary goes darker than rest (graphite ink), hover goes lighter.
     readonly property color bgDown: look === "primary" ? "#111827"
         : look === "danger" ? Qt.darker(Theme.danger, 1.25)
+        : look === "success" ? Qt.darker(root.successColor, 1.3)
         : look === "muted" ? Theme.borderDefault
         : look === "inverse" ? "#D5DBE4"
         : Theme.bgSubtle
@@ -140,7 +151,7 @@ Item {
 
         Item {
             id: lead
-            width: 16
+            width: root.iconSize
             height: root.controlHeight
             visible: root.loading || root.icon !== "" || root.blocked
 
@@ -148,7 +159,7 @@ Item {
                 anchors.centerIn: parent
                 visible: !root.loading
                 name: root.blocked ? "lock" : root.icon
-                size: 16
+                size: root.iconSize
                 color: root.fgColor
             }
 
@@ -183,7 +194,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             text: root.text
             font.family: Theme.fontFamily
-            font.pixelSize: root.size === "sm" ? Theme.fsControlSm : (root.size === "lg" ? Theme.fsBody : Theme.fsControl)
+            font.pixelSize: root.labelSize
             font.weight: root.solid ? Theme.weightSemibold : Theme.weightMedium
             color: root.fgColor
             Behavior on color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }

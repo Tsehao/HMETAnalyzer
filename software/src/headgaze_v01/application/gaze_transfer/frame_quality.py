@@ -17,8 +17,10 @@ from headgaze_v01.application.gaze_transfer._shared import (
     _finite_or_none,
     safe_float,
 )
+from headgaze_v01.application.gaze_transfer.frame_grays import QUALITY_MAX_SIDE, quality_gray, to_gray
 from headgaze_v01.application.gaze_transfer.frame_reader import (
     _cached_frame,
+    active_gray_store,
     read_frame_at,
     VideoFrameReader,
 )
@@ -31,21 +33,12 @@ from headgaze_v01.application.gaze_transfer.models import (
 )
 
 
-def _small_gray(image: np.ndarray, max_side: int = 320) -> np.ndarray:
+def _small_gray(image: np.ndarray, max_side: int = QUALITY_MAX_SIDE) -> np.ndarray:
     """Grayscale copy, area-downscaled so its longest side is at most ``max_side``."""
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-    height, width = gray.shape[:2]
-    if max_side > 0 and max(height, width) > max_side:
-        scale = max_side / max(height, width)
-        gray = cv2.resize(
-            gray,
-            (max(1, int(round(width * scale))), max(1, int(round(height * scale)))),
-            interpolation=cv2.INTER_AREA,
-        )
-    return gray
+    return quality_gray(to_gray(image), max_side)
 
 
-def _frame_sharpness(frame: np.ndarray, max_side: int = 320) -> float:
+def _frame_sharpness(frame: np.ndarray, max_side: int = QUALITY_MAX_SIDE) -> float:
     """Variance of the Laplacian on the small grayscale copy (the quality gate's sharpness)."""
     return float(cv2.Laplacian(_small_gray(frame, max_side), cv2.CV_64F).var())
 
@@ -55,7 +48,10 @@ def compute_frame_quality(
     previous_frame: Optional[np.ndarray] = None,
     min_sharpness: float = 500.0,
     max_frame_diff: float = 30.0,
-    max_side: int = 320,
+    max_side: int = QUALITY_MAX_SIDE,
+    *,
+    gray: Optional[np.ndarray] = None,
+    previous_gray: Optional[np.ndarray] = None,
 ) -> FrameQuality:
     """Return simple, observable quality gates for a video frame.
 
@@ -65,15 +61,21 @@ def compute_frame_quality(
     than interpreted as probabilities: a blurred/rapidly changing frame is a
     poor place to initialise a cross-camera correspondence or trust a point
     track, even when a neural model reports high confidence.
+
+    ``gray`` / ``previous_gray`` are the frames' ``max_side`` grayscale copies
+    when the caller already has them (from the run's gray store); they are
+    the same values this function would compute from the frames.
     """
     if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
         return FrameQuality(valid=False, reason="frame_unreadable")
 
-    sharpness = _frame_sharpness(frame, max_side)
-    frame_diff = float("nan")
-    if previous_frame is not None and isinstance(previous_frame, np.ndarray) and previous_frame.size:
+    if gray is None:
         gray = _small_gray(frame, max_side)
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    frame_diff = float("nan")
+    if previous_gray is None and previous_frame is not None and isinstance(previous_frame, np.ndarray) and previous_frame.size:
         previous_gray = _small_gray(previous_frame, max_side)
+    if previous_gray is not None:
         if previous_gray.shape != gray.shape:
             previous_gray = cv2.resize(previous_gray, (gray.shape[1], gray.shape[0]), interpolation=cv2.INTER_AREA)
         frame_diff = float(cv2.absdiff(gray, previous_gray).mean())
@@ -95,7 +97,10 @@ def compute_head_motion(
     frame: Optional[np.ndarray],
     previous_frame: Optional[np.ndarray],
     config: Config,
-    max_side: int = 320,
+    max_side: int = QUALITY_MAX_SIDE,
+    *,
+    gray: Optional[np.ndarray] = None,
+    previous_gray: Optional[np.ndarray] = None,
 ) -> HeadMotionMetrics:
     """Estimate dominant scene-camera motion from adjacent frames.
 
@@ -104,24 +109,22 @@ def compute_head_motion(
     head/camera-motion interval.  The estimate is deliberately independent of
     the gaze point, so it cannot be made artificially stable by the gaze
     trajectory itself.
+
+    ``gray`` / ``previous_gray`` are the frames' ``max_side`` grayscale copies
+    when the caller already has them; a ``previous_gray`` stands in for an
+    unread ``previous_frame``.
     """
-    if frame is None or previous_frame is None or frame.size == 0 or previous_frame.size == 0:
-        return HeadMotionMetrics(valid=True if previous_frame is None else False, reason="" if previous_frame is None else "head_motion_frame_unreadable")
+    previous_present = previous_gray is not None or previous_frame is not None
+    previous_empty = previous_gray is None and previous_frame is not None and previous_frame.size == 0
+    if frame is None or not previous_present or frame.size == 0 or previous_empty:
+        return HeadMotionMetrics(
+            valid=not previous_present,
+            reason="" if not previous_present else "head_motion_frame_unreadable",
+        )
 
-    def to_small_gray(image: np.ndarray) -> np.ndarray:
-        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-        height, width = gray.shape[:2]
-        if max_side > 0 and max(height, width) > max_side:
-            scale = max_side / max(height, width)
-            gray = cv2.resize(
-                gray,
-                (max(1, int(round(width * scale))), max(1, int(round(height * scale)))),
-                interpolation=cv2.INTER_AREA,
-            )
-        return gray
-
-    previous_gray = to_small_gray(previous_frame)
-    current_gray = to_small_gray(frame)
+    if previous_gray is None:
+        previous_gray = _small_gray(previous_frame, max_side)
+    current_gray = gray if gray is not None else _small_gray(frame, max_side)
     if previous_gray.shape != current_gray.shape:
         current_gray = cv2.resize(current_gray, (previous_gray.shape[1], previous_gray.shape[0]), interpolation=cv2.INTER_AREA)
 
@@ -216,6 +219,9 @@ def assess_head_motion_at(
     motion_cache: dict[tuple[str, int], HeadMotionMetrics],
     frame: Optional[np.ndarray] = None,
     previous_frame: Optional[np.ndarray] = None,
+    *,
+    gray: Optional[np.ndarray] = None,
+    previous_gray: Optional[np.ndarray] = None,
 ) -> HeadMotionMetrics:
     """Estimate scene head motion once per frame and cache the scalar result."""
     key = (str(path), int(frame_index))
@@ -223,9 +229,9 @@ def assess_head_motion_at(
         return motion_cache[key]
     current = frame if frame is not None else read_frame_at(path, int(frame_index))
     previous = previous_frame
-    if previous is None and frame_index > 0:
+    if previous is None and previous_gray is None and frame_index > 0:
         previous = read_frame_at(path, int(frame_index) - 1)
-    metrics = compute_head_motion(current, previous, config)
+    metrics = compute_head_motion(current, previous, config, gray=gray, previous_gray=previous_gray)
     motion_cache[key] = metrics
     return metrics
 
@@ -325,6 +331,9 @@ def assess_frame_quality_at(
     quality_cache: dict[tuple[str, int], FrameQuality],
     frame: Optional[np.ndarray] = None,
     previous_frame: Optional[np.ndarray] = None,
+    *,
+    gray: Optional[np.ndarray] = None,
+    previous_gray: Optional[np.ndarray] = None,
 ) -> FrameQuality:
     """Assess one video frame while caching only the small quality result."""
     key = (str(path), int(frame_index))
@@ -332,13 +341,15 @@ def assess_frame_quality_at(
         return quality_cache[key]
     current = frame if frame is not None else read_frame_at(path, int(frame_index))
     previous = previous_frame
-    if previous is None and frame_index > 0:
+    if previous is None and previous_gray is None and frame_index > 0:
         previous = read_frame_at(path, int(frame_index) - 1)
     quality = compute_frame_quality(
         current,
         previous,
         min_sharpness=config.sharpness_threshold_by_path.get(str(path), config.keyframe_min_sharpness),
         max_frame_diff=config.keyframe_max_frame_diff,
+        gray=gray,
+        previous_gray=previous_gray,
     )
     quality_cache[key] = quality
     return quality
@@ -430,6 +441,7 @@ def scan_fixation_frame_quality(
     quality_cache = quality_cache if quality_cache is not None else {}
     motion_cache = motion_cache if motion_cache is not None else {}
     frame_cache = frame_cache if frame_cache is not None else {}
+    gray_store = active_gray_store()
     ordered = group.sort_values("timestamp")
     candidates_raw: list[dict[str, Any]] = []
     seen_pairs: set[tuple[int, int]] = set()
@@ -446,18 +458,32 @@ def scan_fixation_frame_quality(
         action_key = (str(action_meta.path), int(action_frame))
         scene_needs_previous = scene_frame > 0 and (scene_key not in quality_cache or scene_key not in motion_cache)
         action_needs_previous = action_frame > 0 and action_key not in quality_cache
+        # The run's gray store already holds the small grayscale copies of
+        # frames the reader decoded; the previous full frame is then not read.
+        scene_previous_gray = (
+            gray_store.quality(str(scene_meta.path), scene_frame - 1)
+            if gray_store is not None and scene_needs_previous
+            else None
+        )
+        action_previous_gray = (
+            gray_store.quality(str(action_meta.path), action_frame - 1)
+            if gray_store is not None and action_needs_previous
+            else None
+        )
         scene_previous_image = (
             _cached_frame(scene_meta.path, scene_frame - 1, frame_cache, frame_readers)
-            if scene_needs_previous
+            if scene_needs_previous and scene_previous_gray is None
             else None
         )
         action_previous_image = (
             _cached_frame(action_meta.path, action_frame - 1, frame_cache, frame_readers)
-            if action_needs_previous
+            if action_needs_previous and action_previous_gray is None
             else None
         )
         scene_frame_image = _cached_frame(scene_meta.path, scene_frame, frame_cache, frame_readers)
         action_frame_image = _cached_frame(action_meta.path, action_frame, frame_cache, frame_readers)
+        scene_gray = gray_store.quality(str(scene_meta.path), scene_frame) if gray_store is not None else None
+        action_gray = gray_store.quality(str(action_meta.path), action_frame) if gray_store is not None else None
         scene_quality = assess_frame_quality_at(
             scene_meta.path,
             scene_frame,
@@ -465,6 +491,8 @@ def scan_fixation_frame_quality(
             quality_cache,
             frame=scene_frame_image,
             previous_frame=scene_previous_image,
+            gray=scene_gray,
+            previous_gray=scene_previous_gray,
         )
         action_quality = assess_frame_quality_at(
             action_meta.path,
@@ -473,6 +501,8 @@ def scan_fixation_frame_quality(
             quality_cache,
             frame=action_frame_image,
             previous_frame=action_previous_image,
+            gray=action_gray,
+            previous_gray=action_previous_gray,
         )
         if action_frame < 0 or action_frame >= action_meta.frame_count:
             action_quality = FrameQuality(valid=False, reason="action_frame_out_of_range")
@@ -485,6 +515,8 @@ def scan_fixation_frame_quality(
             motion_cache,
             frame=scene_frame_image,
             previous_frame=scene_previous_image,
+            gray=scene_gray,
+            previous_gray=scene_previous_gray,
         )
         if not gaze_valid:
             scene_quality = FrameQuality(

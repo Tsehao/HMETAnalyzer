@@ -7,7 +7,8 @@ from typing import Any
 
 from hmet_analyzer.app.theme.generated_tokens import COLORS
 from hmet_analyzer.app.theme.palette import AOI_DEFAULT
-from PySide6.QtCore import QCoreApplication
+from hmet_analyzer.app.viewmodels.derived_cache import IdentityCache
+from PySide6.QtCore import QCoreApplication, QObject, Signal
 
 _LIGHT = COLORS["light"]
 _EVENT_KINDS = {
@@ -24,6 +25,34 @@ _EVENT_KINDS = {
     "saccade_event": "saccade",
     "扫视": "saccade",
 }
+
+
+class LaneSet(QObject):
+    """Timeline lanes handed to ``TimelineLanes`` as a Python object.
+
+    A QML ``lanes: vm.timelineLanes`` binding converts every block dict to a
+    JavaScript value and back to Python on each rebuild; with thousands of
+    fixations that cost the GUI thread up to a second or more per rebuild (seen in
+    gui_stalls.log). The page binds ``laneSet: vm.timelineLaneSet`` instead and
+    the item reads :meth:`lanes` directly. ``set_lanes`` with the same list object
+    is a no-op, so re-emitted ``timelineChanged`` signals cost nothing.
+    """
+
+    changed = Signal()
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._lanes: list[dict[str, Any]] = []
+
+    def lanes(self) -> list[dict[str, Any]]:
+        return self._lanes
+
+    def set_lanes(self, lanes: list[dict[str, Any]] | None) -> None:
+        lanes = lanes if lanes is not None else []
+        if lanes is self._lanes:
+            return
+        self._lanes = lanes
+        self.changed.emit()
 
 
 def _val(item: Any, key: str, default: Any = None) -> Any:
@@ -57,8 +86,7 @@ def item_bounds_s(item: Any, *, time_scale: float = 1.0) -> tuple[float, float] 
     return None
 
 
-def build_event_lanes(events: Iterable[Any]) -> list[dict[str, Any]]:
-    """Build the fixed fixation, blink and saccade lanes, keeping point events."""
+def _build_event_blocks(events: Iterable[Any]) -> dict[str, list[list[float]]]:
     blocks: dict[str, list[list[float]]] = {"fixation": [], "blink": [], "saccade": []}
     for event in events:
         raw_kind = _val(event, "event_type") or _val(event, "kind") or ""
@@ -66,6 +94,26 @@ def build_event_lanes(events: Iterable[Any]) -> list[dict[str, Any]]:
         bounds = item_bounds_s(event)
         if kind is not None and bounds is not None and bounds[1] >= bounds[0]:
             blocks[kind].append([bounds[0], bounds[1]])
+    return blocks
+
+
+# Every page with a timeline rebuilt the same event tuple's blocks on the GUI
+# thread, several times per source switch. Callers replace a lane's ``blocks``
+# but never change the lists in place, so the lists can be shared.
+_EVENT_BLOCKS = IdentityCache(8)
+
+
+def event_blocks(events: Iterable[Any]) -> dict[str, list[list[float]]]:
+    """Fixation, blink and saccade blocks in seconds; built once per event tuple.
+
+    Safe to call from a worker thread to have them ready for the pages.
+    """
+    return _EVENT_BLOCKS.get_or_build(events, _build_event_blocks)
+
+
+def build_event_lanes(events: Iterable[Any]) -> list[dict[str, Any]]:
+    """Build the fixed fixation, blink and saccade lanes, keeping point events."""
+    blocks = event_blocks(events)
     return [
         {"name": QCoreApplication.translate("TimelineModel", "Fixation"), "color": _LIGHT["data-fixation"], "blocks": blocks["fixation"]},
         {"name": QCoreApplication.translate("TimelineModel", "Blink"), "color": _LIGHT["data-blink"], "blocks": blocks["blink"]},

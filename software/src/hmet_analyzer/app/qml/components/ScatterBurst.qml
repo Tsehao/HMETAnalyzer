@@ -13,7 +13,8 @@ import Theme
 Item {
     id: root
 
-    readonly property var dotColors: ["#1F2937", "#374151", "#6B7280", "#9CA3AF", "#CBD2DA"]
+    // Graphite by default; an action may tint its burst (confirm green, delete red).
+    property var dotColors: ["#1F2937", "#374151", "#6B7280", "#9CA3AF", "#CBD2DA"]
     property int _pending: 0
     // Bumped by clear(), so particles of an older burst never touch the counter.
     property int _gen: 0

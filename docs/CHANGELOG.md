@@ -4,6 +4,29 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
+## [0.1.7-beta] - 2026-12-03
+
+### Fixed
+
+- **Gaze on synced sources**: An analysis source built from a synced video placed each gaze sample with one straight-line time fit instead of the frame sync map that the Sync page uses. Near the end of a long recording the gaze could be several hundred frames off on the AOI and Epoch pages, and events were shifted the same way. The builder now looks up each sample's frame in the frame sync map and stops with a message if the map is missing or has changed. **Synced sources built with 0.1.6-beta or earlier must be rebuilt**; results computed from them (AOI mapping, AOI review, events) should be redone.
+- **GPS on synced sources**: GPS Epoch, Epoch Review and geofence epochs used the eye-tracker clock on a synced video, which runs about 5 s later in our recordings. They now convert GPS times to the synced video's time with the frame sync map. A synced source without the map gives no geofence epochs and says so, instead of wrong ones.
+- **Video stutter while loading**: On the AOI and Epoch pages, playback stuttered for several seconds when the rest of the gaze data was read in the background. That read now waits while a video is playing or a tip is open.
+- **Photo AOI**: Save AOI saved nothing and opening the editor could crash; both work again. The model check dialog closes when mapping starts, and after mapping a button opens Review.
+- **Page freezes**: Switching analysis sources, Epoch tabs and pages froze the window less. Timelines, gaze lookups and event blocks are prepared once and shared, and unchanged data is no longer sent again.
+
+### Changed
+
+- **Faster gaze transfer**: MASt3R now runs at FP16 and 384 px by default (512 px FP32 before). Each match takes about half the time, with the same accuracy in our tests, so a run makes about twice as many matches. Size and precision can be changed in Settings and on the Sync page; FP16 needs an NVIDIA GPU. Video frames are no longer decoded several times during tracking.
+- **Synced gaze display**: Inside fixations the synced gaze point is steadied, and a single empty frame shows the previous point. Samples that need review are drawn normally and marked by a "Needs review" lane.
+- **Run Monitor**: Shows this launch's run history and a terminal with the program log, which can be exported as a `.log` file.
+- **Offline maps**: Settings > Storage imports `.mbtiles` files and explains where to get offline map data. Each imported map can be marked as satellite or street map.
+- **Uninstall**: The uninstaller removes the downloaded tools, runtime and models, and asks before deleting your settings and user data.
+- **Documents**: CHANGELOG, CONTRIBUTING, SECURITY and THIRD_PARTY_NOTICES moved into `docs/`.
+
+### Added
+
+- **Photo AOI tips**: Both steps of the Photo AOI dialog have step-by-step tips on naming the AOI, choosing photos and marking the object with SAM2.
+
 ## [0.1.6-beta] - 2026-12-02
 
 ### Added

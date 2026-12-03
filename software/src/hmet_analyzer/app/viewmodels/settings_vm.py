@@ -22,10 +22,12 @@ from hmet_analyzer.app.i18n.language import normalize_language
 from hmet_analyzer.app.qml.engine import set_reduce_motion
 from hmet_analyzer.app.viewmodels import _download_catalogue as catalogue
 from hmet_analyzer.app.viewmodels._base import PageViewModel
+from hmet_analyzer.app.widgets.gps_map_tiles import managed_basemap_directory
+from hmet_analyzer.application.services import basemap_library
 from hmet_analyzer.app.viewmodels._guide_context import guide_context
 from hmet_analyzer.app.viewmodels._onboarding import onboarding_switch
 from hmet_analyzer.app.viewmodels.guide.setup import SETUP_SETTINGS_KEY, SETUP_WELCOME_KEY
-from hmet_analyzer.version import APP_VERSION, app_version_display
+from hmet_analyzer.version import APP_RELEASE_DATE, APP_VERSION, app_version_display
 from hmet_analyzer.application.core_text import translate_core
 from hmet_analyzer.application.dto.app_preferences import (
     AOI_DEFAULT_COVERAGE_MODE,
@@ -38,6 +40,10 @@ from hmet_analyzer.application.dto.app_preferences import (
     SYNC_DEFAULT_MAPPING_PHASE,
     SYNC_DEFAULT_OUTPUT_PROFILE,
     SYNC_DEFAULT_RANSAC_THRESHOLD_NORM,
+    SYNC_DEFAULT_MAST3R_INPUT_SIZE,
+    SYNC_DEFAULT_MAST3R_PRECISION,
+    SYNC_MAST3R_INPUT_SIZES,
+    SYNC_MAST3R_PRECISIONS,
 )
 from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
@@ -478,7 +484,7 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
 
 _DEFAULT_ABOUT_CORE: dict[str, Any] = {
     "engine_name": "HeadGaze Engine v01",
-    "package_version": "1.0.0",
+    "package_version": "1.1.0",
     "api_version": "v1",
     "native_available": False,
     "native_version": "NumPy reference fallback",
@@ -502,6 +508,12 @@ _DEFAULT_ABOUT_CORE: dict[str, Any] = {
             "version": "1.0.0",
             "vendor": "Sol Glasses",
         },
+        {
+            "id": "mindlink",
+            "name": "MindLink (AdHawk)",
+            "version": "1.0.0",
+            "vendor": "AdHawk",
+        },
     ],
     "preprocessing_methods": [
         {"stage": "validity", "id": "gaze_valid", "name": "Gaze validity flag", "version": "1.0.0", "status": "Active"},
@@ -514,13 +526,6 @@ _DEFAULT_ABOUT_CORE: dict[str, Any] = {
         {"stage": "interpolation", "id": "cubic_spline", "name": "Cubic spline", "version": "2.0.0", "status": "Active"},
     ],
     "event_detectors": [
-        {
-            "id": "ivt_spatial",
-            "name": "2D Spatial Velocity I-VT Detector",
-            "version": "1.0.0",
-            "kind": "algorithm",
-            "events": "fixation, saccade",
-        },
         {
             "id": "ivt_angular",
             "name": "3D Angular Velocity I-VT Detector",
@@ -535,13 +540,6 @@ _DEFAULT_ABOUT_CORE: dict[str, Any] = {
             "kind": "converter",
             "events": "fixation, saccade, blink (ais-explicit-blink-onset/v1, ais-valid-closed-state-blink/v1)",
         },
-        {
-            "id": "idt_dispersion",
-            "name": "I-DT Dispersion Threshold (Plugin Entry Point)",
-            "version": "entry-point",
-            "kind": "plugin",
-            "events": "fixation, saccade (hmet_analyzer.event_detectors)",
-        },
     ],
     "pretrained_yolo_models": [
         {
@@ -554,6 +552,36 @@ _DEFAULT_ABOUT_CORE: dict[str, Any] = {
         },
     ],
 }
+
+def _windows_build() -> int:
+    try:
+        return int(platform.version().split(".")[2])
+    except (IndexError, ValueError):
+        return 0
+
+
+def _os_display_name() -> str:
+    """OS name and release; Windows 11 still reports release "10", so use its build."""
+    system = platform.system()
+    release = platform.release()
+    if system == "Windows":
+        build = _windows_build()
+        if release == "10" and build >= 22000:
+            release = "11"
+        if build:
+            return f"Windows {release} (build {build}, {platform.machine()})"
+    return f"{system} {release} ({platform.machine()})"
+
+
+def _platform_detail() -> str:
+    """``platform.platform()`` with the Windows 11 release corrected."""
+    text = platform.platform()
+    if platform.system() == "Windows" and _windows_build() >= 22000:
+        text = text.replace("Windows-10-", "Windows-11-", 1)
+    return text
+
+
+_HIDDEN_ABOUT_DETECTORS = frozenset({"ivt_spatial", "idt_dispersion"})
 
 _VISION_SYNC_MODELS: list[dict[str, str]] = [
     {
@@ -586,7 +614,7 @@ _VISION_AOI_BASE_MODELS: list[dict[str, str]] = [
     {
         "name": "SAM 2 (Meta)",
         "arch": "SAM 2.1 Hiera Tiny",
-        "revision": "sam2.1_hiera_tiny",
+        "revision": "rev 2b90b9f5",
         "checkpoint": "sam2.1_hiera_tiny.pt",
         "role": QT_TRANSLATE_NOOP("SettingsViewModel", "Interactive Frame & Photo AOI segmentation"),
         "license": "Apache-2.0",
@@ -594,7 +622,7 @@ _VISION_AOI_BASE_MODELS: list[dict[str, str]] = [
     {
         "name": "DINOv2 (Meta)",
         "arch": "ViT-B/14 Pretrained",
-        "revision": "dinov2_vitb14",
+        "revision": "rev 7764ea0f",
         "checkpoint": "dinov2_vitb14_pretrain.pth",
         "role": QT_TRANSLATE_NOOP("SettingsViewModel", "AOI Mapping V3 visual feature similarity & localization"),
         "license": "Apache-2.0 / CC BY-NC 4.0",
@@ -616,19 +644,19 @@ _VISION_AOI_BASE_MODELS: list[dict[str, str]] = [
         "license": "MIT",
     },
     {
-        "name": "XMem",
-        "arch": "Atkinson-Shiffrin Memory VOS",
-        "revision": "XMem v1",
-        "checkpoint": "XMem.pth (optional inference source)",
-        "role": QT_TRANSLATE_NOOP("SettingsViewModel", "Long-term video object segmentation"),
-        "license": "MIT / Pending confirmation",
-    },
-    {
         "name": "YOLO26n-seg (Ultralytics)",
         "arch": "YOLO26n Instance Segmentation",
-        "revision": "ultralytics >= 8.4.160",
+        "revision": "ultralytics 8.4.193 · rev 0056e6ce",
         "checkpoint": "yolo26n-seg.pt",
         "role": QT_TRANSLATE_NOOP("SettingsViewModel", "AOI Mapping V3 object mask proposal & segmentation"),
+        "license": "AGPL-3.0",
+    },
+    {
+        "name": "Photo-trained YOLO",
+        "arch": "YOLO26n-seg fine-tuned on Photo AOIs",
+        "revision": "photo-yolo-1 · ultralytics 8.4.193",
+        "checkpoint": QT_TRANSLATE_NOOP("SettingsViewModel", "Trained per project from yolo26n-seg.pt"),
+        "role": QT_TRANSLATE_NOOP("SettingsViewModel", "Photo AOI masks found in the scene video"),
         "license": "AGPL-3.0",
     },
 ]
@@ -642,7 +670,7 @@ _BIBTEX_CITATION = (
     "  author  = {Huang, Tsehao},\n"
     "  title   = {{HMET Analyzer}},\n"
     f"  version = {{{APP_VERSION}}},\n"
-    "  date    = {2026-10-31},\n"
+    f"  date    = {{{APP_RELEASE_DATE}}},\n"
     "  url     = {https://github.com/Tsehao/HMETAnalyzer},\n"
     "  license = {PolyForm-Noncommercial-1.0.0}\n"
     "}"
@@ -669,10 +697,12 @@ def _repo_root_candidates() -> tuple[Path, ...]:
 def _find_repo_doc(doc_name: str) -> Path | None:
     if doc_name not in _ALLOWED_REPO_DOCS:
         return None
+    # The installed app keeps these beside the executable; a source checkout keeps
+    # THIRD_PARTY_NOTICES.md in docs/ (LICENSE and CITATION.cff stay at the root).
     for root in _repo_root_candidates():
-        candidate = root / doc_name
-        if candidate.is_file():
-            return candidate
+        for candidate in (root / doc_name, root / "docs" / doc_name):
+            if candidate.is_file():
+                return candidate
     return None
 
 
@@ -697,6 +727,10 @@ class SettingsViewModel(PageViewModel):
     hardwareSnapshotReady = Signal(object)
     # Background check -> GUI thread: report (or None) and error text.
     _hardwareRefreshDone = Signal(object, str)
+    basemapsChanged = Signal()
+    # Worker -> GUI thread: (imported BasemapInfo list, [(file name, reason)]).
+    _basemapImportDone = Signal(object, object)
+    _basemapImportProgress = Signal(str, int, int)
     modelsChanged = Signal()
     aboutChanged = Signal()
     onboardingChanged = Signal()
@@ -766,6 +800,14 @@ class SettingsViewModel(PageViewModel):
         self._default_export_root = ""
         self._log_location = ""
         self._basemap_library = ""
+        self._basemap_items: list[dict[str, Any]] = []
+        self._basemap_busy = False
+        self._basemap_status = ""
+        self._basemap_status_error = False
+        self._basemap_progress = 0.0
+        self._basemapImportDone.connect(self._on_basemap_import_done)
+        self._basemapImportProgress.connect(self._on_basemap_import_progress)
+        self.refreshBasemaps()
 
         # Interface — AppLanguage codes ("zh_CN" / "en"), same as the saved preference.
         self._language = normalize_language(getattr(language_manager, "language", None)).value
@@ -782,6 +824,8 @@ class SettingsViewModel(PageViewModel):
         self._sync_mapping_mode = SYNC_DEFAULT_MAPPING_MODE
         self._sync_output_profile = SYNC_DEFAULT_OUTPUT_PROFILE
         self._sync_ransac_threshold = f"{SYNC_DEFAULT_RANSAC_THRESHOLD_NORM:.3f}"
+        self._sync_mast3r_input_size = SYNC_DEFAULT_MAST3R_INPUT_SIZE
+        self._sync_mast3r_precision = SYNC_DEFAULT_MAST3R_PRECISION
 
         # AOI mapping defaults
         self._aoi_coverage_mode = AOI_DEFAULT_COVERAGE_MODE
@@ -895,7 +939,7 @@ class SettingsViewModel(PageViewModel):
 
     def _default_hardware_items(self) -> list[dict[str, str]]:
         return [
-            {"label": "CPU", "value": platform.processor() or platform.machine() or self.tr("Unknown"), "status": "ok", "detail": platform.platform()},
+            {"label": "CPU", "value": platform.processor() or platform.machine() or self.tr("Unknown"), "status": "ok", "detail": _platform_detail()},
             {"label": self.tr("System RAM"), "value": self.tr("Not probed yet"), "status": "neutral", "detail": ""},
             {"label": "GPU", "value": self.tr("Not probed yet"), "status": "neutral", "detail": ""},
             {"label": "PyTorch", "value": _pkg_version("torch") or self.tr("Not inspected"), "status": "ok" if _pkg_version("torch") else "neutral", "detail": ""},
@@ -949,6 +993,14 @@ class SettingsViewModel(PageViewModel):
                 sync, "local_homography_ransac_threshold_norm", SYNC_DEFAULT_RANSAC_THRESHOLD_NORM
             )
             self._sync_ransac_threshold = f"{float(ransac):.3f}"
+            self._sync_mast3r_input_size = int(
+                getattr(sync, "mast3r_input_size", SYNC_DEFAULT_MAST3R_INPUT_SIZE)
+                or SYNC_DEFAULT_MAST3R_INPUT_SIZE
+            )
+            self._sync_mast3r_precision = str(
+                getattr(sync, "mast3r_precision", SYNC_DEFAULT_MAST3R_PRECISION)
+                or SYNC_DEFAULT_MAST3R_PRECISION
+            )
 
         aoi = getattr(draft, "aoi", None)
         if aoi is not None:
@@ -1211,7 +1263,7 @@ class SettingsViewModel(PageViewModel):
             self._gpu_tier = self.tr("High VRAM tier") if cuda else self.tr("CPU mode")
             self._hardware_probed_at = str(getattr(report, "probed_at_utc", "") or "")
             self._hardware_items = [
-                {"label": "CPU", "value": platform.processor() or platform.machine() or self.tr("Unknown"), "status": "ok", "detail": platform.platform()},
+                {"label": "CPU", "value": platform.processor() or platform.machine() or self.tr("Unknown"), "status": "ok", "detail": _platform_detail()},
                 {"label": "GPU", "value": gpu, "status": "ok" if cuda else "unavailable", "detail": self.tr("CUDA enabled") if cuda else self.tr("CPU fallback")},
                 {"label": self.tr("CUDA runtime"), "value": self.tr("Available") if cuda else self.tr("Unavailable"), "status": "ok" if cuda else "unavailable", "detail": ""},
                 {"label": "PyTorch", "value": _pkg_version("torch") or self.tr("Installed"), "status": "ok", "detail": ""},
@@ -1253,7 +1305,7 @@ class SettingsViewModel(PageViewModel):
         self._hardware_summary = f"{gpu_name} · {vram_text}"
         self._hardware_probed_at = probed_at
         self._hardware_items = [
-            {"label": "CPU", "value": platform.processor() or platform.machine() or "x86_64", "status": "ok", "detail": platform.platform()},
+            {"label": "CPU", "value": platform.processor() or platform.machine() or "x86_64", "status": "ok", "detail": _platform_detail()},
             {"label": self.tr("System RAM (Total / Free)"), "value": "64.00 GiB / 41.25 GiB", "status": "ok", "detail": self.tr("Dynamic snapshot")},
             {"label": "GPU", "value": gpu_name, "status": "ok" if cuda_available else "unavailable", "detail": self.tr("Driver {driver}").format(driver=driver)},
             {"label": self.tr("VRAM (Total / Free)"), "value": vram_text, "status": "ok" if cuda_available else "unavailable", "detail": "nvidia-smi"},
@@ -1484,6 +1536,34 @@ class SettingsViewModel(PageViewModel):
                 self._update_sync(local_homography_ransac_threshold_norm=num)
             except ValueError:
                 pass
+            self.settingsChanged.emit()
+
+    @Property(int, notify=settingsChanged)
+    def syncMast3rInputSize(self) -> int:
+        return self._sync_mast3r_input_size
+
+    @syncMast3rInputSize.setter
+    def syncMast3rInputSize(self, value: int) -> None:
+        size = int(value)
+        if size not in SYNC_MAST3R_INPUT_SIZES:
+            return
+        if self._sync_mast3r_input_size != size:
+            self._sync_mast3r_input_size = size
+            self._update_sync(mast3r_input_size=size)
+            self.settingsChanged.emit()
+
+    @Property(str, notify=settingsChanged)
+    def syncMast3rPrecision(self) -> str:
+        return self._sync_mast3r_precision
+
+    @syncMast3rPrecision.setter
+    def syncMast3rPrecision(self, value: str) -> None:
+        precision = str(value or "").strip().lower()
+        if precision not in SYNC_MAST3R_PRECISIONS:
+            return
+        if self._sync_mast3r_precision != precision:
+            self._sync_mast3r_precision = precision
+            self._update_sync(mast3r_precision=precision)
             self.settingsChanged.emit()
 
     # ------------------------------------------------------------------
@@ -1942,7 +2022,7 @@ class SettingsViewModel(PageViewModel):
         return {
             "appName": "HMET Analyzer",
             "appVersion": app_version_display(with_v=True),
-            "releaseDate": "2026-10-31",
+            "releaseDate": APP_RELEASE_DATE,
             "engineName": str(core.get("engine_name", "HeadGaze Engine v01")),
             "engineVersion": f"v{core.get('package_version', '1.0.0')} · API {core.get('api_version', 'v1')}",
             "nativeAvailable": native_avail,
@@ -1972,7 +2052,7 @@ class SettingsViewModel(PageViewModel):
         cuda_val = (
             cuda_hw["value"]
             if cuda_hw
-            else (self.tr("Available") if self._cuda_available else ("CUDA 12.1" if "+cu" in torch_val else self.tr("CPU / Not probed")))
+            else (self.tr("Available") if self._cuda_available else (self.tr("CUDA build, not probed") if "+cu" in torch_val else self.tr("CPU / Not probed")))
         )
         ffmpeg_val = (
             ffmpeg_hw["value"]
@@ -1985,7 +2065,7 @@ class SettingsViewModel(PageViewModel):
             {"label": "PyTorch", "value": torch_val},
             {"label": "CUDA", "value": cuda_val},
             {"label": "FFmpeg", "value": ffmpeg_val},
-            {"label": self.tr("Operating System"), "value": f"{platform.system()} {platform.release()} ({platform.machine()})"},
+            {"label": self.tr("Operating System"), "value": _os_display_name()},
         ]
 
     @Property("QVariantList", notify=aboutChanged)
@@ -1998,7 +2078,16 @@ class SettingsViewModel(PageViewModel):
 
     @Property("QVariantList", notify=aboutChanged)
     def aboutEventDetectors(self) -> list[dict[str, str]]:
-        return list(self._about_core().get("event_detectors", ()))
+        # Core still registers the 2D (pixel) I-VT so old runs open, but the app no longer
+        # offers it; Core also reports the vendor converter twice (registry entry plus the
+        # detailed one). Show what a user can run, once each.
+        rows = [
+            dict(item) for item in self._about_core().get("event_detectors", ())
+            if str(item.get("id", "")) not in _HIDDEN_ABOUT_DETECTORS
+        ]
+        if any(row.get("id") == "vendor_native_converter" for row in rows):
+            rows = [row for row in rows if row.get("id") != "vendor"]
+        return rows
 
     @Property("QVariantList", notify=aboutChanged)
     def aboutVisionSyncModels(self) -> list[dict[str, str]]:
@@ -2019,7 +2108,8 @@ class SettingsViewModel(PageViewModel):
                 }
             )
         return [
-            {**item, "role": self.tr(item["role"])} for item in _VISION_AOI_BASE_MODELS
+            {**item, "role": self.tr(item["role"]), "checkpoint": self.tr(item["checkpoint"])}
+            for item in _VISION_AOI_BASE_MODELS
         ] + yolo_entries
 
     @Property(str, notify=aboutChanged)
@@ -2078,6 +2168,173 @@ class SettingsViewModel(PageViewModel):
         )
         if d:
             self.logLocation = d
+
+    # -- Imported GPS basemaps -------------------------------------------------
+    @Property("QVariantList", notify=basemapsChanged)
+    def basemapItems(self) -> list:
+        return list(self._basemap_items)
+
+    @Property(bool, notify=basemapsChanged)
+    def basemapBusy(self) -> bool:
+        return self._basemap_busy
+
+    @Property(str, notify=basemapsChanged)
+    def basemapStatus(self) -> str:
+        return self._basemap_status
+
+    @Property(bool, notify=basemapsChanged)
+    def basemapStatusError(self) -> bool:
+        return self._basemap_status_error
+
+    @Property(float, notify=basemapsChanged)
+    def basemapProgress(self) -> float:
+        return self._basemap_progress
+
+    @Property(str, constant=True)
+    def basemapFolder(self) -> str:
+        return str(managed_basemap_directory())
+
+    def _basemap_reason_text(self, reason: str) -> str:
+        texts = {
+            "not_mbtiles": self.tr("not an MBTiles file"),
+            "vector": self.tr("vector tiles are not supported; use a raster (PNG/JPEG/WebP) MBTiles file"),
+            "format": self.tr("unsupported tile format"),
+            "empty": self.tr("the file has no tiles"),
+            "unreadable": self.tr("the file cannot be read"),
+            "missing": self.tr("the file no longer exists"),
+            "cancelled": self.tr("cancelled"),
+            "disk": self.tr("not enough disk space or the folder cannot be written"),
+        }
+        return texts.get(reason, reason)
+
+    @staticmethod
+    def _basemap_row(info: Any) -> dict[str, Any]:
+        bounds = info.bounds
+        area = (
+            f"{bounds[1]:.2f}°–{bounds[3]:.2f}° N, {bounds[0]:.2f}°–{bounds[2]:.2f}° E"
+            if bounds
+            else ""
+        )
+        size_mb = info.size_bytes / (1024 * 1024)
+        size = f"{size_mb / 1024:.1f} GB" if size_mb >= 1024 else f"{size_mb:.0f} MB"
+        return {
+            "fileName": info.file_name,
+            "name": info.name,
+            "mapType": info.map_type,
+            "zoom": f"z{info.min_zoom}–{info.max_zoom}",
+            "area": area,
+            "size": size,
+        }
+
+    @Slot()
+    def refreshBasemaps(self) -> None:
+        if self._basemap_busy:
+            return
+        self._basemap_items = [
+            self._basemap_row(info) for info in basemap_library.list_basemaps(managed_basemap_directory())
+        ]
+        self.basemapsChanged.emit()
+
+    @Slot()
+    def importBasemaps(self) -> None:
+        """Pick MBTiles files and copy them into the app's basemap folder in the background."""
+        if self._basemap_busy:
+            return
+        files, _ = QFileDialog.getOpenFileNames(
+            None,
+            self.tr("Import GPS basemap files"),
+            "",
+            self.tr("MBTiles basemaps (*.mbtiles)"),
+        )
+        if not files:
+            return
+        folder = managed_basemap_directory()
+        self._basemap_busy = True
+        self._basemap_progress = 0.0
+        self._basemap_status = self.tr("Importing…")
+        self._basemap_status_error = False
+        self.basemapsChanged.emit()
+
+        def work() -> None:
+            imported: list[Any] = []
+            failed: list[tuple[str, str]] = []
+            for path in files:
+                name = Path(path).name
+                try:
+                    imported.append(
+                        basemap_library.import_basemap(
+                            path,
+                            folder,
+                            progress=lambda done, total, n=name: self._basemapImportProgress.emit(n, done, total),
+                        )
+                    )
+                except basemap_library.BasemapError as error:
+                    failed.append((name, error.reason))
+                except OSError:
+                    failed.append((name, "disk"))
+            self._basemapImportDone.emit(imported, failed)
+
+        threading.Thread(target=work, name="hmet-basemap-import", daemon=True).start()
+
+    def _on_basemap_import_progress(self, name: str, done: int, total: int) -> None:
+        self._basemap_progress = (done / total) if total else 0.0
+        self._basemap_status = self.tr("Importing {name}… {percent}%").format(
+            name=name, percent=int(self._basemap_progress * 100)
+        )
+        self.basemapsChanged.emit()
+
+    def _on_basemap_import_done(self, imported: Any, failed: Any) -> None:
+        self._basemap_busy = False
+        self._basemap_progress = 0.0
+        parts: list[str] = []
+        if imported:
+            parts.append(self.tr("Imported {count} basemap(s).").format(count=len(imported)))
+        for name, reason in failed or ():
+            parts.append(
+                self.tr("{name} was not imported: {reason}.").format(
+                    name=name, reason=self._basemap_reason_text(str(reason))
+                )
+            )
+        self._basemap_status = " ".join(parts)
+        self._basemap_status_error = bool(failed)
+        self.refreshBasemaps()
+
+    @Slot(str)
+    def removeBasemap(self, file_name: str) -> None:
+        if self._basemap_busy:
+            return
+        try:
+            removed = basemap_library.remove_basemap(managed_basemap_directory(), file_name)
+        except OSError:
+            removed = False
+        if removed:
+            self._basemap_status = self.tr("Removed {name}.").format(name=file_name)
+            self._basemap_status_error = False
+        else:
+            self._basemap_status = self.tr(
+                "{name} could not be removed. Close the GPS Epoch page if it is showing this map, then try again."
+            ).format(name=file_name)
+            self._basemap_status_error = True
+        self.refreshBasemaps()
+
+    @Slot(str, str)
+    def setBasemapType(self, file_name: str, map_type: str) -> None:
+        if self._basemap_busy:
+            return
+        try:
+            basemap_library.set_map_type(managed_basemap_directory(), file_name, map_type)
+        except (basemap_library.BasemapError, OSError):
+            self._basemap_status = self.tr(
+                "{name} could not be changed. Close the GPS Epoch page if it is showing this map, then try again."
+            ).format(name=file_name)
+            self._basemap_status_error = True
+        self.refreshBasemaps()
+
+    @Slot()
+    def openBasemapFolder(self) -> None:
+        folder = managed_basemap_directory()
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     @Slot()
     def browseBasemapLibrary(self) -> None:
@@ -2509,6 +2766,8 @@ class SettingsViewModel(PageViewModel):
             self._sync_mapping_mode = SYNC_DEFAULT_MAPPING_MODE
             self._sync_output_profile = SYNC_DEFAULT_OUTPUT_PROFILE
             self._sync_ransac_threshold = f"{SYNC_DEFAULT_RANSAC_THRESHOLD_NORM:.3f}"
+            self._sync_mast3r_input_size = SYNC_DEFAULT_MAST3R_INPUT_SIZE
+            self._sync_mast3r_precision = SYNC_DEFAULT_MAST3R_PRECISION
         elif group == "aoi":
             self._aoi_coverage_mode = AOI_DEFAULT_COVERAGE_MODE
             self._aoi_shortlist_max = AOI_DEFAULT_SHORTLIST_MAX_PER_FRAME

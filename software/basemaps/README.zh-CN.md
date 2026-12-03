@@ -55,4 +55,4 @@ python software\scripts\maintenance\prepare_basemaps.py --road-zip 图块.zip --
 - 卫星影像（EOX）：CC BY-NC-SA 4.0，仅限非商业，署名为 “EOxCloudless, EOX IT Services GmbH（Contains modified Copernicus Sentinel data）”，衍生地图包需以相同方式共享。
 - 道路数据（OpenStreetMap）：ODbL 1.0，需保留 “© OpenStreetMap contributors”。
 
-汇总见 [THIRD_PARTY_NOTICES.zh-CN.md](../../THIRD_PARTY_NOTICES.zh-CN.md)。
+汇总见 [THIRD_PARTY_NOTICES.zh-CN.md](../../docs/THIRD_PARTY_NOTICES.zh-CN.md)。

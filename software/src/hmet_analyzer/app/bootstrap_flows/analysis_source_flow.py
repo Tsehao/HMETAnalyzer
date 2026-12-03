@@ -17,13 +17,17 @@ import numpy as np
 
 from PySide6.QtCore import QTimer
 
+from hmet_analyzer.app import foreground_activity
 from hmet_analyzer.app.controllers.epoch_labeling_controller import EpochLabelingController
 from hmet_analyzer.app.navigation.route_ids import PrimaryRoute
 from hmet_analyzer.app.pages.analysis.analysis_pages import AnalysisPage
+from hmet_analyzer.app.viewmodels.derived_cache import gaze_index
+from hmet_analyzer.app.viewmodels.timeline_model import event_blocks
 from hmet_analyzer.app.workers.task_runner import TaskRunner
 from hmet_analyzer.application.dto.review import EventItemView, GazeSampleView
 from hmet_analyzer.application.dto.common import TaskState
 from hmet_analyzer.application.errors import UserError
+from hmet_analyzer.application.gaze_display import fixation_key, review_blocks, smoothed_fixation_points
 from hmet_analyzer.infrastructure.logging.logger import log_event
 from hmet_analyzer.infrastructure.observability.review_playback_perf import ReviewPlaybackMetrics
 
@@ -48,6 +52,14 @@ _NEAR_GAZE_FRAME_COUNT = 600
 # page down while it is still opening, so it starts a moment later.
 _LARGE_GAZE_SAMPLE_COUNT = 10_000
 _LARGE_GAZE_DELAY_MS = 500
+# A tour or a playing video holds the gaze tail read back; how often to look again.
+_TAIL_BUSY_RETRY_MS = 500
+# The players whose playback the gaze tail read waits for.
+_PLAYER_ATTRS = (
+    "aoi_frame_controller",
+    "epoch_labeling_controller",
+    "gps_epoch_controller",
+)
 
 
 class AnalysisSourceFlowMixin:
@@ -466,6 +478,13 @@ class AnalysisSourceFlowMixin:
             return None  # The workspace is already closed.
         return AnalysisPage(index) if index in _GAZE_PAGES else None
 
+    def _video_is_playing(self) -> bool:
+        """Whether any page's video is playing."""
+        for name in _PLAYER_ATTRS:
+            if bool(getattr(getattr(self, name, None), "is_playing", False)):
+                return True
+        return False
+
     def _gaze_player(self, page: AnalysisPage):
         """Return the video player shown on one gaze page."""
         if page in _AOI_GAZE_PAGES:
@@ -748,6 +767,8 @@ class AnalysisSourceFlowMixin:
 
         def _gaze_views(rows, fallback_rows=()):
             samples: list[GazeSampleView] = []
+            # Fixation of each sample (None outside fixations), for the display-only steadying below.
+            sample_fixations: list[str | None] = []
 
             def _flag(value: Any, default: bool = False) -> bool:
                 if value is None:
@@ -824,6 +845,12 @@ class AnalysisSourceFlowMixin:
                     )
                 except (TypeError, ValueError):
                     sample_id = None
+                event_type = str(row.get("event_type") or "fixation").casefold()
+                sample_fixations.append(
+                    None
+                    if synthetic or _flag(row.get("display_only", False)) or event_type != "fixation"
+                    else fixation_key(row.get("transfer_fixation_id", row.get("fixation_id")))
+                )
                 samples.append(
                     GazeSampleView(
                         sample_id=sample_id,
@@ -883,7 +910,18 @@ class AnalysisSourceFlowMixin:
                     )
                 )
             if samples or rows:
-                return tuple(samples)
+                # Display only: steady the drawn point inside each fixation (the
+                # stored results used for AOI mapping and statistics are unchanged).
+                steadied = smoothed_fixation_points(
+                    range(len(samples)),
+                    key=lambda i: sample_fixations[i],
+                    xy=lambda i: (samples[i].x_px, samples[i].y_px),
+                    order=lambda i: (samples[i].timestamp_ms, samples[i].sample_id or 0),
+                )
+                return tuple(
+                    sample if point is None else replace(sample, x_px=point[0], y_px=point[1])
+                    for sample, point in zip(samples, steadied)
+                )
             # A transfer without sample rows still has one usable fixation
             # centroid per event.  Preserve the previous fallback, but keep
             # it in this small gaze task rather than delaying the full gaze
@@ -1014,6 +1052,8 @@ class AnalysisSourceFlowMixin:
                     project_id, recording_id, source.source_id
                 )
                 event_views = _event_views(event_rows)
+                # The pages' timeline blocks, built here and not on the GUI thread.
+                event_blocks(event_views)
                 fixation_tuple = tuple(fixation_rows)
                 _log_context_read(
                     source,
@@ -1073,6 +1113,10 @@ class AnalysisSourceFlowMixin:
                     frame_count=count,
                 )
                 rows_count = len(gaze_rows or ())
+                if not _overlay_request_is_current():
+                    # Another source was chosen during the read; its result is
+                    # discarded, so skip the Python conversion of every row.
+                    return source, (), start, count or 0, ()
                 gaze_samples = _gaze_views(gaze_rows)
                 # AOI and Review consume real gaze samples plus the source's
                 # bounded display-only gap fill.  A fixation centroid has no
@@ -1264,14 +1308,20 @@ class AnalysisSourceFlowMixin:
         ):
             """Worker: read one gaze window and pre-merge it off the GUI thread."""
             payload = read_gaze_overlay(start_frame_index, frame_count)
+            if not _overlay_request_is_current():
+                return payload, None, None  # discarded on arrival
             try:
                 merged = _compute_merged_gaze_samples(payload[0].source_id, payload[1], base)
             except Exception:
                 merged = None  # the GUI thread falls back to merging itself
-            return payload, merged
+            if merged is not None:
+                # The AOI pages' time lookup, built here and not on the GUI thread.
+                gaze_index(merged)
+            blocks = review_blocks(merged) if merged is not None else None
+            return payload, merged, blocks
 
         def loaded_gaze(_task_id: str, result) -> None:
-            payload, premerged = result
+            payload, premerged, *rest = result
             if not _overlay_request_is_current():
                 _log_analysis_overlay_event(
                     "analysis_source_overlay.result_discarded_stale",
@@ -1290,6 +1340,17 @@ class AnalysisSourceFlowMixin:
             self._analysis_source_gaze_samples[
                 (str(project_id), str(recording_id), str(source.source_id))
             ] = merged_samples
+            if source.kind == "synced_external":
+                # Review status of synced gaze is shown as a timeline lane only.
+                blocks = rest[0] if rest and rest[0] is not None else review_blocks(merged_samples)
+                for page in (
+                    self.analysis_workspace.aoi_page,
+                    getattr(self.analysis_workspace, "epoch_labeling_page", None),
+                    getattr(self.analysis_workspace, "gps_epoch_page", None),
+                    getattr(self.analysis_workspace, "epoch_review_page", None),
+                ):
+                    if page is not None and hasattr(page, "set_review_blocks"):
+                        page.set_review_blocks(source.source_id, blocks)
             # An empty optional gaze window must not clear an already visible
             # source overlay (and should not create a useless Qt repaint).
             # Context/events are delivered independently below.  Only the small
@@ -1339,6 +1400,15 @@ class AnalysisSourceFlowMixin:
                         # the stale request can finish its bookkeeping.
                         _finish_overlay_part("gaze_tail")
                         return
+                    if foreground_activity.is_busy() or self._video_is_playing():
+                        # A tour is open or a video is playing. The read holds
+                        # the interpreter lock for about 9 s (150k rows), so
+                        # tour steps froze and playback stuttered from about a
+                        # second after Play until it ended (app.log,
+                        # 2026-12-03 20:37 and 20:39). The first window and
+                        # read_near cover playback meanwhile.
+                        QTimer.singleShot(_TAIL_BUSY_RETRY_MS, submit_tail)
+                        return
                     request_state["tail_submitted"] = True
                     self.task_runner.submit(
                         lambda: read_and_merge_gaze_overlay(
@@ -1385,7 +1455,7 @@ class AnalysisSourceFlowMixin:
                         )
 
                     def near_loaded(_near_task_id: str, near_result) -> None:
-                        near_payload, near_merged = near_result
+                        near_payload, near_merged, *_near_blocks = near_result
                         if not near_done():
                             return
                         if near_merged is not None:

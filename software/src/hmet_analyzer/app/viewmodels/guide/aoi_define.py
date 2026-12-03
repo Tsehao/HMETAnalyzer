@@ -8,7 +8,7 @@ from hmet_analyzer.app.viewmodels.guide.model import GuideStage, GuideStep, Page
 
 AOI_DEFINE_GUIDE = PageGuide(
     page_key="aoi-define",
-    version=1,
+    version=2,
     goal=GuideStep(
         None,
         QT_TRANSLATE_NOOP("Guide", "Mark AOIs, then map fixations"),
@@ -61,9 +61,20 @@ AOI_DEFINE_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Ways to add an AOI"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Frame draws an AOI on the current video frame. YOLO creates semantic AOIs "
-                        "from detected classes such as vehicles, pedestrians and traffic lights. "
-                        "Photo is not available yet.",
+                        "Frame draws an AOI on the current video frame. Photo builds an AOI from "
+                        "your own photos of an object. YOLO creates semantic AOIs from detected "
+                        "classes such as vehicles, pedestrians and traffic lights.",
+                    ),
+                ),
+                GuideStep(
+                    "aoiDefine.photoAoi",
+                    QT_TRANSLATE_NOOP("Guide", "Photo AOI"),
+                    QT_TRANSLATE_NOOP(
+                        "Guide",
+                        "Use Photo for an object that moves or looks different between recordings. "
+                        "Name the AOI, choose several photos of the object from different angles, "
+                        "then mark the object in each photo with SAM2 and save. Before mapping, the "
+                        "app trains a small model from these photos and asks you to check it.",
                     ),
                 ),
                 GuideStep(

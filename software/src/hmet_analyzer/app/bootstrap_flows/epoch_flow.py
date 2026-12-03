@@ -389,6 +389,14 @@ class EpochFlowMixin:
                 self._load_analysis_source_overlay(
                     project_id, recording_id, source_id=source_id
                 )
+            if (
+                project_id
+                and recording_id
+                and getattr(self, "_gps_track_key", None) not in (None, (project_id, recording_id, source_id))
+                and getattr(self, "_gps_track_key", (None, None))[1] == recording_id
+            ):
+                # The track was read for another video source of this recording.
+                self._load_gps_track(project_id, recording_id, source_id)
             aois = getattr(self.analysis_workspace.aoi_page, "_aois", ())
             if aois:
                 gps_page.set_timeline_aois(aois)
@@ -523,31 +531,81 @@ class EpochFlowMixin:
         if review_page is not None:
             review_page.set_timeline_fixations(fixations)
 
-    def _load_gps_track(self, project_id: str, recording_id: str) -> None:
-        """Fetch the cached read-only GPS projection into the page."""
+    def _gps_track_source_id(self, recording_id: str) -> str:
+        """The GPS page's video source when it shows this recording."""
+        source = getattr(self.gps_epoch_controller, "source", None)
+        if source is not None and str(getattr(source, "recording_id", "") or "") == str(recording_id):
+            return str(getattr(source, "analysis_source_id", "original_scene") or "original_scene")
+        return "original_scene"
+
+    def _load_gps_track(
+        self, project_id: str, recording_id: str, source_id: str | None = None
+    ) -> None:
+        """Fetch the cached read-only GPS projection into the page.
+
+        Point times are given on the page's video source: a synced video runs
+        about 5.5 s behind the scene clock GPS is stamped on.
+        """
         gps_page = self.analysis_workspace.gps_epoch_page
         review_page = getattr(self.analysis_workspace, "epoch_review_page", None)
         context = self.project_context.current_context
         if context is None or str(getattr(context, "project_id", "") or "") != str(project_id):
             return
-        try:
-            track = self.gps_port.get_gps_track(project_id, recording_id)
-        except Exception as error:  # noqa: BLE001 - a port failure must not block entry
-            if (
-                self.project_context.current_context is not None
-                and str(getattr(self.project_context.current_context, "project_id", "") or "") == str(project_id)
-            ):
-                gps_page.set_gps_track(None, error_message=str(error))
-                if review_page is not None:
-                    review_page.set_gps_track(None, error_message=str(error))
-            return
-        if (
-            self.project_context.current_context is not None
-            and str(getattr(self.project_context.current_context, "project_id", "") or "") == str(project_id)
-        ):
+        source_id = str(source_id or self._gps_track_source_id(recording_id))
+        key = (str(project_id), str(recording_id), source_id)
+        self._gps_track_key = key
+
+        def is_current() -> bool:
+            current = self.project_context.current_context
+            return (
+                getattr(self, "_gps_track_key", None) == key
+                and current is not None
+                and str(getattr(current, "project_id", "") or "") == str(project_id)
+            )
+
+        def apply(track) -> None:
+            if not is_current():
+                return
             gps_page.set_gps_track(track)
             if review_page is not None:
                 review_page.set_gps_track(track)
+            if (
+                track is not None
+                and str(getattr(track, "source_time_basis", "scene")) == "unavailable"
+                and getattr(track, "points", ())
+            ):
+                gps_page.set_notice(QCoreApplication.translate(
+                    "EpochFlowMixin",
+                    "This synced source was built without a frame sync map, so GPS points "
+                    "cannot be lined up with its video. Rebuild the synced source on the Sync page.",
+                ))
+
+        def fail(error) -> None:
+            if not is_current():
+                return
+            gps_page.set_gps_track(None, error_message=str(error))
+            if review_page is not None:
+                review_page.set_gps_track(None, error_message=str(error))
+
+        def read():
+            return self.gps_port.get_gps_track(project_id, recording_id, source_id)
+
+        runner = getattr(self, "task_runner", None)
+        if source_id != "original_scene" and runner is not None:
+            # The first read of a synced source parses its frame sync map.
+            runner.submit(
+                read,
+                task_id=f"gps_track_{uuid4().hex}",
+                on_succeeded=lambda _task_id, track: apply(track),
+                on_failed=lambda _task_id, error: fail(error),
+            )
+            return
+        try:
+            track = read()
+        except Exception as error:  # noqa: BLE001 - a port failure must not block entry
+            fail(error)
+            return
+        apply(track)
 
     @staticmethod
     def _geofence_zone_views_from_payload(payload: object) -> tuple[GeofenceZoneView, ...]:
@@ -1138,6 +1196,15 @@ class EpochFlowMixin:
             or source_id.startswith("sync:")
         ):
             return
+        applied = getattr(self, "_epoch_timeline_events_applied", None)
+        if (
+            applied is not None
+            and applied[0] == request
+            and getattr(self.analysis_workspace.epoch_labeling_page, "_timeline_events", None) is applied[1]
+        ):
+            # The page already shows these events (e.g. coming back from the
+            # GPS Epoch or Review tab): do not read them from disk again.
+            return
         self.review_controller.load_events_async(*request[:3])
 
     def _on_epoch_review_events_loaded(
@@ -1182,7 +1249,9 @@ class EpochFlowMixin:
         # An empty result is authoritative for the selected source/run and
         # must clear prior event bars just like a non-empty result replaces
         # them.
-        self.analysis_workspace.epoch_labeling_page.set_timeline_events(events)
+        event_rows = tuple(events or ())
+        self.analysis_workspace.epoch_labeling_page.set_timeline_events(event_rows)
+        self._epoch_timeline_events_applied = (tuple(request), event_rows)
 
     def _on_epoch_source_events_loaded(
         self,

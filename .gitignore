@@ -64,7 +64,7 @@ software/materials/sync_mapping/**/*.pyd
 software/materials/sync_mapping/**/build/
 
 # GPL-built ffmpeg/ffprobe binaries: redistributing them requires a source
-# offer, so every user supplies their own build (see THIRD_PARTY_NOTICES.md).
+# offer, so every user supplies their own build (see docs/THIRD_PARTY_NOTICES.md).
 software/bin/
 # ffmpeg downloaded in Settings > Model checkpoints lands here.
 software/tools/
@@ -119,6 +119,14 @@ AGENTS.md
 # decisions, QC and design notes) stays local only.
 docs/*
 !docs/README.md
+!docs/README.zh-CN.md
+!docs/CHANGELOG.md
+!docs/CHANGELOG.zh-CN.md
+!docs/CONTRIBUTING.md
+!docs/CONTRIBUTING.zh-CN.md
+!docs/SECURITY.md
+!docs/THIRD_PARTY_NOTICES.md
+!docs/THIRD_PARTY_NOTICES.zh-CN.md
 !docs/DATA_FORMAT.md
 !docs/DATA_FORMAT.zh-CN.md
 !docs/INSTALL.md

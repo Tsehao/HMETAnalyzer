@@ -923,6 +923,9 @@ class SyncPreviewSettingsDTO(BaseDTO):
     mapping_output_profile: Literal["standard", "results_only", "preview"] = "preview"
     enable_cotracker: bool = False
     local_homography_ransac_threshold_norm: float = Field(0.025, gt=0.0, le=0.2)
+    # MASt3R matching settings (2026-12-03 defaults: 384 px, FP16 on CUDA).
+    mast3r_input_size: Literal[256, 384, 512] = 384
+    mast3r_precision: Literal["fp16", "fp32"] = "fp16"
 
 class GetSyncPreviewSettingsRequest(BaseDTO):
     project_id: str
@@ -1039,6 +1042,8 @@ class RunSyncGazeTransferRequest(BaseDTO):
     ] = "cross_fixation_keyframe_mast3r"
     mapping_output_profile: Literal["standard", "results_only", "preview"] = "preview"
     local_homography_ransac_threshold_norm: float = Field(0.025, gt=0.0, le=0.2)
+    mast3r_input_size: Literal[256, 384, 512] = 384
+    mast3r_precision: Literal["fp16", "fp32"] = "fp16"
     enable_cotracker: bool = False
     # Normal Sync runs keep the result table without generating video or
     # debug-frame artifacts. Callers can explicitly request either output.
@@ -2101,11 +2106,17 @@ class GpsTrackPointDTO(BaseDTO):
     speed_mps: Optional[float] = None
     bearing_deg: Optional[float] = None
     provider: Optional[str] = None
+    # Time of this fix on the requested analysis source's video. Equal to
+    # t_session_us for the original scene; mapped through the frame sync map
+    # for a synced source; None where that video has no matching frame.
+    source_time_us: Optional[int] = None
 
 
 class GetGpsTrackRequest(BaseDTO):
     project_id: str
     recording_id: str
+    # Fill each point's source_time_us for this source (default: original scene).
+    analysis_source_id: Optional[str] = None
 
 
 class GpsTrackResponse(BaseDTO):
@@ -2118,6 +2129,9 @@ class GpsTrackResponse(BaseDTO):
     origin_ns: Optional[int] = None
     failure_reason: Optional[str] = None
     skipped_rows: int = Field(0, ge=0)
+    # scene (original video) | frame_sync_map | unavailable (synced source
+    # without a frame sync map: source_time_us is None for every point)
+    source_time_basis: str = "scene"
 
 
 # GPS Geofence-driven Epoch segmentation contracts.

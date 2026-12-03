@@ -2,7 +2,7 @@
 
 # 安装指南
 
-HMET Analyzer（`v0.1.6-beta`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
+HMET Analyzer（`v0.1.7-beta`）既可以通过 Windows `.exe` 安装包直接安装，也可以从源码运行。本文说明系统要求、安装包与源码部署步骤、需要自行获取的组件（`ffmpeg`、模型权重、离线地图）、可选 Rust 加速模块以及常见问题排查。
 
 ## 1. 运行要求
 
@@ -16,7 +16,7 @@ HMET Analyzer（`v0.1.6-beta`）既可以通过 Windows `.exe` 安装包直接�
 
 ## 2. 方式 A：使用 Windows 安装包（`.exe`）
 
-1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.6-beta` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
+1. 从 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.1.7-beta` 安装文件（如有分卷 `setup-*.bin`，请放在与 `setup.exe` 同一目录）。
 2. 运行安装向导安装 `HMETAnalyzer.exe`（安装包已内置运行环境以及可选预编译的 `hmet_native` Rust 内核；PyTorch 在下一步下载）。
 3. 启动 **HMET Analyzer**，打开 **设置 → 模型权重**，在软件内下载所需模型权重与第三方源码依赖（见第 5 节）。其中包括 PyTorch：显卡和驱动符合要求时，软件会选择 CUDA 13.0 或 CUDA 12.6 版。**不需要另外安装 CUDA Toolkit**，这些版本已经包含 CUDA 运行库，只需要 NVIDIA 显卡驱动（560 或更高版本，RTX 50 系列需要 580 或更高版本）。驱动缺失或版本过低时，软件不会自动下载 CPU 版：请更新驱动后点击 **重新检测**，也可以自行选择 CPU 版。使用 CPU 版时，视频同步和 AOI 映射可能非常慢，或者无法运行。下载 PyTorch 后请重启软件。
 
@@ -77,7 +77,7 @@ HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Wi
 | `best.pt`（`bdd100k_yolo26s`） | YOLO 语义 AOI（车辆、交通标志等） | [dronefreak/bdd100k-yolo26s](https://huggingface.co/dronefreak/bdd100k-yolo26s) | AGPL-3.0；BDD100K 训练数据限科研与非营利用途 |
 | `cutie-base-mega.pth`、`cutie-small-mega.pth` | 可选视频目标跟踪 | [hkchengrex/Cutie](https://github.com/hkchengrex/Cutie) | MIT |
 
-完整许可声明见 [THIRD_PARTY_NOTICES.zh-CN.md](../THIRD_PARTY_NOTICES.zh-CN.md)。
+完整许可声明见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)。
 
 **软件内在线下载或离线关联：**
 

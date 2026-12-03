@@ -2,13 +2,29 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 
 from hmet_analyzer.app.viewmodels._navigation import page_navigator
 
 # Guard key for "a run was requested with no recording checked"; the page frames
 # its RecordList rows and tints the checkbox column (GuardHint focusRect/accentRect).
 GUARD_SELECT_RECORDS = "select_records"
+
+# A data-source switch shows the video loading cue until the new video reports a
+# frame; this caps it if no reload follows (same video, failed resolve).
+VIDEO_SWITCH_TIMEOUT_MS = 12_000
+
+
+def same_items(old: tuple, new: tuple) -> bool:
+    """True when ``new`` holds the very same objects as ``old``, in order.
+
+    Snapshots handed to the pages are immutable DTOs, so identical objects mean
+    identical content; the check is O(n) pointer compares, without field-wise
+    equality. Used to skip rebuilding a view when a cached snapshot is re-sent.
+    """
+    if old is new:
+        return True
+    return len(old) == len(new) and all(a is b for a, b in zip(old, new))
 
 
 class PageViewModel(QObject):
@@ -21,6 +37,7 @@ class PageViewModel(QObject):
     guardChanged = Signal()
     # In-page guard action (``_guard_action`` target "#name"), e.g. switch a tab.
     guardLocalAction = Signal(str)
+    videoLoadingChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -29,6 +46,62 @@ class PageViewModel(QObject):
         self._notice = ""
         self._page_visible = False
         self._guard_key = ""
+        self._video_switching = False
+        self._video_switch_saw_loading = False
+        self._video_playback_loading = False
+        self._video_switch_timer: QTimer | None = None
+
+    # -- video loading cue ---------------------------------------------------
+    # ``videoLoading`` drives the white orbit over the page's video (VideoStage
+    # ``loading``). It is on while the decoder reports LOADING and, after the user
+    # picks another data source, from the pick until the new video is ready.
+    # Milliseconds between showing the loading cue and starting the switch, so the
+    # cue is drawn before the reload occupies the GUI thread. 0 (tests) switches at
+    # once; main.py sets it for the running app.
+    paint_before_switch_ms = 0
+
+    def _switch_after_paint(self, start) -> None:
+        """Show the loading cue, then call ``start`` (which emits the switch)."""
+        self._begin_video_switch()
+        delay = int(PageViewModel.paint_before_switch_ms)
+        if delay > 0:
+            QTimer.singleShot(delay, self, start)
+        else:
+            start()
+
+    def _begin_video_switch(self) -> None:
+        self._video_switch_saw_loading = False
+        if self._video_switch_timer is None:
+            self._video_switch_timer = QTimer(self)
+            self._video_switch_timer.setSingleShot(True)
+            self._video_switch_timer.timeout.connect(self._end_video_switch)
+        self._video_switch_timer.start(VIDEO_SWITCH_TIMEOUT_MS)
+        if not self._video_switching:
+            self._video_switching = True
+            self.videoLoadingChanged.emit()
+
+    def _end_video_switch(self) -> None:
+        if self._video_switch_timer is not None:
+            self._video_switch_timer.stop()
+        if self._video_switching:
+            self._video_switching = False
+            self.videoLoadingChanged.emit()
+
+    def _note_playback_loading(self, loading: bool) -> None:
+        """Call from ``set_playback_state`` with ``state == LOADING``."""
+        loading = bool(loading)
+        if self._video_switching:
+            if loading:
+                self._video_switch_saw_loading = True
+            elif self._video_switch_saw_loading:
+                self._end_video_switch()
+        if loading != self._video_playback_loading:
+            self._video_playback_loading = loading
+            self.videoLoadingChanged.emit()
+
+    @Property(bool, notify=videoLoadingChanged)
+    def videoLoading(self) -> bool:
+        return self._video_switching or self._video_playback_loading
 
     # -- workflow guard hints ------------------------------------------------
     # A blocked action calls ``_show_guard(key)``; the page frames the item the
@@ -146,6 +219,8 @@ class PageViewModel(QObject):
     def set_error(self, message: object | None) -> None:
         # Controllers emit UserError objects; show their user-facing message.
         text = str(getattr(message, "message", message) or "")
+        if text:
+            self._end_video_switch()
         if text != self._error:
             self._error = text
             self.errorChanged.emit()

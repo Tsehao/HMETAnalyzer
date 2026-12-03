@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata in this file."
 title: HMET Analyzer
 type: software
-version: 0.1.6-beta
-date-released: "2026-12-02"
+version: 0.1.7-beta
+date-released: "2026-12-03"
 license: PolyForm-Noncommercial-1.0.0
 authors:
   - family-names: Huang
@@ -17,7 +17,7 @@ abstract: >-
   annotation, GPS track replay and statistical export.
   The software is released for non-commercial research use under the PolyForm
   Noncommercial 1.0.0 license; third-party model components carry their own
-  licenses (see THIRD_PARTY_NOTICES.md).
+  licenses (see docs/THIRD_PARTY_NOTICES.md).
 keywords:
   - head-mounted eye tracking
   - eye-tracking analysis

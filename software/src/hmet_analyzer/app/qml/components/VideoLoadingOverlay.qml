@@ -1,0 +1,50 @@
+import QtQuick
+import Theme
+
+// Loading cue over a dark video area: the project-loading orbit in white on a dim
+// scrim, with an optional caption. Fades in and out; covers its parent and takes
+// the clicks while shown so a half-switched frame is not edited.
+Rectangle {
+    id: root
+
+    property bool active: false
+    property string text: ""
+
+    anchors.fill: parent
+    color: Qt.rgba(0, 0, 0, 0.55)
+    radius: parent && parent.radius !== undefined ? parent.radius : 0
+    z: 50
+    opacity: active ? 1 : 0
+    visible: opacity > 0
+    Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.base) } }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.active
+        hoverEnabled: true
+        acceptedButtons: Qt.AllButtons
+        onWheel: (wheel) => wheel.accepted = true
+    }
+
+    Column {
+        anchors.centerIn: parent
+        spacing: Theme.sp2
+        // Smaller orbit in small boxes (picture-in-picture video).
+        scale: Math.min(1, Math.max(0.5, Math.min(root.width / 320, root.height / 200)))
+
+        OrbitLoader {
+            anchors.horizontalCenter: parent.horizontalCenter
+            dotColor: "#FFFFFF"
+            visible: root.visible
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.text !== ""
+            text: root.text
+            color: "#FFFFFF"
+            opacity: 0.85
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fsCaption
+        }
+    }
+}

@@ -34,11 +34,12 @@ MANUAL = VIOLET  # manually labelled intervals / manual AOI edits (was violet #7
 AOI_DEFAULT = LAKE  # new AOI default (was #3B82F6)
 NEUTRAL = "#64748B"  # unassigned / unknown stays neutral grey
 
-# AOI review confidence lane: calm for high, stronger for low (needs a look).
+# AOI review confidence lane: a green -> amber -> red scale, so a low-confidence
+# fixation (needs a look) stands out at once. Softened to sit with the cool theme.
 CONFIDENCE = {
-    "high": "#B9CCDC",
-    "medium": "#93ACC2",
-    "low": "#9C94C4",
+    "high": "#4FA874",
+    "medium": "#E0AE3E",
+    "low": "#D65A4F",
     "missing": "#D5DBE2",
     "cleared": "#E5E8EC",
 }

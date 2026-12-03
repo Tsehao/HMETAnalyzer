@@ -23,15 +23,6 @@ EPOCH_REVIEW_GUIDE = PageGuide(
             QT_TRANSLATE_NOOP("Guide", "Choose an interval"),
             (
                 GuideStep(
-                    "epochReview.tabs",
-                    QT_TRANSLATE_NOOP("Guide", "Switch between the tabs"),
-                    QT_TRANSLATE_NOOP(
-                        "Guide",
-                        "You are on Review. Frame Epoch and GPS Epoch, on the left, come before it. An "
-                        "interval's Factor and Level lists can also add or remove factors and levels.",
-                    ),
-                ),
-                GuideStep(
                     "epochReview.filters",
                     QT_TRANSLATE_NOOP("Guide", "Filter the intervals"),
                     QT_TRANSLATE_NOOP(

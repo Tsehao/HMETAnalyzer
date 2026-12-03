@@ -826,6 +826,8 @@ class GazeTransferService:
                 mapping_mode=request.mapping_mode,
                 output_profile=request.mapping_output_profile,
                 local_homography_ransac_threshold_norm=request.local_homography_ransac_threshold_norm,
+                mast3r_size=int(request.mast3r_input_size),
+                mast3r_precision=str(request.mast3r_precision),
                 enable_cotracker=cotracker_required,
                 render_videos=request.render_videos,
                 save_debug_frames=request.save_debug_frames,

@@ -17,6 +17,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from time import sleep
 from typing import Any, Iterable
 
 from headgaze_v01.api.contracts import (
@@ -63,16 +64,31 @@ _SELECTION_FILE = "analysis_source_selections.json"
 logger = logging.getLogger(__name__)
 
 
-def _table_rows_in_chunks(table: Any, chunk_rows: int = 4096) -> tuple[dict[str, Any], ...]:
+# A GUI thread that needs the GIL waits until this worker reaches a bytecode
+# boundary (at most the switch interval) or a C call returns. One
+# ``to_pylist()`` of 4096 rows was a single call that held the GIL for tens of
+# ms, so every GUI call waited that long while the gaze tail loaded
+# (gui_stalls.log, 2026-12-03). Small chunks bound each call; a short pause
+# every few thousand rows gives the GUI thread a free stretch.
+_ROW_CHUNK = 512
+_ROWS_PER_PAUSE = 2048
+_PAUSE_S = 0.001
+
+
+def _table_rows_in_chunks(table: Any, chunk_rows: int = _ROW_CHUNK) -> tuple[dict[str, Any], ...]:
     """``table.to_pylist()`` in bounded chunks.
 
-    One ``to_pylist()`` over ~10^5 rows holds the GIL for seconds and freezes
-    the GUI thread; converting per record batch yields the GIL between chunks
-    while producing exactly the same rows in the same order.
+    Produces exactly the same rows in the same order as one ``to_pylist()``,
+    while yielding the GIL between chunks (see ``_ROW_CHUNK``).
     """
     rows: list[dict[str, Any]] = []
+    since_pause = 0
     for batch in table.to_batches(max_chunksize=chunk_rows):
         rows.extend(batch.to_pylist())
+        since_pause += batch.num_rows
+        if since_pause >= _ROWS_PER_PAUSE:
+            since_pause = 0
+            sleep(_PAUSE_S)
     return tuple(rows)
 
 
@@ -868,6 +884,46 @@ class AnalysisSourceService:
                     self._table_row_cache.pop(next(iter(self._table_row_cache)))
                 self._table_row_cache[csv_cache_key] = normalized
         return normalized
+
+    def scene_to_source_clock(
+        self, project_id: str, recording_id: str, source_id: str
+    ) -> Any:
+        """Scene-clock -> video time of a synced source, or None.
+
+        Read from the source's own ``frame_sync_map.csv``. Sources built before
+        builder v2 have none (and their gaze frames are wrong too): they must
+        be rebuilt rather than mapped with the linear alpha/beta.
+        """
+        from headgaze_v01.application.source_time_map import SceneToSourceClock
+        from headgaze_v01.application.sync_frame_map import (
+            FrameSyncMapError,
+            load_frame_sync_map,
+        )
+
+        source = self._find_source(project_id, recording_id, source_id)
+        if source is None or source.kind != "synced_external":
+            return None
+        path = self._artifact_path_for_source(
+            project_id, recording_id, source_id, "frame_sync_map_csv"
+        )
+        marker = self._file_marker(path)
+        if path is None or marker is None:
+            return None
+        cache_key = ("scene_clock", marker)
+        with self._table_row_cache_lock:
+            cached = self._table_row_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        try:
+            clock = SceneToSourceClock.from_frame_sync_map(load_frame_sync_map(path))
+        except (FrameSyncMapError, ValueError):
+            logger.warning("Unusable frame sync map in source %s (%s)", source_id, path, exc_info=True)
+            return None
+        with self._table_row_cache_lock:
+            if len(self._table_row_cache) > 64:
+                self._table_row_cache.pop(next(iter(self._table_row_cache)))
+            self._table_row_cache[cache_key] = clock
+        return clock
 
     def gaze_transfer_display_rows(
         self,
@@ -2496,7 +2552,9 @@ class AnalysisSourceService:
                         pass
 
         normalized: list[dict[str, Any]] = []
-        for r in rows:
+        for index, r in enumerate(rows):
+            if index and index % _ROWS_PER_PAUSE == 0:
+                sleep(_PAUSE_S)  # let the GUI thread run; see _ROW_CHUNK
             item = dict(r)
             # ``scene_gaze_*`` is deliberately not an action-camera alias:
             # copying it would fabricate a projected coordinate for an
@@ -2601,7 +2659,9 @@ class AnalysisSourceService:
         if not rows:
             return ()
         normalized: list[dict[str, Any]] = []
-        for r in rows:
+        for index, r in enumerate(rows):
+            if index and index % _ROWS_PER_PAUSE == 0:
+                sleep(_PAUSE_S)  # let the GUI thread run; see _ROW_CHUNK
             item = dict(r)
             # The v2 materialized source preserves the canonical parquet
             # names (``gaze_x_px``/``gaze_y_px``) and adds explicit action
@@ -2748,7 +2808,9 @@ class AnalysisSourceService:
                         pass
 
         normalized: list[dict[str, Any]] = []
-        for r in rows:
+        for index, r in enumerate(rows):
+            if index and index % _ROWS_PER_PAUSE == 0:
+                sleep(_PAUSE_S)  # let the GUI thread run; see _ROW_CHUNK
             item = dict(r)
             # Event identity is owned by the canonical event source.  Keep a
             # missing identity visible for diagnostics instead of inventing a

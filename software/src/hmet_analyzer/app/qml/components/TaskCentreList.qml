@@ -5,7 +5,8 @@ import components
 // Task rows shared by TaskCentre (top-bar popover), the shell task centre panel and Run Monitor.
 // model: JS array / PySide QVariantList (assign a new array to update) or ListModel (call
 // refresh() after in-place edits) of {id, title, detail, state, progress: 0..1} plus the optional
-// fields {kind, indeterminate, canSkip, canRetry}. state: queued | running | done | failed | skipped |
+// fields {kind, indeterminate, canSkip, canRetry, meta}. meta: a short muted note on the right
+// (Run Monitor history: start time and duration). state: queued | running | done | failed | skipped |
 // stopped. Missing optional fields are fine: canRetry defaults to (state === "failed").
 // Rows are keyed by `id` when given (so a changing message updates the row instead of replacing
 // it), otherwise by `title`. Rows are small cards with 6 px gaps; the list grows to 336 px, then scrolls.
@@ -17,6 +18,8 @@ Item {
     property string emptyText: qsTr("No tasks running")
     // Scroll the running row into view when it changes (not on every progress tick).
     property bool followRunning: false
+    // false: a read-only list (no Skip / Retry), e.g. the Run Monitor history.
+    property bool showActions: true
     // True while the host shows the list. A row that turns done plays its burst only then.
     property bool showing: true
 
@@ -33,7 +36,9 @@ Item {
     property string _followKey: ""
     readonly property bool _alive: visible && (Window.window ? Window.window.visibility !== Window.Minimized : true)
 
-    readonly property int _listMax: 336
+    // The list grows to this height, then scrolls (a host that fills a pane sets its own height).
+    property int maxListHeight: 336
+    readonly property int _listMax: maxListHeight
     implicitHeight: taskModel.count === 0 ? 56 : scroller.height
     height: implicitHeight
 
@@ -82,7 +87,8 @@ Item {
                 kind: (t && t.kind) ? String(t.kind) : "task",
                 indeterminate: !!(t && t.indeterminate === true),
                 canSkip: !!(t && t.canSkip === true),
-                canRetry: (t && t.canRetry !== undefined) ? t.canRetry === true : state === "failed"
+                canRetry: (t && t.canRetry !== undefined) ? t.canRetry === true : state === "failed",
+                meta: (t && t.meta) ? String(t.meta) : ""
             })
         }
         for (let i = 0; i < src.length; i++) {
@@ -207,6 +213,7 @@ Item {
                     required property bool indeterminate
                     required property bool canSkip
                     required property bool canRetry
+                    required property string meta
                     required property int index
 
                     readonly property bool _running: state === "running"
@@ -304,6 +311,15 @@ Item {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            visible: rowItem.meta !== ""
+                            text: rowItem.meta
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                            font.features: { "tnum": 1 }
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
                             visible: rowItem._running && !rowItem.indeterminate
                             text: Math.round(rowItem.progress * 100) + "%"
                             color: Theme.textSecondary
@@ -314,7 +330,7 @@ Item {
                         }
                         IconButton {
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: rowItem._running && rowItem.canSkip
+                            visible: root.showActions && rowItem._running && rowItem.canSkip
                             icon: "x"
                             size: 24
                             tooltip: qsTr("Skip this item")
@@ -358,7 +374,7 @@ Item {
                         }
                         Button {
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: rowItem._failed && rowItem.canRetry
+                            visible: root.showActions && rowItem._failed && rowItem.canRetry
                             variant: "secondary"
                             size: "sm"
                             text: qsTr("Retry")

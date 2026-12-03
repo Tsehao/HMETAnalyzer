@@ -46,24 +46,23 @@ def draw_gaze_overlay(
     *,
     manual_review_required: bool = False,
 ) -> None:
-    """Paint the active gaze marker onto ``target_rect``."""
+    """Paint the active gaze marker onto ``target_rect``.
+
+    ``manual_review_required`` no longer changes the marker: a synced point that
+    needs review is drawn like any other gaze point, and the review status is
+    shown in the timeline lanes instead. The argument stays for callers.
+    """
+    del manual_review_required
     if gaze_overlay is None:
         return
     x_px, y_px, valid = gaze_overlay
     point = to_target_point(x_px, y_px, target_rect, source_width, source_height)
-    color = QColor(
-        "#F59E0B"
-        if manual_review_required
-        else _GAZE_VALID if valid else "#EF4444"
-    )
+    color = QColor(_GAZE_VALID if valid else "#EF4444")
     painter.setPen(QPen(color, 2))
     painter.setBrush(QColor(color.red(), color.green(), color.blue(), 90))
     painter.drawEllipse(point, 10, 10)
     painter.setBrush(color)
     painter.drawEllipse(point, 3, 3)
-    if manual_review_required:
-        painter.setPen(QPen(QColor("#1F1F1F"), 1))
-        painter.drawText(point + QPointF(8, -8), "!")
 
 
 def draw_gaze_trail(

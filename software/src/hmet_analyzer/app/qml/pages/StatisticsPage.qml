@@ -119,7 +119,7 @@ Item {
     DashboardPage {
         id: dash
         anchors.fill: parent
-        title: root.vm.activeStep === 3 ? qsTr("Export") : qsTr("Statistics")
+        title: root.vm.activeStep === 3 ? qsTr("Export preview") : qsTr("Statistics & export settings")
         subtitle: root.vm.activeStep === 3
                   ? qsTr("Export the generated analysis dataset with its provenance")
                   : qsTr("Build an analysis dataset from labelled epochs, AOI mapping and events")
@@ -186,7 +186,9 @@ Item {
         // ==============================================================
         // Step 0: Data sources — All recordings + Stage Readiness Matrix
         // ==============================================================
+        // The step fits the window: only the recording rows scroll, the page itself does not.
         Column {
+            id: sourcesStep
             width: parent.width
             visible: root.vm.activeStep === 0
             spacing: Theme.sp4
@@ -338,7 +340,24 @@ Item {
                         }
                     }
 
-                    // Per-recording rows
+                    // Per-recording rows, in their own scroll area under the fixed headers.
+                    Flickable {
+                        id: recordingScroll
+                        // Height left in the window after the bar, the alert, the card padding
+                        // (16 + 16) and the two header rows with their gaps.
+                        readonly property real room: dash.viewportHeight - 1
+                            - sourceSummaryBar.height - sourcesStep.spacing
+                            - (sourcesErrorBox.visible ? sourcesErrorBox.height + sourcesStep.spacing : 0)
+                            - 32 - readinessHeader.height - readinessColumnHeader.height - 2 * Theme.sp2
+                        visible: root.vm.recordingSources.length > 0
+                        width: parent.width
+                        height: visible ? Math.max(120, Math.min(recordingList.implicitHeight, room)) : 0
+                        contentWidth: width
+                        contentHeight: recordingList.implicitHeight
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        interactive: contentHeight > height
+
                     Column {
                         id: recordingList
                         width: parent.width
@@ -552,6 +571,7 @@ Item {
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

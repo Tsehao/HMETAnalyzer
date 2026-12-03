@@ -73,6 +73,14 @@ class Mast3RMatcher:
         self.logger = logger
         self.device = device
         self.memory_plan = memory_plan
+        # FP16 only on CUDA; on CPU the request falls back to FP32 and the
+        # runtime metrics record which precision was actually used.
+        requested_precision = str(getattr(config, "mast3r_precision", "fp32")).strip().lower()
+        self.precision = (
+            "fp16"
+            if requested_precision == "fp16" and str(device).startswith("cuda") and torch.cuda.is_available()
+            else "fp32"
+        )
         self.stage_diagnostics: list[dict[str, Any]] = []
         requested_match_device = str(config.mast3r_match_device).strip().lower()
         if requested_match_device == "auto":
@@ -325,7 +333,15 @@ class Mast3RMatcher:
             "mast3r_resident_last_cleanup_reason": self._resident_last_cleanup_reason,
             "mast3r_close_cleanup_seconds": round(self._close_cleanup_seconds, 6),
             "mast3r_match_invocations": self.match_invocation_count,
+            "mast3r_precision_requested": str(getattr(self.config, "mast3r_precision", "fp32")),
+            "mast3r_precision_used": getattr(self, "precision", "fp32"),
         }
+
+    def _body_precision(self) -> Any:
+        """FP16 autocast for the encoder/decoder when requested on CUDA; heads stay FP32."""
+        if getattr(self, "precision", "fp32") == "fp16":
+            return torch.autocast("cuda", dtype=torch.float16)
+        return nullcontext()
 
     def close(self) -> None:
         """Release model and staging references once matching has completed."""
@@ -368,9 +384,10 @@ class Mast3RMatcher:
             self._dec_stager.offload_to_cpu()
             empty_cache(self.device)
             self._enc_stager.load_to_cuda(self.device)
-        feat1, feat2, pos1, pos2 = self.model._encode_image_pairs(
-            img1, img2, shape1, shape2
-        )
+        with self._body_precision():
+            feat1, feat2, pos1, pos2 = self.model._encode_image_pairs(
+                img1, img2, shape1, shape2
+            )
         del img1, img2
         if use_staging:
             self._enc_stager.offload_to_cpu()
@@ -378,7 +395,8 @@ class Mast3RMatcher:
 
         if use_staging:
             self._dec_stager.load_to_cuda(self.device)
-        dec1, dec2 = self.model._decoder(feat1, pos1, feat2, pos2)
+        with self._body_precision():
+            dec1, dec2 = self.model._decoder(feat1, pos1, feat2, pos2)
         with torch.amp.autocast("cuda", enabled=False):
             res11 = self.model._downstream_head(1, [tok.float() for tok in dec1], shape1)
             del dec1
@@ -390,7 +408,8 @@ class Mast3RMatcher:
         qonf21 = res21["desc_conf"][0].detach()
         del res11, res21
 
-        dec2, dec1 = self.model._decoder(feat2, pos2, feat1, pos1)
+        with self._body_precision():
+            dec2, dec1 = self.model._decoder(feat2, pos2, feat1, pos1)
         del feat1, feat2, pos1, pos2
         with torch.amp.autocast("cuda", enabled=False):
             res22 = self.model._downstream_head(1, [tok.float() for tok in dec2], shape2)

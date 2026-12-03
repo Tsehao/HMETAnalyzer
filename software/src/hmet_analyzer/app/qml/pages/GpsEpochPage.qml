@@ -80,21 +80,9 @@ Item {
         title: qsTr("GPS Epoch")
         subtitle: qsTr("Draw GPS geofences, bind factors & levels, and auto-compute epoch intervals")
         showRecords: root.activeTab === 1
-        inspectorWidth: root.activeTab === 1 ? 348 : 0
+        // Same width as the Frame and Review tabs, so switching tabs does not move the layout.
+        inspectorWidth: root.activeTab === 1 ? Theme.inspectorW : 0
 
-        headerTabs: EpochModeSwitch {
-            id: gpsTabs
-            active: root.vm.pageVisible
-            currentIndex: root.activeTab
-            onActivated: (idx) => {
-                if (idx === 0)
-                    root.vm.backToEpochLabels()
-                else if (idx === 2)
-                    root.vm.openEpochReview()
-                else
-                    root.activeTab = idx
-            }
-        }
 
         headerActions: RowLayout {
             // One row, every item centred on the same line. Speed and heading
@@ -418,6 +406,11 @@ Item {
                             Component.onCompleted: root.vm.attach_video_item(pipFrame)
                         }
 
+                        VideoLoadingOverlay {
+                            active: root.vm.videoLoading
+                            text: qsTr("Loading video…")
+                        }
+
                         Rectangle {
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -527,7 +520,7 @@ Item {
                 Timeline {
                     Layout.fillWidth: true
                     nameWidth: 84
-                    lanes: root.vm.timelineLanes
+                    laneSet: root.vm.timelineLaneSet
                     duration: root.vm.durationSeconds
                     position: root.vm.currentTimeSeconds
                     defaultSpan: 15
@@ -1281,7 +1274,6 @@ Item {
     }
 
     // Onboarding tour anchors (viewmodels/guide/gps_epoch.py).
-    GuideTarget { key: "gpsEpoch.tabs"; target: gpsTabs }
     GuideTarget { key: "gpsEpoch.design"; target: geofenceColumn }
     GuideTarget { key: "gpsEpoch.map"; target: mapFrame }
     GuideTarget { key: "gpsEpoch.tools"; target: toolStrip }

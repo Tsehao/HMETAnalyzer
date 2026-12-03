@@ -344,6 +344,8 @@ class SyncPreviewSettingsView:
     mapping_output_profile: str = "preview"
     enable_cotracker: bool = False
     local_homography_ransac_threshold_norm: float = 0.025
+    mast3r_input_size: int = 384
+    mast3r_precision: str = "fp16"
 
 
 @dataclass(frozen=True)
@@ -400,6 +402,8 @@ class GazeTransferRequestView:
     mapping_mode: str = "cross_fixation_keyframe_mast3r"
     mapping_output_profile: str = "preview"
     local_homography_ransac_threshold_norm: float = 0.025
+    mast3r_input_size: int = 384
+    mast3r_precision: str = "fp16"
     event_run_id: Optional[str] = None
     event_source_kind: Optional[str] = None
     event_source_id: Optional[str] = None

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-__version__: str = "0.1.6"
+__version__: str = "0.1.7"
 APP_VERSION: str = __version__
 APP_RELEASE_CHANNEL: str = "beta"
+APP_RELEASE_DATE: str = "2026-12-03"  # shown in Settings > About and the BibTeX entry
 
 
 def app_version_tag() -> str:

@@ -1807,6 +1807,13 @@ class AoiReviewFlowMixin:
         this boundary prevents the old/empty payload from winning the paint
         race after a remapping batch completes.
         """
+        snapshot = tuple(_fixations or ())
+        previous = getattr(self, "_page7_overlay_fixations", ())
+        if snapshot and len(previous) == len(snapshot) and all(a is b for a, b in zip(previous, snapshot)):
+            # The same cached snapshot re-sent by an Epoch page: the frame is
+            # already bound to it.
+            return
+        self._page7_overlay_fixations = snapshot
         review_page = self.analysis_workspace.aoi_review_page
         recording_id = str(
             getattr(review_page, "_page6_current_recording_id", "") or ""

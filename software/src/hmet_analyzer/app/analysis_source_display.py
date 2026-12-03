@@ -94,3 +94,113 @@ def analysis_source_tooltip(source: Any) -> str:
         details.append(QCoreApplication.translate("AnalysisSourceDisplay", "Created (UTC): {timestamp}").format(timestamp=timestamp))
     return "\n".join(details)
 
+
+
+# ----------------------------------------------------------------------
+# Menu rows: short name + when it was made
+# ----------------------------------------------------------------------
+def _local_moment(value: Any) -> datetime | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    try:
+        return parsed.astimezone(_LOCAL_TIMEZONE)
+    except (OverflowError, ValueError):
+        return None
+
+
+def option_time_text(value: Any) -> str:
+    """``YYYY-MM-DD HH:MM`` in the label time zone, or ``""``."""
+    moment = _local_moment(value)
+    return moment.strftime("%Y-%m-%d %H:%M") if moment else ""
+
+
+def option_stamp(value: Any) -> str:
+    """Short ``MM-DD HH:MM`` shown at the right end of a closed picker."""
+    moment = _local_moment(value)
+    return moment.strftime("%m-%d %H:%M") if moment else ""
+
+
+def _join(*parts: str) -> str:
+    return " · ".join(p for p in parts if p)
+
+
+def _created_part(created_at_utc: Any) -> str:
+    text = option_time_text(created_at_utc)
+    return QCoreApplication.translate("AnalysisSourceDisplay", "Created {time}").format(time=text) if text else ""
+
+
+def analysis_source_short_name(source: Any) -> str:
+    """The source's name without its timestamp (the menu row shows the time below)."""
+    source_id = str(getattr(source, "source_id", "") or "")
+    kind = str(getattr(source, "kind", "") or "").casefold()
+    if source_id == "original_scene" or kind == "original_scene":
+        return QCoreApplication.translate("AnalysisSourceDisplay", "Original scene dataset")
+    if kind in {"synced_external", "external_sync"} or source_id.startswith("sync:"):
+        if getattr(source, "full_source_id", None):
+            return QCoreApplication.translate("AnalysisSourceDisplay", "Partial synced data (has saved work)")
+        return QCoreApplication.translate("AnalysisSourceDisplay", "Synced video + synced events")
+    return str(getattr(source, "display_name", "") or source_id
+               or QCoreApplication.translate("AnalysisSourceDisplay", "Unnamed dataset"))
+
+
+def analysis_source_option(source: Any) -> dict[str, str]:
+    """One picker row for an analysis source: ``text``, ``detail``, ``stamp``, ``tooltip``."""
+    source_id = str(getattr(source, "source_id", "") or "")
+    created = getattr(source, "created_at_utc", "")
+    is_original = source_id == "original_scene" or str(getattr(source, "kind", "")) == "original_scene"
+    file_name = str(getattr(source, "video_file_name", "") or "")
+    origin = (QCoreApplication.translate("AnalysisSourceDisplay", "Eye-tracker video")
+              if is_original else
+              QCoreApplication.translate("AnalysisSourceDisplay", "External camera"))
+    detail = _join(_created_part(created) if not is_original else "", origin, file_name)
+    return {
+        "value": source_id,
+        "text": analysis_source_short_name(source),
+        "detail": detail,
+        "stamp": "" if is_original else option_stamp(created),
+        "tooltip": analysis_source_tooltip(source),
+    }
+
+
+def event_run_option(
+    run_id: str,
+    *,
+    algorithm: str = "",
+    created_at_utc: Any = "",
+    label: str = "",
+    total_events: int = 0,
+) -> dict[str, str]:
+    """One picker row for a computed Event run."""
+    name = label or QCoreApplication.translate("AnalysisSourceDisplay", "Computed events · {algorithm}").format(
+        algorithm=algorithm or "event")
+    count = (QCoreApplication.translate("AnalysisSourceDisplay", "{count} events").format(count=int(total_events))
+             if total_events else "")
+    short_id = str(run_id or "")[:8]
+    return {
+        "value": str(run_id or ""),
+        "text": name,
+        "detail": _join(_created_part(created_at_utc), count,
+                        QCoreApplication.translate("AnalysisSourceDisplay", "Run {id}").format(id=short_id) if short_id else ""),
+        "stamp": option_stamp(created_at_utc),
+        "tooltip": _join(f"event_run_id: {run_id}", f"{algorithm}" if algorithm else "",
+                         f"created_at_utc: {created_at_utc}" if created_at_utc else ""),
+    }
+
+
+def vendor_events_option(value: str, total_events: int = 0) -> dict[str, str]:
+    count = (QCoreApplication.translate("AnalysisSourceDisplay", "{count} events").format(count=int(total_events))
+             if total_events else "")
+    return {
+        "value": value,
+        "text": QCoreApplication.translate("AnalysisSourceDisplay", "Vendor events"),
+        "detail": _join(QCoreApplication.translate("AnalysisSourceDisplay", "Exported by the eye tracker with the recording"), count),
+        "stamp": "",
+        "tooltip": "",
+    }

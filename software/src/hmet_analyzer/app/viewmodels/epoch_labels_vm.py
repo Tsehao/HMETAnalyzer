@@ -14,10 +14,10 @@ from hmet_analyzer.app.epoch_source_catalog import (
 )
 from hmet_analyzer.app.theme.generated_tokens import COLORS
 from hmet_analyzer.app.theme.palette import AOI_DEFAULT, NEUTRAL, cool_tone
-from hmet_analyzer.app.viewmodels._base import PageViewModel
+from hmet_analyzer.app.viewmodels._base import PageViewModel, same_items
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
 from hmet_analyzer.app.viewmodels.recording_list_model import build_recording_rows
-from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
+from hmet_analyzer.app.viewmodels.timeline_model import LaneSet, build_event_lanes
 from hmet_analyzer.application.dto.analysis import NATIVE_EVENT_RUN_ID
 from hmet_analyzer.application.dto.epoch import (
     EditEpochDesignCommand,
@@ -52,6 +52,7 @@ def _catalog_run(recording_id: str, run: Any) -> dict[str, Any]:
         "status": str(_item_val(run, "status") or "completed"),
         "algorithm_id": algorithm,
         "created_at_utc": str(_item_val(run, "created_at_utc") or ""),
+        "total_events": int(_item_val(run, "total_events") or 0),
     }
 
 
@@ -174,6 +175,11 @@ class EpochLabelsViewModel(PageViewModel):
         self._timeline_fixations: tuple[Any, ...] = ()
         self._timeline_aois: tuple[Any, ...] = ()
         self._timeline_lanes: list[dict[str, Any]] = []
+        self._timeline_lane_set = LaneSet(self)
+        self.timelineChanged.connect(self._publish_timeline_lanes)
+        # Synced gaze that needs manual review, as lane blocks (seconds), for one source.
+        self._review_blocks_source = ""
+        self._review_blocks: list[list[float]] = []
         self._mapping_status_by_recording: dict[str, str] = {}
         self._epoch_status_by_recording: dict[str, str] = {}
         self._epoch_section_count_by_recording: dict[str, int] = {}
@@ -499,7 +505,13 @@ class EpochLabelsViewModel(PageViewModel):
         self._gps_entry_unavailable_reason = str(reason or "")
         self.headerStateChanged.emit()
 
+    def _same_design(self, design: Any) -> bool:
+        """Revision updates re-send the design they carry; an equal one changes nothing."""
+        return design is not None and self._design is not None and design == self._design
+
     def set_experiment_design(self, design: Any) -> None:
+        if self._same_design(design):
+            return
         self._design = design
         active = self._active_factors()
         if active:
@@ -595,6 +607,22 @@ class EpochLabelsViewModel(PageViewModel):
 
     def set_video_source(self, source: Any) -> None:
         self.set_source(source)
+
+    def set_review_blocks(self, source_id: str, blocks: Iterable[Any]) -> None:
+        """Time ranges where the synced gaze of ``source_id`` needs manual review.
+
+        The gaze marker looks the same there; this lane is where the review
+        status is shown.
+        """
+        self._review_blocks_source = str(source_id or "")
+        self._review_blocks = [list(block) for block in (blocks or ())]
+        self._rebuild_timeline_lanes()
+
+    def _review_lane(self) -> dict[str, Any] | None:
+        current = str(getattr(self._source, "analysis_source_id", "original_scene") or "original_scene")
+        if not self._review_blocks or current != self._review_blocks_source:
+            return None
+        return {"name": self.tr("Needs review"), "color": _LIGHT["data-5"], "blocks": self._review_blocks}
 
     def set_labels(self, labels: Iterable[Any]) -> None:
         self._labels = tuple(labels or ())
@@ -711,16 +739,27 @@ class EpochLabelsViewModel(PageViewModel):
             and names.get(str(getattr(section, "condition_id", "")), ("", ""))[0]
         ]
 
+    # Tab switches between the Epoch pages re-send cached snapshots; an
+    # identical one keeps the current lanes instead of rebuilding them.
     def set_timeline_events(self, events: Iterable[Any]) -> None:
-        self._timeline_events = tuple(events or ())
+        events = tuple(events or ())
+        if events and same_items(self._timeline_events, events):
+            return
+        self._timeline_events = events
         self._rebuild_timeline_lanes()
 
     def set_timeline_fixations(self, fixations: Iterable[Any]) -> None:
-        self._timeline_fixations = tuple(fixations or ())
+        fixations = tuple(fixations or ())
+        if fixations and same_items(self._timeline_fixations, fixations):
+            return
+        self._timeline_fixations = fixations
         self._rebuild_timeline_lanes()
 
     def set_timeline_aois(self, aois: Iterable[Any]) -> None:
-        self._timeline_aois = tuple(aois or ())
+        aois = tuple(aois or ())
+        if aois and same_items(self._timeline_aois, aois):
+            return
+        self._timeline_aois = aois
         self._rebuild_timeline_lanes()
 
     def set_playback_state(self, state: Any) -> None:
@@ -730,6 +769,7 @@ class EpochLabelsViewModel(PageViewModel):
         except ValueError:
             self._playback_state = PlaybackState.EMPTY
         self.playbackChanged.emit()
+        self._note_playback_loading(self._playback_state == PlaybackState.LOADING)
 
     def set_save_state(self, state: Any) -> None:
         value = getattr(state, "value", state)
@@ -830,6 +870,8 @@ class EpochLabelsViewModel(PageViewModel):
                     ef = getattr(sec, "end_frame_idx", 0)
                     epochs.append([sf / max(1.0, self._fps), (ef + 1) / max(1.0, self._fps)])
             lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
+        if (review_lane := self._review_lane()) is not None:
+            lanes.append(review_lane)
         self._timeline_lanes = lanes
         self.timelineChanged.emit()
 
@@ -1114,7 +1156,14 @@ class EpochLabelsViewModel(PageViewModel):
     @Property("QVariantList", notify=sourceChanged)
     def eventRunOptions(self) -> list[dict[str, str]]:
         return [
-            {"value": choice.key, "text": choice.label, "disabled": not choice.available}
+            {
+                "value": choice.key,
+                "text": choice.label,
+                "detail": choice.detail,
+                "stamp": choice.stamp,
+                "tooltip": choice.tooltip,
+                "disabled": not choice.available,
+            }
             for choice in self._source_choices()
         ]
 
@@ -1144,6 +1193,14 @@ class EpochLabelsViewModel(PageViewModel):
     @Property("QVariantList", notify=timelineChanged)
     def timelineLanes(self) -> list[dict[str, Any]]:
         return self._timeline_lanes
+
+    @Property(QObject, constant=True)
+    def timelineLaneSet(self) -> QObject:
+        """The lanes as a Python object for the Timeline (no QML conversion)."""
+        return self._timeline_lane_set
+
+    def _publish_timeline_lanes(self) -> None:
+        self._timeline_lane_set.set_lanes(self._timeline_lanes)
 
     @Property(bool, notify=overlayChanged)
     def showGaze(self) -> bool:
@@ -1284,12 +1341,18 @@ class EpochLabelsViewModel(PageViewModel):
         self._selected_source_by_recording[rec_id] = choice.source_id
         self._event_source_by_recording[rec_id] = choice.event_run_id
         self.sourceChanged.emit()
+        def start() -> None:
+            if choice.source_id != current_source:
+                self.analysis_source_changed.emit(rec_id, choice.source_id)
+            self.event_source_selected.emit(rec_id, choice.source_id, choice.event_run_id)
+            if choice.source_id == "original_scene":
+                run_id = None if choice.event_run_id == NATIVE_EVENT_RUN_ID else choice.event_run_id
+                self.event_run_selected.emit(run_id)
+
         if choice.source_id != current_source:
-            self.analysis_source_changed.emit(rec_id, choice.source_id)
-        self.event_source_selected.emit(rec_id, choice.source_id, choice.event_run_id)
-        if choice.source_id == "original_scene":
-            run_id = None if choice.event_run_id == NATIVE_EVENT_RUN_ID else choice.event_run_id
-            self.event_run_selected.emit(run_id)
+            self._switch_after_paint(start)
+        else:
+            start()
 
     def _update_overlay_settings(self, **changes: Any) -> None:
         self._settings = replace(self._settings, **changes)

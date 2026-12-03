@@ -79,7 +79,11 @@ class Config:
     head_motion_min_inlier_ratio: float = 0.60
     head_motion_min_features: int = 20
     cotracker_max_fb_error_px: float = 50.0
-    mast3r_size: int = 512
+    # 384 px + FP16 (2026-12-03): half the cost per match of 512 px FP32, so the
+    # adaptive budget makes about twice as many matches; see
+    # docs/architecture/SYNC_MATCHING_PROFILES_PLAN.md §7.1 and SYNC_MAPPING_COST_FLOW.md §8.
+    mast3r_size: int = 384
+    mast3r_precision: str = "fp16"  # "fp16" (CUDA only, falls back to fp32) or "fp32"
     mast3r_subsample: int = 16
     # Keep the previous CPU correspondence path unless explicitly requested.
     # The CUDA path is experimental and must be compared against the CPU path.
@@ -183,6 +187,9 @@ class Config:
     # and LK work, instead of stalling the main thread (was 8).
     video_read_ahead_frames: int = 48
     video_hw_accel: bool = False  # opt-in; verify exact-frame equality on your build before enabling
+    # Small grayscale copies (LK and quality sizes) kept per video, filled as frames
+    # are decoded, so trackers do not seek back; 0 disables the store.
+    video_gray_cache_frames: int = 240
     save_debug_frames: bool = False
     render_videos: bool = True
     render_max_side: int = 1920

@@ -167,7 +167,10 @@ class HeadGazeEngine(
         )
         self.epoch_v2_service.set_segmentation_service(self.epoch_segmentation_service)
         self.epoch_export_service = EpochExportService(self.store)
-        self.gps_track_service = GpsTrackService(self.store)
+        self.gps_track_service = GpsTrackService(
+            self.store,
+            source_clock_provider=self.analysis_source_service.scene_to_source_clock,
+        )
         self.gps_geofence_service = GpsGeofenceService(
             self.store,
             self.epoch_v2_service,

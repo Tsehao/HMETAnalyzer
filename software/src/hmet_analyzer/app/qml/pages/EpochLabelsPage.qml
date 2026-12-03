@@ -58,20 +58,6 @@ Item {
         subtitle: qsTr("Mark time intervals with experiment conditions")
         showRecords: root.activeTab === 0
 
-        headerTabs: EpochModeSwitch {
-            id: epochTabs
-            active: root.vm.pageVisible
-            gpsEnabled: root.vm.gpsEntryAvailable
-            currentIndex: root.activeTab
-            onActivated: (idx) => {
-                if (idx === 1)
-                    root.vm.openGpsEpoch()
-                else if (idx === 2)
-                    root.vm.openEpochReview()
-                else
-                    root.activeTab = idx
-            }
-        }
 
         headerActions: RowLayout {
             // One row, every item centred on the same line.
@@ -195,6 +181,8 @@ Item {
                     Layout.minimumHeight: 240
                     overlayLabel: root.vm.overlayLabel
                     overlayMeta: root.vm.overlayMeta
+                    loading: root.vm.videoLoading
+                    loadingText: qsTr("Loading video…")
                     frameSize: videoFrame.hasFrame ? videoFrame.frameSize : Qt.size(16, 9)
 
                     content: VideoFrameItem {
@@ -229,7 +217,7 @@ Item {
 
                 Timeline {
                     Layout.fillWidth: true
-                    lanes: root.vm.timelineLanes
+                    laneSet: root.vm.timelineLaneSet
                     duration: root.vm.durationSeconds
                     position: root.vm.currentTimeSeconds
                     defaultSpan: 30
@@ -531,7 +519,7 @@ Item {
 
     // Onboarding tour anchors (viewmodels/guide/epoch_labels.py).
     GuideTarget { key: "epochLabels.records"; target: recordList }
-    GuideTarget { key: "epochLabels.tabs"; target: epochTabs }
+    GuideTarget { key: "epochLabels.design"; target: factorField }
     GuideTarget { key: "epochLabels.video"; target: stageVideo }
     GuideTarget { key: "epochLabels.transport"; target: transportBar }
     GuideTarget { key: "epochLabels.markers"; target: markerButton }

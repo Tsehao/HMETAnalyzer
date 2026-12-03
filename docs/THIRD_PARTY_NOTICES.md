@@ -2,10 +2,10 @@
 
 # Third-Party Notices
 
-HMET Analyzer's own source code is released under [PolyForm Noncommercial 1.0.0](LICENSE) for non-commercial use only. Running the application depends on the third-party source trees, model weights, and tools listed below, each governed by its own license. Several restrict commercial use, require attribution, or prohibit redistribution. Please read each component's license text before using, modifying, or redistributing it.
+HMET Analyzer's own source code is released under [PolyForm Noncommercial 1.0.0](../LICENSE) for non-commercial use only. Running the application depends on the third-party source trees, model weights, and tools listed below, each governed by its own license. Several restrict commercial use, require attribution, or prohibit redistribution. Please read each component's license text before using, modifying, or redistributing it.
 
 - **Source trees:** Third-party source trees are not committed to this repository. Each folder ships only a `README.md` naming the upstream project, revision, and license. You can fetch pinned revisions either via `software/scripts/fetch_third_party.py` or inside **Settings → Model checkpoints**; upstream license and notice files (`LICENSE`, `NOTICE`, etc.) are included when fetched (see Section 4).
-- **Model weights:** Due to license restrictions or file sizes, weights are not bundled in git. Download them inside **Settings → Model checkpoints** (or place them manually and scan/link); the app verifies every file against SHA-256 hashes recorded in [`software/assets/MODEL_ASSETS_MANIFEST.json`](software/assets/MODEL_ASSETS_MANIFEST.json) and [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json).
+- **Model weights:** Due to license restrictions or file sizes, weights are not bundled in git. Download them inside **Settings → Model checkpoints** (or place them manually and scan/link); the app verifies every file against SHA-256 hashes recorded in [`software/assets/MODEL_ASSETS_MANIFEST.json`](../software/assets/MODEL_ASSETS_MANIFEST.json) and [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](../software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json).
 - If anything in this summary differs from the manifests above or the upstream license files, the manifests and upstream license texts prevail.
 
 ## 1. Components with usage restrictions or copyleft terms

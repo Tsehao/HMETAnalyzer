@@ -20,6 +20,10 @@ Rectangle {
     property color gazeColor: "#3FBF9B"   // light tone of Theme.dataFixation, readable on video
     property bool fixation: false     // ring fill in Theme.dataFixation at 25 %
 
+    // Loading cue (white orbit on a dim scrim) while the video or its data source loads.
+    property bool loading: false
+    property string loadingText: ""
+
     // Frame size in video pixels. Defaults to the source image once loaded.
     property size frameSize: image.status === Image.Ready && image.sourceSize.width > 0
                              ? Qt.size(image.sourceSize.width, image.sourceSize.height)
@@ -161,5 +165,10 @@ Rectangle {
             radius: 2
             color: root.gazeColor
         }
+    }
+
+    VideoLoadingOverlay {
+        active: root.loading
+        text: root.loadingText
     }
 }

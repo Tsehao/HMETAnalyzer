@@ -17,6 +17,8 @@ class GpsTrackPointView:
     accuracy_m: Optional[float] = None
     speed_mps: Optional[float] = None
     bearing_deg: Optional[float] = None
+    # Time of this fix on the track's video source (None: no matching frame).
+    source_time_us: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +36,10 @@ class GpsTrackView:
     aligned: bool = False
     alignment_quality: str = ""
     failure_reason: Optional[str] = None
+    # The video source the points' source_time_us belong to, and how they were
+    # found: scene | frame_sync_map | unavailable.
+    analysis_source_id: str = "original_scene"
+    source_time_basis: str = "scene"
 
     @property
     def first_session_us(self) -> Optional[int]:

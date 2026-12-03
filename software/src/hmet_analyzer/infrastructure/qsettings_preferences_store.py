@@ -29,6 +29,8 @@ from hmet_analyzer.application.dto.app_preferences import (
     SyncPreferences,
     ThirdPartySourceLink,
     VideoPreferences,
+    normalize_mast3r_input_size,
+    normalize_mast3r_precision,
 )
 from hmet_analyzer.infrastructure.ffmpeg.video_decoder import VideoDecodeMode
 
@@ -158,6 +160,8 @@ class QSettingsAppPreferencesStore:
                 "local_homography_ransac_threshold_norm": float(
                     prefs.sync.local_homography_ransac_threshold_norm
                 ),
+                "mast3r_input_size": int(prefs.sync.mast3r_input_size),
+                "mast3r_precision": str(prefs.sync.mast3r_precision),
                 "initial_window_sec": float(prefs.sync.initial_window_sec),
                 "enable_checkpoints": bool(prefs.sync.enable_checkpoints),
                 "checkpoint_interval_sec": float(prefs.sync.checkpoint_interval_sec),
@@ -312,6 +316,9 @@ class QSettingsAppPreferencesStore:
                         SyncPreferences().local_homography_ransac_threshold_norm,
                     )
                 ),
+                # Missing in settings saved before 2026-12-03: the new defaults apply.
+                mast3r_input_size=normalize_mast3r_input_size(sync.get("mast3r_input_size")),
+                mast3r_precision=normalize_mast3r_precision(sync.get("mast3r_precision")),
                 initial_window_sec=float(sync.get("initial_window_sec", 30.0)),
                 enable_checkpoints=bool(sync.get("enable_checkpoints", True)),
                 checkpoint_interval_sec=float(sync.get("checkpoint_interval_sec", 300.0)),

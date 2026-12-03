@@ -602,10 +602,10 @@ def stage_resources(
                         shutil.copy2(readme, dev_env.validate_managed_path(target_dir / "README.md"))
 
         repo_root = PROJECT_ROOT.parent
-        for doc_name in ("THIRD_PARTY_NOTICES.md", "LICENSE", "CITATION.cff"):
+        for doc_name in ("docs/THIRD_PARTY_NOTICES.md", "LICENSE", "CITATION.cff"):
             doc_src = repo_root / doc_name
             if doc_src.is_file():
-                shutil.copy2(doc_src, dev_env.validate_managed_path(APP_DIST / doc_name))
+                shutil.copy2(doc_src, dev_env.validate_managed_path(APP_DIST / Path(doc_name).name))
     else:
         print("Staging assets/ ...", flush=True)
         robocopy_tree(ASSETS_ROOT, APP_DIST / "assets")

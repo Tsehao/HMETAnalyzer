@@ -142,6 +142,9 @@ class StatisticsViewModel(PageViewModel):
     catalogChanged = Signal()
     datasetChanged = Signal()
     exportChanged = Signal()
+    # Distribution chart only: export settings changes must not rebuild the chart
+    # (a shared signal made the panel flash on every Target / format click).
+    distributionChanged = Signal()
     # Re-evaluates the lock properties (selectReadyBlocked, previewBlocked, ...).
     blocksChanged = Signal()
 
@@ -636,6 +639,7 @@ class StatisticsViewModel(PageViewModel):
             self._dataset_preview_columns, self._dataset_preview_rows, self
         )
         self._rebuild_distribution()
+        self.distributionChanged.emit()
         self.datasetChanged.emit()
         self.exportChanged.emit()
 
@@ -1058,23 +1062,23 @@ class StatisticsViewModel(PageViewModel):
     def validationMessage(self) -> str:
         return self._validation_message
 
-    @Property("QVariantList", notify=exportChanged)
+    @Property("QVariantList", notify=distributionChanged)
     def distributionBars(self) -> list[float]:
         return self._distribution_bars
 
-    @Property("QVariantList", notify=exportChanged)
+    @Property("QVariantList", notify=distributionChanged)
     def distributionMetricOptions(self) -> list[str]:
         return self._distribution_metric_options
 
-    @Property(int, notify=exportChanged)
+    @Property(int, notify=distributionChanged)
     def distributionMetricIndex(self) -> int:
         return self._distribution_metric_index
 
-    @Property("QVariantList", notify=exportChanged)
+    @Property("QVariantList", notify=distributionChanged)
     def distributionItems(self) -> list[dict[str, Any]]:
         return self._distribution_items
 
-    @Property("QVariantMap", notify=exportChanged)
+    @Property("QVariantMap", notify=distributionChanged)
     def distributionStats(self) -> dict[str, Any]:
         return self._distribution_stats
 
@@ -1215,21 +1219,29 @@ class StatisticsViewModel(PageViewModel):
 
     @Slot(int)
     def setExportTargetIndex(self, idx: int) -> None:
+        if self._export_target_index == int(idx):
+            return
         self._export_target_index = int(idx)
         self.exportChanged.emit()
 
     @Slot(int)
     def setExportLayoutIndex(self, idx: int) -> None:
+        if self._export_layout_index == int(idx):
+            return
         self._export_layout_index = int(idx)
         self.exportChanged.emit()
 
     @Slot(int)
     def setExportFormatIndex(self, idx: int) -> None:
+        if self._export_format_index == int(idx):
+            return
         self._export_format_index = int(idx)
         self.exportChanged.emit()
 
     @Slot(str)
     def setExportLocation(self, path: str) -> None:
+        if self._export_location == str(path or ""):
+            return
         self._export_location = str(path or "")
         self.exportChanged.emit()
 
@@ -1245,4 +1257,5 @@ class StatisticsViewModel(PageViewModel):
         else:
             self._distribution_metric_index = max(0, min(len(self._distribution_metric_options) - 1, int(idx)))
         self._rebuild_distribution()
+        self.distributionChanged.emit()
         self.exportChanged.emit()

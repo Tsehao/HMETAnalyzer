@@ -208,7 +208,11 @@ class GpsGeofenceService:
 
         try:
             track = self._gps.get_track(
-                GetGpsTrackRequest(project_id=request.project_id, recording_id=request.recording_id)
+                GetGpsTrackRequest(
+                    project_id=request.project_id,
+                    recording_id=request.recording_id,
+                    analysis_source_id=request.analysis_source_id,
+                )
             )
         except HeadGazeError as error:
             return GeofenceEpochPreviewDTO(
@@ -288,7 +292,11 @@ class GpsGeofenceService:
         for rid in target_ids:
             try:
                 track = self._gps.get_track(
-                    GetGpsTrackRequest(project_id=request.project_id, recording_id=rid)
+                    GetGpsTrackRequest(
+                        project_id=request.project_id,
+                        recording_id=rid,
+                        analysis_source_id=request.analysis_source_id,
+                    )
                 )
             except HeadGazeError as error:
                 results.append(
@@ -589,7 +597,27 @@ class GpsGeofenceService:
         if unbound:
             warnings.append(f"Skipped unbound geofences: {', '.join(unbound)}")
 
-        pts = sorted(track_points, key=lambda p: int(p.t_session_us))
+        # Times on this source's video: the scene clock for the original scene,
+        # the frame sync map for a synced source (5.2-5.7 s later on the AIS
+        # recording; using the scene clock put every Epoch that much early).
+        points = list(track_points)
+        on_scene_clock = str(analysis_source_id or "original_scene") == "original_scene"
+        timed = []
+        for p in points:
+            t_us = getattr(p, "source_time_us", None)
+            if t_us is None and on_scene_clock:
+                t_us = p.t_session_us
+            if t_us is not None:
+                timed.append((int(t_us), p))
+        if points and not timed and not on_scene_clock:
+            warnings.append(
+                "This synced source has no frame sync map, so GPS times cannot be placed on its "
+                "video. Rebuild the synced analysis source."
+            )
+            return [], {}, {}, warnings
+        timed.sort(key=lambda item: item[0])
+        pts = [p for _t, p in timed]
+        times_by_point = {id(p): t for t, p in timed}
         if not pts or not active_zones:
             return [], {}, {}, warnings
 
@@ -614,7 +642,7 @@ class GpsGeofenceService:
         # Step 1: Per-point highest-priority matching zone
         point_matches: list[tuple[int, Optional[str], bool]] = []
         for pt in pts:
-            t_us = int(pt.t_session_us)
+            t_us = times_by_point[id(pt)]
             if t_us < 0:
                 # Track points before video start cannot form negative session frames cleanly; still track
                 t_us = 0

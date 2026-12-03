@@ -35,6 +35,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QWidget
 
+from hmet_analyzer.app import foreground_activity
 from hmet_analyzer.app.i18n.runtime import language_notifier
 from hmet_analyzer.app.qml.guide_anchor import anchor_registry
 from hmet_analyzer.app.viewmodels._guide_context import guide_context
@@ -48,6 +49,13 @@ _TRACK_INTERVAL_MS = 120  # follow resizes / collapsing panels while shown
 # While a first-visit tour is about to open, page switches wait (see navigation_locked).
 # Capped so a tour that cannot start (anchors hidden, an alert open) never traps the user.
 _NAV_LOCK_MAX_MS = 1500
+# A tour waits until the GUI thread is free: the start timer must fire on time
+# (at most _BUSY_LATE_MS late) twice in a row. While a page is still loading its
+# data the timer fires late, and a tour opened then could not be clicked. After
+# _SETTLE_MAX_MS it opens anyway.
+_BUSY_LATE_MS = 120
+_QUIET_TICKS_NEEDED = 2
+_SETTLE_MAX_MS = 12_000
 _HOLE_PADDING = 6.0
 
 
@@ -114,6 +122,10 @@ class GuideController(QObject):
         self._steps: tuple[FlatGuideStep, ...] = ()
         self._index = 0
         self._active = False
+        # While a tour is open, large background reads wait (foreground_activity).
+        busy_key = f"tour:{id(self)}"
+        self._busy_key = busy_key
+        self.destroyed.connect(lambda *_: foreground_activity.release(busy_key))
         self._transitioning = False
         self._target = QRectF()
         self._has_target = False
@@ -121,6 +133,8 @@ class GuideController(QObject):
         self._shown_this_run: set[str] = set()
         self._pending_key = ""
         self._pending_since = 0.0
+        self._start_armed_at = 0.0
+        self._quiet_ticks = 0
         self._current_page = ""
         self._shell_page = ""
         self._pending_index = 0
@@ -183,7 +197,8 @@ class GuideController(QObject):
             return
         self._pending_key = page_key
         self._pending_since = time.monotonic()
-        self._start_timer.start()
+        self._quiet_ticks = 0
+        self._arm_start()
 
     def navigation_locked(self) -> bool:
         """True while this page's first-visit tour is about to open (page switches wait).
@@ -210,10 +225,23 @@ class GuideController(QObject):
             # cover several sub-steps (Statistics), and the tour must not open on
             # a sub-step where its anchors are hidden.  Re-checked until the user
             # leaves the page (on_page_entered clears the pending key).
-            self._start_timer.start()
+            self._arm_start()
+            return
+        now = time.monotonic()
+        late_ms = (now - self._start_armed_at) * 1000.0 - self._start_timer.interval()
+        self._quiet_ticks = 0 if late_ms > _BUSY_LATE_MS else self._quiet_ticks + 1
+        if (
+            self._quiet_ticks < _QUIET_TICKS_NEEDED
+            and (now - self._pending_since) * 1000.0 < _SETTLE_MAX_MS
+        ):
+            self._arm_start()
             return
         self._pending_key = ""
         self.start(key)
+
+    def _arm_start(self) -> None:
+        self._start_armed_at = time.monotonic()
+        self._start_timer.start()
 
     def _first_anchor_shown(self, page_key: str) -> bool:
         guide = self._guides.get(page_key)
@@ -247,6 +275,7 @@ class GuideController(QObject):
         self._transitioning = False
         self._update_target()
         self._active = True
+        foreground_activity.hold(self._busy_key)  # large background reads wait
         self._track_timer.start()
         log_event("ui.guide_started", "Onboarding tour started", page=page_key, version=guide.version)
         self.activeChanged.emit()
@@ -257,6 +286,10 @@ class GuideController(QObject):
     def replayCurrent(self) -> None:
         if self._guide is not None:
             self.start(self._guide.page_key)
+
+    def onboarding_store(self) -> OnboardingStore:
+        """The store of "don't show again" choices; dialogs with their own tours share it."""
+        return self._store
 
     @Slot()
     def resetDismissed(self) -> None:
@@ -278,14 +311,19 @@ class GuideController(QObject):
     def setToursEnabled(self, enabled: bool) -> None:
         """Settings switch.  Off is the same as skipAll; on clears every page's choice.
 
-        The tour is not shown now: it appears on the next page visit.
+        Turning it on also schedules the tour of the page on screen (Settings itself),
+        so the user sees at once that tours are back; other pages show theirs on the
+        next visit.
         """
         if not enabled:
             self._turn_tours_off()
             return
         self._store.reset()
         self._shown_this_run.clear()
+        log_event("ui.guide_enabled", "Onboarding tours turned on", page=self._shell_page)
         self._emit_enabled_changed()
+        if self._shell_page and not self._active:
+            self.on_page_entered(self._shell_page)
 
     def _turn_tours_off(self) -> None:
         self._store.set_all_disabled(True)
@@ -351,6 +389,7 @@ class GuideController(QObject):
         self._swap_timer.stop()
         self._track_timer.stop()
         self._active = False
+        foreground_activity.release(self._busy_key)
         self._transitioning = False
         self.activeChanged.emit()
         self.transitioningChanged.emit()

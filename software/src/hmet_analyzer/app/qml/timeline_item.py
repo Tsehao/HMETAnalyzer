@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from PySide6.QtCore import Property, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import Property, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen, QPolygonF
 from PySide6.QtQuick import QQuickPaintedItem
 
@@ -34,10 +34,22 @@ _BLOCK_LABEL_PX = 10
 _BLOCK_LABEL_MIN_W = 22.0
 
 
+_COLOR_CACHE: dict[tuple[str, str], QColor] = {}
+
+
 def _color(value, fallback: str) -> QColor:
-    color = QColor(value) if isinstance(value, str) else value
-    if isinstance(color, QColor) and color.isValid():
-        return color
+    # Thousands of blocks share a handful of colours: parse each string once.
+    if isinstance(value, str):
+        key = (value, fallback)
+        cached = _COLOR_CACHE.get(key)
+        if cached is None:
+            color = QColor(value)
+            cached = color if color.isValid() else QColor(fallback)
+            if len(_COLOR_CACHE) < 4096:
+                _COLOR_CACHE[key] = cached
+        return cached
+    if isinstance(value, QColor) and value.isValid():
+        return value
     return QColor(fallback)
 
 
@@ -68,7 +80,7 @@ def _normalise_lanes(value) -> list[dict]:
                 color_raw = block.get("color")
                 b_color = _color(color_raw, lane_color.name()) if color_raw else lane_color
                 accent_raw = block.get("accent")
-                accent = _color(accent_raw, _DEFAULT_MANUAL_ACCENT) if accent_raw else QColor(_DEFAULT_MANUAL_ACCENT)
+                accent = _color(accent_raw if accent_raw else _DEFAULT_MANUAL_ACCENT, _DEFAULT_MANUAL_ACCENT)
                 blocks.append(
                     {
                         "start": start,
@@ -94,7 +106,7 @@ def _normalise_lanes(value) -> list[dict]:
                         "color": lane_color,
                         "label": "",
                         "manual": False,
-                        "accent": QColor(_DEFAULT_MANUAL_ACCENT),
+                        "accent": _color(_DEFAULT_MANUAL_ACCENT, _DEFAULT_MANUAL_ACCENT),
                         "selected": False,
                     }
                 )
@@ -125,6 +137,10 @@ class TimelineLanes(QQuickPaintedItem):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._lanes: list[dict] = []
+        # laneSet (viewmodels/timeline_model.LaneSet): raw lanes read in Python and
+        # normalised only when painted, so hidden pages pay nothing for a rebuild.
+        self._lane_set: QObject | None = None
+        self._lanes_dirty = False
         self._duration = 0.0
         self._view_start = 0.0
         self._view_end = 0.0
@@ -142,8 +158,19 @@ class TimelineLanes(QQuickPaintedItem):
         self._update_implicit_height()
 
     # -- helpers ---------------------------------------------------------
+    def _lane_count(self) -> int:
+        if self._lanes_dirty and self._lane_set is not None:
+            return len(self._lane_set.lanes())
+        return len(self._lanes)
+
+    def _ensure_lanes(self) -> None:
+        if self._lanes_dirty:
+            self._lanes_dirty = False
+            source = self._lane_set
+            self._lanes = _normalise_lanes(source.lanes()) if source is not None else []
+
     def _update_implicit_height(self) -> None:
-        count = len(self._lanes)
+        count = self._lane_count()
         height = count * (self._lane_height + self._lane_gap) - self._lane_gap if count else 0
         self.setImplicitHeight(max(0, height))
 
@@ -153,14 +180,44 @@ class TimelineLanes(QQuickPaintedItem):
 
     # -- lanes -----------------------------------------------------------
     def _get_lanes(self):
+        self._ensure_lanes()
         return self._lanes
 
     def _set_lanes(self, value) -> None:
+        if self._lane_set is not None:
+            return  # a laneSet, when given, is the only source
+        self._lanes_dirty = False
         self._lanes = _normalise_lanes(value)
         self._update_implicit_height()
         self._changed(self.lanesChanged)
 
     lanes = Property(list, _get_lanes, _set_lanes, notify=lanesChanged)
+
+    laneSetChanged = Signal()
+
+    def _get_lane_set(self):
+        return self._lane_set
+
+    def _set_lane_set(self, value) -> None:
+        if value is self._lane_set:
+            return
+        if self._lane_set is not None:
+            try:
+                self._lane_set.changed.disconnect(self._on_lane_set_changed)
+            except (RuntimeError, TypeError):
+                pass
+        self._lane_set = value if hasattr(value, "lanes") else None
+        if self._lane_set is not None:
+            self._lane_set.changed.connect(self._on_lane_set_changed)
+        self.laneSetChanged.emit()
+        self._on_lane_set_changed()
+
+    def _on_lane_set_changed(self) -> None:
+        self._lanes_dirty = True
+        self._update_implicit_height()
+        self._changed(self.lanesChanged)
+
+    laneSet = Property(QObject, _get_lane_set, _set_lane_set, notify=laneSetChanged)
 
     # -- time range ------------------------------------------------------
     def _get_duration(self) -> float:
@@ -250,6 +307,7 @@ class TimelineLanes(QQuickPaintedItem):
 
     # -- painting --------------------------------------------------------
     def paint(self, painter: QPainter) -> None:
+        self._ensure_lanes()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setPen(Qt.PenStyle.NoPen)
 

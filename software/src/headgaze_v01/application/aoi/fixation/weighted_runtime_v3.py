@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gc
 import logging
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -276,6 +277,16 @@ def _unit_rows(values: np.ndarray) -> np.ndarray:
     return array / np.maximum(norms, 1e-8)
 
 
+def inference_autocast(torch_module: Any, device: Any, precision: str) -> Any:
+    """CUDA fp16 autocast for model forwards; a no-op on CPU or for fp32."""
+    if precision != "fp16" or not str(device).startswith("cuda"):
+        return nullcontext()
+    autocast = getattr(torch_module, "autocast", None)
+    if not callable(autocast):
+        return nullcontext()
+    return autocast("cuda", dtype=torch_module.float16)
+
+
 class DinoV2ReferenceMatcherV3:
     """Local DINOv2 ViT-B/14 matcher with stable AOI/reference-level ranking."""
 
@@ -333,7 +344,8 @@ class DinoV2ReferenceMatcherV3:
         mean = self.torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
         std = self.torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
         batch = ((batch - mean) / std).to(self.device)
-        with self.torch.inference_mode():
+        precision = getattr(self, "precision", "fp32")
+        with self.torch.inference_mode(), inference_autocast(self.torch, self.device, precision):
             output = self.model.forward_features(batch)
         values = output["x_norm_clstoken"].detach().float().cpu().numpy()
         norms = np.linalg.norm(values, axis=1, keepdims=True)
@@ -808,6 +820,10 @@ class WeightedMappingV3Runtime:
                 torch_module=self.torch,
                 image_size=DINO_IMAGE_SIZE,
             )
+            try:
+                self.dino.precision = self.config.dino_precision
+            except AttributeError:
+                pass  # test doubles may refuse new attributes
             dino_load_status = self.dino.load()
             if dino_load_status != "AVAILABLE":
                 error = getattr(self.dino, "error", None)

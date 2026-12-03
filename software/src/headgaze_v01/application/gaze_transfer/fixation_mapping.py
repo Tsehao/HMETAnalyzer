@@ -181,6 +181,11 @@ def validate_mapping_mode_config(config: Config) -> None:
         raise ValueError(
             "visual_control_cotracker mode requires CoTracker; enable it or select samplewise_mast3r"
         )
+    precision = str(getattr(config, "mast3r_precision", "fp32"))
+    if precision not in {"fp16", "fp32"}:
+        raise ValueError(f"mast3r_precision must be 'fp16' or 'fp32', got {precision!r}")
+    if int(config.mast3r_size) < 64 or int(config.mast3r_size) % 16:
+        raise ValueError(f"mast3r_size must be a multiple of 16 and at least 64, got {config.mast3r_size!r}")
     sharpness_mode = str(config.keyframe_sharpness_threshold_mode)
     if sharpness_mode not in {"relative", "absolute"}:
         raise ValueError(

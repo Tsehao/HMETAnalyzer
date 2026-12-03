@@ -48,6 +48,13 @@ Item {
             id: rowItem
             required property var modelData
             readonly property bool active: root.vm.activeSection === modelData.key
+            // The first tab starts at the workspace's top edge and About ends at its bottom
+            // edge, where the workspace has rounded corners: there the tab joins the edge
+            // flat and squares that corner instead of curving into the side border.
+            readonly property bool atTop: root.navSections(false).length > 0
+                && root.navSections(false)[0].key === modelData.key
+            readonly property bool atBottom: modelData.key === "about"
+            readonly property int panelRadius: Theme.rLg
             width: parent ? parent.width : 248
             height: 44
             z: active ? 20 : 1
@@ -82,6 +89,7 @@ Item {
 
                 // Horizontal border connectors between rounded pill and concave fillets
                 Rectangle {
+                    visible: !rowItem.atTop
                     x: parent.width - 16
                     width: 6
                     y: 0
@@ -89,6 +97,7 @@ Item {
                     color: Theme.borderDefault
                 }
                 Rectangle {
+                    visible: !rowItem.atBottom
                     x: parent.width - 16
                     width: 6
                     y: parent.height - 1
@@ -96,9 +105,45 @@ Item {
                     color: Theme.borderDefault
                 }
 
+                // At the workspace's top or bottom edge: cover its rounded corner and run
+                // the tab's border straight into the workspace's edge.
+                Rectangle {
+                    visible: rowItem.atTop
+                    x: parent.width - 20
+                    y: 1
+                    width: 20 + rowItem.panelRadius
+                    height: rowItem.panelRadius
+                    color: Theme.bgSurface
+                }
+                Rectangle {
+                    visible: rowItem.atTop
+                    x: parent.width - 20
+                    y: 0
+                    width: 20 + rowItem.panelRadius
+                    height: 1
+                    color: Theme.borderDefault
+                }
+                Rectangle {
+                    visible: rowItem.atBottom
+                    x: parent.width - 20
+                    y: parent.height - 1 - rowItem.panelRadius
+                    width: 20 + rowItem.panelRadius
+                    height: rowItem.panelRadius
+                    color: Theme.bgSurface
+                }
+                Rectangle {
+                    visible: rowItem.atBottom
+                    x: parent.width - 20
+                    y: parent.height - 1
+                    width: 20 + rowItem.panelRadius
+                    height: 1
+                    color: Theme.borderDefault
+                }
+
                 // Top concave fillet curving tab top border upward into rightPanel left border
                 Canvas {
                     id: topFillet
+                    visible: !rowItem.atTop
                     x: parent.width - 10
                     y: -10
                     width: 11
@@ -129,6 +174,7 @@ Item {
                 // Bottom concave fillet curving tab bottom border downward into rightPanel left border
                 Canvas {
                     id: bottomFillet
+                    visible: !rowItem.atBottom
                     x: parent.width - 10
                     y: parent.height - 1
                     width: 11
@@ -219,6 +265,7 @@ Item {
             : qsTr("Software environment and default preferences — per-run parameters live with each project")
         maxContentWidth: 0
         alignLeft: true
+        fitViewport: true
 
         headerActions: [
             Button {
@@ -245,40 +292,27 @@ Item {
             }
         ]
 
+        // The rail and the workspace fill the window. The rail never scrolls; About sits at its
+        // bottom, on the same line as the sidebar's Collapse button. Only the workspace scrolls.
         RowLayout {
             width: parent.width
+            height: formPage.fitHeight
             spacing: 0
 
-            // Left category vertical-tab rail (fills viewport height; top sections + middle space + bottom About)
             Item {
                 id: leftRail
                 z: 10
                 Layout.preferredWidth: 248
                 Layout.minimumWidth: 236
-                Layout.alignment: Qt.AlignTop
-                implicitHeight: Math.max(540, formPage.viewportHeight)
+                Layout.fillHeight: true
 
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.topMargin: 8
-                    anchors.bottomMargin: 24
                     spacing: 0
 
                     Column {
                         Layout.fillWidth: true
                         spacing: 4
-
-                        Text {
-                            leftPadding: 0
-                            bottomPadding: 10
-                            text: qsTr("CATEGORIES")
-                            color: Theme.textMuted
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fsMicro
-                            font.weight: Theme.weightSemibold
-                            font.capitalization: Theme.groupCapitalization
-                            font.letterSpacing: Theme.trackingGroup
-                        }
 
                         Repeater {
                             model: root.navSections(false)
@@ -310,24 +344,39 @@ Item {
                 }
             }
 
-            // Right rounded workspace card (fills viewport height cleanly)
+            // Right rounded workspace card: fills the height and scrolls its own content.
             Rectangle {
                 id: rightPanel
                 z: 2
                 Layout.fillWidth: true
-                Layout.alignment: Qt.AlignTop
-                implicitHeight: Math.max(leftRail.implicitHeight, rightCol.implicitHeight + (root.vm.activeSection === "about" ? 32 : 16))
+                Layout.fillHeight: true
                 color: Theme.bgSurface
                 radius: Theme.rLg
                 border.width: 1
                 border.color: Theme.borderDefault
 
+                Flickable {
+                    id: rightScroll
+                    readonly property int pad: root.vm.activeSection === "about" ? 16 : 8
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    clip: true
+                    contentWidth: width
+                    contentHeight: rightCol.implicitHeight + 2 * pad
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
+
+                    // Each category opens at its top.
+                    Connections {
+                        target: root.vm
+                        function onSectionChanged() { rightScroll.contentY = 0 }
+                    }
+
                 Column {
                     id: rightCol
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: root.vm.activeSection === "about" ? 16 : 8
+                    x: rightScroll.pad - 1
+                    y: rightScroll.pad - 1
+                    width: rightScroll.width - 2 * (rightScroll.pad - 1)
                     spacing: Theme.sp4
 
                 // ----------------------------------------------------------
@@ -405,6 +454,183 @@ Item {
                         Input { Layout.preferredWidth: 280; placeholderText: qsTr("Optional offline tiles folder"); text: root.vm.basemapLibrary; onTextChanged: root.vm.basemapLibrary = text }
                         Button { text: qsTr("Browse…"); variant: "secondary"; size: "sm"; onClicked: root.vm.browseBasemapLibrary() }
                     }
+
+                    Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
+
+                    // Imported basemap files (copied into the app's own basemap folder).
+                    Column {
+                        objectName: "settingsBasemapImport"
+                        width: parent.width
+                        spacing: Theme.sp2
+
+                        RowLayout {
+                            width: parent.width
+                            spacing: Theme.sp2
+                            Column {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text { text: qsTr("Imported basemaps"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Medium }
+                                Text {
+                                    width: parent.width
+                                    wrapMode: Text.WordWrap
+                                    text: qsTr("Import basemap files you already have, for example when there is no network. They are copied into the app and used by GPS Epoch and Epoch Review automatically.")
+                                    color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
+                                }
+                            }
+                            Button { text: qsTr("Open folder"); variant: "ghost"; size: "sm"; onClicked: root.vm.openBasemapFolder() }
+                            Button {
+                                objectName: "settingsBasemapImportButton"
+                                text: qsTr("Import basemap files…")
+                                variant: "secondary"
+                                size: "sm"
+                                enabled: !root.vm.basemapBusy
+                                onClicked: root.vm.importBasemaps()
+                            }
+                        }
+
+                        Repeater {
+                            model: root.vm.basemapItems
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: parent ? parent.width : 0
+                                height: 48
+                                radius: Theme.rMd
+                                color: Theme.bgSubtle
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Theme.sp3
+                                    anchors.rightMargin: Theme.sp1
+                                    spacing: Theme.sp3
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+                                        Text {
+                                            width: parent.width
+                                            elide: Text.ElideMiddle
+                                            text: modelData.name + "  ·  " + modelData.fileName
+                                            color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            elide: Text.ElideRight
+                                            text: modelData.zoom + "  ·  " + modelData.size
+                                                  + (modelData.area ? "  ·  " + modelData.area : "")
+                                            color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                                        }
+                                    }
+                                    // The GPS map's satellite view uses satellite files; its street view prefers street maps.
+                                    Select {
+                                        Layout.preferredWidth: 128
+                                        size: "sm"
+                                        model: [qsTr("Satellite"), qsTr("Street map")]
+                                        currentIndex: modelData.mapType === "road" ? 1 : 0
+                                        enabled: !root.vm.basemapBusy
+                                        onActivated: (idx) => root.vm.setBasemapType(modelData.fileName, idx === 1 ? "road" : "satellite")
+                                    }
+                                    IconButton {
+                                        icon: "trash"
+                                        tooltip: qsTr("Remove this basemap")
+                                        enabled: !root.vm.basemapBusy
+                                        onClicked: root.vm.removeBasemap(modelData.fileName)
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: root.vm.basemapItems.length === 0 && !root.vm.basemapBusy
+                            width: parent.width
+                            text: qsTr("No basemap imported yet.")
+                            color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                        }
+
+                        ProgressBar {
+                            visible: root.vm.basemapBusy
+                            width: parent.width
+                            value: root.vm.basemapProgress
+                        }
+
+                        Text {
+                            visible: root.vm.basemapStatus !== ""
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: root.vm.basemapStatus
+                            color: root.vm.basemapStatusError ? Theme.danger : Theme.textSecondary
+                            font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                        }
+
+                        // Guidance: the app does not download maps; it explains where to get
+                        // map data that may be saved offline and how to turn it into MBTiles.
+                        Rectangle {
+                            id: basemapGuide
+                            width: parent.width
+                            height: guideCol.implicitHeight + 2 * Theme.sp3
+                            radius: Theme.rMd
+                            color: Theme.bgSurface
+                            border.width: 1
+                            border.color: Theme.borderDefault
+
+                            function link(url, label) {
+                                return "<a href=\"" + url + "\" style=\"color:" + Theme.textPrimary + "\">" + label + "</a>"
+                            }
+
+                            Column {
+                                id: guideCol
+                                x: Theme.sp3
+                                y: Theme.sp3
+                                width: parent.width - 2 * Theme.sp3
+                                spacing: Theme.sp2
+
+                                Text {
+                                    text: qsTr("How to get a basemap file")
+                                    color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold
+                                }
+                                Repeater {
+                                    model: [
+                                        qsTr("1. Download map data that may be saved offline. Street maps for China, Japan and every other country: OpenStreetMap extracts from Geofabrik, %1 (free, commercial use allowed; credit \"© OpenStreetMap contributors\"). Satellite images: Sentinel-2 from the Copernicus Browser, %2 (10 m, free, commercial use allowed), or Landsat from USGS EarthExplorer, %3 (30 m, public domain). Japan: map data from the Geospatial Information Authority of Japan (GSI), %4; credit the source and read the GSI terms before use.")
+                                            .arg(basemapGuide.link("https://download.geofabrik.de/", "download.geofabrik.de"))
+                                            .arg(basemapGuide.link("https://browser.dataspace.copernicus.eu/", "browser.dataspace.copernicus.eu"))
+                                            .arg(basemapGuide.link("https://earthexplorer.usgs.gov/", "earthexplorer.usgs.gov"))
+                                            .arg(basemapGuide.link("https://fgd.gsi.go.jp/download/", "fgd.gsi.go.jp")),
+                                        qsTr("2. Make an MBTiles file in %1 (free): open the downloaded data, then run Processing > Raster tools > Generate XYZ tiles (MBTiles). Cover only the area of your drives; zoom 10 to 17 suits driving, and each extra zoom level makes the file about four times larger.")
+                                            .arg(basemapGuide.link("https://qgis.org/", "QGIS")),
+                                        qsTr("3. Click Import basemap files above, then choose Satellite or Street map for each file. A recording uses the file that covers its GPS track.")
+                                    ]
+                                    delegate: Text {
+                                        required property string modelData
+                                        width: guideCol.width
+                                        wrapMode: Text.WordWrap
+                                        textFormat: Text.StyledText
+                                        text: modelData
+                                        onLinkActivated: (url) => Qt.openUrlExternally(url)
+                                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                                        lineHeight: 1.25
+                                        HoverHandler { cursorShape: parent.hoveredLink !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                    }
+                                }
+
+                                Text {
+                                    text: qsTr("Good to know")
+                                    color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsLabel; font.weight: Font.DemiBold
+                                }
+                                Repeater {
+                                    model: [
+                                        qsTr("Files that work: raster MBTiles (.mbtiles) with PNG, JPEG or WebP tiles in the Web Mercator grid (EPSG:3857), which QGIS and most tile tools write."),
+                                        qsTr("Do not save tiles in bulk from online map services such as the OpenStreetMap tile server, Google Maps, AMap or Baidu: their terms forbid it."),
+                                        qsTr("Not supported: vector tiles (.pbf, vector MBTiles, PMTiles) and Chinese web maps in GCJ-02 or BD-09 coordinates (AMap, Baidu, Tencent), whose roads are shifted by up to several hundred metres from the GPS track.")
+                                    ]
+                                    delegate: Text {
+                                        required property string modelData
+                                        width: guideCol.width
+                                        wrapMode: Text.WordWrap
+                                        text: "•  " + modelData
+                                        color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                                        lineHeight: 1.25
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // ----------------------------------------------------------
@@ -455,8 +681,12 @@ Item {
                     Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
 
                     RowLayout {
+                        id: onboardingRow
                         width: parent.width
                         spacing: Theme.sp3
+                        // Set when the switch is turned on here: the tours start on the next
+                        // page the user opens, so say so instead of showing nothing.
+                        property bool justEnabled: false
                         Column {
                             Layout.fillWidth: true
                             spacing: 2
@@ -467,10 +697,20 @@ Item {
                                 text: qsTr("Show a step-by-step tour the first time you open each page. Turning it back on shows every page's tour again.")
                                 color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
                             }
+                            Text {
+                                width: parent.width
+                                visible: onboardingRow.justEnabled && root.vm.onboardingEnabled
+                                wrapMode: Text.WordWrap
+                                text: qsTr("Tours are on again. Each page shows its tour the next time you open it, for example Welcome or Overview.")
+                                color: Theme.success; font.family: Theme.fontFamily; font.pixelSize: 13
+                            }
                         }
                         Switch {
                             checked: root.vm.onboardingEnabled
-                            onToggled: (v) => { root.vm.onboardingEnabled = v }
+                            onToggled: (v) => {
+                                onboardingRow.justEnabled = v
+                                root.vm.onboardingEnabled = v
+                            }
                         }
                     }
                 }
@@ -644,6 +884,54 @@ Item {
                             Layout.preferredWidth: 140
                             text: root.vm.syncRansacThreshold
                             onTextChanged: root.vm.syncRansacThreshold = text
+                        }
+                    }
+
+                    Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.sp3
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text { text: qsTr("MASt3R input size"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Medium }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: qsTr("Smaller images make each match faster, so more video frames are matched in the same time. 256 px loses accuracy.")
+                                color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
+                            }
+                        }
+                        Segmented {
+                            readonly property var sizes: [256, 384, 512]
+                            model: [qsTr("256 px"), qsTr("384 px (recommended)"), qsTr("512 px")]
+                            currentIndex: Math.max(0, sizes.indexOf(root.vm.syncMast3rInputSize))
+                            onActivated: (idx) => { root.vm.syncMast3rInputSize = sizes[idx] }
+                        }
+                    }
+
+                    Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
+
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.sp3
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text { text: qsTr("MASt3R precision"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Medium }
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: qsTr("FP16 needs an NVIDIA GPU; without one, FP32 is used.")
+                                color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
+                            }
+                        }
+                        Segmented {
+                            readonly property var precisions: ["fp16", "fp32"]
+                            model: [qsTr("FP16 (recommended)"), qsTr("FP32")]
+                            currentIndex: Math.max(0, precisions.indexOf(root.vm.syncMast3rPrecision))
+                            onActivated: (idx) => { root.vm.syncMast3rPrecision = precisions[idx] }
                         }
                     }
                 }
@@ -1216,6 +1504,7 @@ Item {
                     visible: root.vm.activeSection === "about"
                     width: parent.width
                     vm: root.vm
+                }
                 }
                 }
             }

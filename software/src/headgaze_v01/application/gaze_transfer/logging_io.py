@@ -448,6 +448,7 @@ def write_report(
         f"- HEAD_MOTION_MAX_SHIFT_PX: `{config.head_motion_max_shift_px}`; HEAD_MOTION_MAX_FLOW_P95_PX: `{config.head_motion_max_flow_p95_px}`; HEAD_MOTION_MAX_ROTATION_DEG: `{config.head_motion_max_rotation_deg}`",
         f"- HEAD_MOTION_MIN_INLIER_RATIO: `{config.head_motion_min_inlier_ratio}`; COTRACKER_MAX_FB_ERROR_PX: `{config.cotracker_max_fb_error_px}`",
         f"- MASt3R input size: `{config.mast3r_size}` (the released checkpoint is trained around 512 px inputs)",
+        f"- MASt3R precision: requested `{config.mast3r_precision}`, used `{run_stats.get('mast3r_precision_used', config.mast3r_precision)}` (FP16 runs encoder/decoder only, on CUDA)",
         f"- MASt3R descriptor subsample: `{config.mast3r_subsample}`",
         f"- MASt3R correspondence search device: `{run_stats.get('mast3r_correspondence_device', config.mast3r_match_device)}`",
         f"- LOCAL_MATCH_RADIUS: `{config.local_match_radius}` normalized scene coordinates",

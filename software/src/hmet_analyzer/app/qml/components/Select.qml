@@ -3,7 +3,10 @@ import QtQuick.Layouts
 import Theme
 
 // Select (sheet .select + .opt list). Closed field: optional swatch, value, chevron.
-// model: list of strings or objects { text, swatch?, disabled? }. Opens a Popover list (row 32 px).
+// model: list of strings or objects { text, swatch?, disabled?, detail?, stamp? }. Opens a Popover
+// list (row 32 px). A row with `detail` gets a second, muted line (44 px) saying what the item is
+// and when it was made; `stamp` (a short time) sits at the right end of the closed field, so two
+// items with the same name stay apart. The list widens to fit its rows (up to 460 px).
 // Keys: Space/Enter open (or choose the highlighted row), Up/Down move, Esc closes.
 // manageable: every row gets a minus (two clicks remove it) and the list ends with
 // "+ addLabel", which turns into a name field. The owner applies the change and
@@ -57,6 +60,30 @@ Item {
     function swatchOf(m) {
         return (m && typeof m === "object" && m.swatch !== undefined) ? m.swatch : ""
     }
+    function detailOf(m) {
+        return (m && typeof m === "object" && m.detail) ? String(m.detail) : ""
+    }
+    function stampOf(m) {
+        return (m && typeof m === "object" && m.stamp) ? String(m.stamp) : ""
+    }
+    readonly property bool hasDetails: {
+        for (let i = 0; i < model.length; ++i)
+            if (detailOf(model[i]) !== "")
+                return true
+        return false
+    }
+    // Widest row (name or detail line) plus padding, so names are not cut short.
+    readonly property real _rowsWidth: {
+        let w = 0
+        for (let i = 0; i < model.length; ++i) {
+            w = Math.max(w, rowMetrics.advanceWidth(textOf(model[i])) + 1,
+                         detailMetrics.advanceWidth(detailOf(model[i])) + 1)
+        }
+        return w + 10 + 16 + 14 + 18 + (manageable ? 34 : 0)
+    }
+    FontMetrics { id: rowMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold }
+    FontMetrics { id: detailMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
+
     function disabledOf(m) {
         return (m && typeof m === "object" && m.disabled === true)
     }
@@ -204,13 +231,26 @@ Item {
             Text {
                 id: valueText
                 x: dot.visible ? dot.x + dot.width + 8 : 10
-                width: chevron.x - x - 8
+                width: (stampText.visible ? stampText.x : chevron.x) - x - 8
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
                 text: root.currentIndex >= 0 ? root.currentText : root.placeholderText
                 color: root.currentIndex >= 0 ? Theme.textPrimary : Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsControl
+            }
+
+            // Short creation time of the chosen item, so same-named items stay apart.
+            Text {
+                id: stampText
+                visible: root.currentIndex >= 0 && text !== "" && field.width >= 150
+                x: chevron.x - width - 6
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.stampOf(root.currentItem)
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsCaption
+                font.features: { "tnum": 1 }
             }
 
             Icon {
@@ -261,7 +301,8 @@ Item {
         parent: field
         align: root.menuAlign
         gap: 4
-        width: Math.max(field.width, root.menuMinWidth)
+        width: Math.max(field.width, root.menuMinWidth,
+                        Math.min(460, root.hasDetails ? Math.max(300, root._rowsWidth) : root._rowsWidth))
         onClosed: root.adding = false
 
         Column {
@@ -288,9 +329,10 @@ Item {
                     // One highlight source for mouse and keyboard. A HoverHandler keeps its
                     // hovered state across a popup close, which lit an untouched row on reopen.
                     readonly property bool lit: !isDisabled && index === root.highlighted
+                    readonly property string detail: root.detailOf(modelData)
 
                     width: parent.width
-                    height: 32
+                    height: detail !== "" ? 44 : 32
                     radius: Theme.rSm
                     // The hover box follows the pointer at once (no colour fade), so
                     // it never trails behind or blinks between rows.
@@ -319,16 +361,31 @@ Item {
                         color: root.swatchOf(row.modelData) !== "" ? root.swatchOf(row.modelData) : "transparent"
                     }
 
-                    Text {
+                    Column {
                         x: rowDot.visible ? rowDot.x + 16 : 10
                         width: check.visible ? check.x - x - 8 : parent.width - x - 10
                         anchors.verticalCenter: parent.verticalCenter
-                        elide: Text.ElideRight
-                        text: root.textOf(row.modelData)
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsControl
-                        font.weight: row.isSelected ? Theme.weightSemibold : Theme.weightRegular
-                        color: row.isDisabled ? Theme.textMuted : (row.isSelected ? Theme.primary : Theme.textPrimary)
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: root.textOf(row.modelData)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsControl
+                            font.weight: row.isSelected ? Theme.weightSemibold : Theme.weightRegular
+                            color: row.isDisabled ? Theme.textMuted : (row.isSelected ? Theme.primary : Theme.textPrimary)
+                        }
+                        Text {
+                            visible: row.detail !== ""
+                            width: parent.width
+                            elide: Text.ElideRight
+                            text: row.detail
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                            font.features: { "tnum": 1 }
+                            color: Theme.textMuted
+                        }
                     }
 
                     Icon {

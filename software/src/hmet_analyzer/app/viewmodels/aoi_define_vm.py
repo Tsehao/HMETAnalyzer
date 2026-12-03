@@ -11,12 +11,18 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from hmet_analyzer.app.analysis_source_display import (
+    analysis_source_option,
+    event_run_option,
+    vendor_events_option,
+)
 from hmet_analyzer.app.run_progress_text import (
     RemainingTimeEstimator,
     parse_progress,
     progress_summary,
 )
 from hmet_analyzer.app.theme.palette import cool_categorical, cool_tone
+from hmet_analyzer.app.theme.generated_tokens import COLORS
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
 from hmet_analyzer.app.viewmodels.photo_model_flow import (
@@ -37,7 +43,8 @@ from hmet_analyzer.app.viewmodels.photo_model_flow import (
     whole_minutes,
 )
 from hmet_analyzer.app.viewmodels.recording_list_model import build_recording_rows
-from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
+from hmet_analyzer.app.viewmodels.timeline_model import LaneSet, build_event_lanes
+from hmet_analyzer.app.viewmodels.derived_cache import gaze_index
 from hmet_analyzer.application.dto.analysis import NATIVE_EVENT_RUN_ID
 from hmet_analyzer.application.dto.aoi import (
     AoiCompositeMappingSettingsView,
@@ -238,6 +245,8 @@ class AoiDefineViewModel(PageViewModel):
 
         self._timeline_events: tuple[Any, ...] = ()
         self._timeline_lanes: list[dict[str, Any]] = []
+        self._timeline_lane_set = LaneSet(self)
+        self.timelineChanged.connect(self._publish_timeline_lanes)
 
         self._editor_state_name = ""
         self._candidate: Any = None
@@ -252,6 +261,9 @@ class AoiDefineViewModel(PageViewModel):
         self._raw_events: tuple[Any, ...] = ()
         self._raw_gaze: tuple[Any, ...] = ()
         self._overlay_source_id = "original_scene"
+        # Synced gaze that needs manual review, as lane blocks (seconds), for one source.
+        self._review_blocks_source = ""
+        self._review_blocks: list[list[float]] = []
         self._overlay_gaze: tuple[Any, ...] = ()
         self._overlay_events: tuple[Any, ...] = ()
         self._pending_source_overlay: tuple[str, Any, Any] | None = None
@@ -259,6 +271,10 @@ class AoiDefineViewModel(PageViewModel):
         self._gaze_timestamps: list[float] = []
         self._gaze_by_action_frame: dict[int, Any] = {}
         self._mapping_status_text = ""
+        # Recordings of the run in flight, and of the last run that completed
+        # (the button then offers "Map again" and a Review shortcut).
+        self._mapping_run_ids: frozenset[str] = frozenset()
+        self._mapping_done_ids: frozenset[str] | None = None
 
         # Adaptive hardware capability state
         self._adaptive_profile: Any = None
@@ -520,21 +536,12 @@ class AoiDefineViewModel(PageViewModel):
             self._set_visible_gaze(self._raw_gaze)
 
     def _set_visible_gaze(self, samples: tuple[Any, ...]) -> None:
-        timed = sorted(
-            (
-                (float(_val(sample, "timestamp_ms")), index, sample)
-                for index, sample in enumerate(samples)
-                if _val(sample, "timestamp_ms") is not None
-            ),
-            key=lambda item: (item[0], item[1]),
-        )
-        self._gaze_timestamps = [item[0] for item in timed]
-        self._gaze_samples = tuple(item[2] for item in timed)
-        self._gaze_by_action_frame = {
-            int(frame): sample
-            for sample in self._gaze_samples
-            if (frame := _val(sample, "action_frame_index")) is not None
-        }
+        # Built once per sample tuple (usually already in the loader's worker)
+        # and shared with the other AOI page; see derived_cache.
+        index = gaze_index(samples)
+        self._gaze_timestamps = index.timestamps
+        self._gaze_samples = index.samples
+        self._gaze_by_action_frame = index.by_action_frame
         self._refresh_gaze_overlays()
 
     @staticmethod
@@ -556,7 +563,12 @@ class AoiDefineViewModel(PageViewModel):
         if time_ms is not None:
             nearest = None
             if self._overlay_source_id.startswith("sync:"):
-                nearest = self._gaze_by_action_frame.get(int(self._frame_index or 0))
+                frame = int(self._frame_index or 0)
+                # A single synced frame the frame sync map stepped over (gaze on both
+                # sides) shows the previous frame's point instead of no gaze.
+                nearest = self._gaze_by_action_frame.get(frame)
+                if nearest is None and frame + 1 in self._gaze_by_action_frame:
+                    nearest = self._gaze_by_action_frame.get(frame - 1)
             elif self._gaze_timestamps:
                 index = bisect_left(self._gaze_timestamps, time_ms)
                 candidates = [i for i in (index - 1, index) if 0 <= i < len(self._gaze_timestamps)]
@@ -611,6 +623,7 @@ class AoiDefineViewModel(PageViewModel):
             self._overlay_gaze = ()
             self._overlay_events = ()
         self._overlay_source_id = source_id
+        # The review lane belongs to one source; the rebuild below redraws it.
         if source_id.startswith("sync:"):
             if gaze is not None:
                 self._overlay_gaze = gaze
@@ -906,6 +919,7 @@ class AoiDefineViewModel(PageViewModel):
         if self._checked_recording_ids:
             self._set_selection_hint(False)
         self.recordingsChanged.emit()
+        self.mappingStateChanged.emit()
 
     def _sync_checked_indexes(self) -> None:
         """Rows can be reordered by a refresh; the recording id owns the check."""
@@ -1036,6 +1050,7 @@ class AoiDefineViewModel(PageViewModel):
             text = _error_text(message)
             self.set_error(text)
             self._mapping_status_text = self.tr("Mapping failed: {text}").format(text=text)
+        self._mapping_done_ids = None
         self.mappingStateChanged.emit()
 
     def set_fixation_attribution_started(self, *_args: Any) -> None:
@@ -1084,6 +1099,7 @@ class AoiDefineViewModel(PageViewModel):
         self._mapping_progress = 1.0
         self._mapping_percent_text = "100%"
         self._mapping_status_text = self.tr("Mapping complete")
+        self._mapping_done_ids = self._mapping_run_ids
         self.set_notice(self.tr("Mapping complete"))
         self.mappingStateChanged.emit()
 
@@ -1093,6 +1109,7 @@ class AoiDefineViewModel(PageViewModel):
         self._mapping_started_at = None
         self._mapping_percent_text = ""
         self._mapping_status_text = self.tr("Mapping cancelled")
+        self._mapping_done_ids = None
         self.mappingStateChanged.emit()
 
     def set_fixation_attribution_batch_item_result(self, *_args: Any) -> None:
@@ -1163,6 +1180,7 @@ class AoiDefineViewModel(PageViewModel):
         except ValueError:
             self._playback_state = PlaybackState.EMPTY
         self.playbackChanged.emit()
+        self._note_playback_loading(self._playback_state == PlaybackState.LOADING)
 
     def set_editor_state(self, state: Any = None, *_args: Any) -> None:
         self._editor_state_name = str(getattr(state, "value", state) or "")
@@ -1231,8 +1249,17 @@ class AoiDefineViewModel(PageViewModel):
         self._selected_recording_index = idx
 
     def _rebuild_timeline(self) -> None:
-        self._timeline_lanes = build_event_lanes(self._timeline_events)
+        lanes = build_event_lanes(self._timeline_events)
+        if self._review_blocks and self._overlay_source_id == self._review_blocks_source:
+            lanes.append({"name": self.tr("Needs review"), "color": COLORS["light"]["data-5"], "blocks": self._review_blocks})
+        self._timeline_lanes = lanes
         self.timelineChanged.emit()
+
+    def set_review_blocks(self, source_id: str, blocks: Iterable[Any]) -> None:
+        """Time ranges where the synced gaze of ``source_id`` needs manual review (lane only)."""
+        self._review_blocks_source = str(source_id or "")
+        self._review_blocks = [list(block) for block in (blocks or ())]
+        self._rebuild_timeline()
 
     # ------------------------------------------------------------------
     # Qt Properties for QML
@@ -1316,17 +1343,18 @@ class AoiDefineViewModel(PageViewModel):
     @Property("QVariantList", notify=runsChanged)
     def eventRunOptions(self) -> list[dict[str, str]]:
         runs = self._event_run_options_by_recording.get(self._page6_current_recording_id, ())
-        options = [{"value": NATIVE_EVENT_RUN_ID, "text": self.tr("Vendor events")}]
+        options = [vendor_events_option(NATIVE_EVENT_RUN_ID)]
         for run in runs:
             if not _is_usable_local_run(run):
                 continue
-            algorithm = str(_val(run, "algorithm_id") or "event")
-            created = str(_val(run, "created_at_utc") or "")[:19].replace("T", " ")
             options.append(
-                {
-                    "value": _run_id(run),
-                    "text": str(_val(run, "label") or self.tr("Local run · {algorithm} · {created}").format(algorithm=algorithm, created=created)),
-                }
+                event_run_option(
+                    _run_id(run),
+                    algorithm=str(_val(run, "algorithm_id") or "event"),
+                    created_at_utc=_val(run, "created_at_utc") or "",
+                    label=str(_val(run, "label") or ""),
+                    total_events=int(_val(run, "total_events") or 0),
+                )
             )
         return options
 
@@ -1335,17 +1363,20 @@ class AoiDefineViewModel(PageViewModel):
         return self._event_run_by_recording.get(self._page6_current_recording_id, NATIVE_EVENT_RUN_ID)
 
     @Property("QVariantList", notify=runsChanged)
-    def analysisSourceOptions(self) -> list[dict[str, str]]:
+    def analysisSourceOptions(self) -> list[dict[str, Any]]:
+        return self._analysis_source_options()
+
+    def _analysis_source_options(self) -> list[dict[str, Any]]:
         sources = self._analysis_sources_by_recording.get(self._page6_current_recording_id, ())
         options = [
-            {
-                "value": str(_val(s, "source_id") or ""),
-                "text": str(_val(s, "display_name") or _val(s, "source_id") or ""),
-            }
+            analysis_source_option(s)
             for s in sources
             if _val(s, "available", True) and _val(s, "source_id")
         ]
         return options or [{"value": "original_scene", "text": self.tr("Original scene")}]
+
+    def _can_select_analysis_source(self, recording_id: str, source_id: str) -> bool:
+        return True
 
     @Property(str, notify=runsChanged)
     def selectedAnalysisSourceId(self) -> str:
@@ -1391,6 +1422,14 @@ class AoiDefineViewModel(PageViewModel):
     def timelineLanes(self) -> list[dict[str, Any]]:
         return self._timeline_lanes
 
+    @Property(QObject, constant=True)
+    def timelineLaneSet(self) -> QObject:
+        """The lanes as a Python object for the Timeline (no QML conversion)."""
+        return self._timeline_lane_set
+
+    def _publish_timeline_lanes(self) -> None:
+        self._timeline_lane_set.set_lanes(self._timeline_lanes)
+
     @Property(bool, notify=mappingStateChanged)
     def mappingRunning(self) -> bool:
         return self._mapping_running
@@ -1406,6 +1445,15 @@ class AoiDefineViewModel(PageViewModel):
     @Property(str, notify=mappingStateChanged)
     def mappingPercentText(self) -> str:
         return self._mapping_percent_text
+
+    @Property(bool, notify=mappingStateChanged)
+    def mappingDone(self) -> bool:
+        """The last run completed for exactly the recordings that are checked now."""
+        return (
+            not self._mapping_running
+            and self._mapping_done_ids is not None
+            and self._mapping_done_ids == frozenset(self._checked_recording_ids)
+        )
 
     @Property(bool, notify=mappingStateChanged)
     def canRunMapping(self) -> bool:
@@ -1481,6 +1529,7 @@ class AoiDefineViewModel(PageViewModel):
         if self._checked_recording_ids:
             self._set_selection_hint(False)
         self.recordingsChanged.emit()
+        self.mappingStateChanged.emit()
 
     @Slot()
     def togglePlayPause(self) -> None:
@@ -1532,9 +1581,11 @@ class AoiDefineViewModel(PageViewModel):
         selected = str(source_id or "").strip()
         if not rec_id or not selected or selected == self.analysis_source_id_for_recording(rec_id):
             return
+        if not self._can_select_analysis_source(rec_id, selected):
+            return
         self._selected_source_by_recording[rec_id] = selected
         self.runsChanged.emit()
-        self.analysis_source_changed.emit(rec_id, selected)
+        self._switch_after_paint(lambda: self.analysis_source_changed.emit(rec_id, selected))
 
     def _open_slow_warning(self, action: str) -> None:
         if self._adaptive_profile is not None:
@@ -1806,6 +1857,7 @@ class AoiDefineViewModel(PageViewModel):
         """Project switch or close: the dialog closes and late answers are ignored."""
         self._photo_clear()
         self._mapping_status_text = ""
+        self._mapping_done_ids = None
         self._photo_changed()
 
     def photo_preview_recording_id(self) -> str:
@@ -1854,10 +1906,11 @@ class AoiDefineViewModel(PageViewModel):
         ready_ids = [aoi_id for aoi_id in scope if states.get(aoi_id) == "READY"]
         if scope and len(ready_ids) == len(scope):
             self._photo_clear()
+            # Always publish the cleared phase: the dialog closes on photoDialogOpen,
+            # which is notified only by photoModelChanged (not by the mapping start).
+            self._photo_changed()
             if reason in MAPPING_REASONS:
                 self._begin_mapping()
-            else:
-                self._photo_changed()  # ready after a training, failure, cancel or discard: start nothing
             return
         self._photo_reason = training_reason(states.get(aoi_id, "UNTRAINED") for aoi_id in scope)
         self._photo_total_photos = int(_val(status, "photo_count") or 0)
@@ -2221,6 +2274,8 @@ class AoiDefineViewModel(PageViewModel):
         self._mapping_progress = 0.0
         self._mapping_percent_text = ""
         self._mapping_status_text = self.tr("Preparing AOI mapping…")
+        self._mapping_run_ids = frozenset(self._checked_recording_ids)
+        self._mapping_done_ids = None
         self.set_error("")
         self.mappingStateChanged.emit()
         self.matching_requested.emit()

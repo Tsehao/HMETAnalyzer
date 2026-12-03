@@ -59,21 +59,9 @@ Item {
         title: qsTr("Epoch Review")
         subtitle: qsTr("Verify GPS auto-computed and manual epoch intervals against scene video & GPS before publishing")
         showRecords: root.activeTab === 2
-        inspectorWidth: root.activeTab === 2 ? 356 : 0
+        // Same width as the Frame and GPS tabs, so switching tabs does not move the layout.
+        inspectorWidth: root.activeTab === 2 ? Theme.inspectorW : 0
 
-        headerTabs: EpochModeSwitch {
-            id: reviewTabs
-            active: root.vm.pageVisible
-            currentIndex: root.activeTab
-            onActivated: (idx) => {
-                if (idx === 0)
-                    root.vm.openEpochLabels()
-                else if (idx === 1)
-                    root.vm.openGpsEpoch()
-                else
-                    root.activeTab = idx
-            }
-        }
 
         headerActions: RowLayout {
             // One row, every item centred on the same line.
@@ -331,6 +319,11 @@ Item {
                             Component.onCompleted: root.vm.attach_video_item(sceneVideo)
                         }
 
+                        VideoLoadingOverlay {
+                            active: root.vm.videoLoading
+                            text: qsTr("Loading video…")
+                        }
+
                         // Top-left active interval overlay pill
                         Rectangle {
                             visible: root.vm.hasSelectedInterval
@@ -539,7 +532,7 @@ Item {
                     Layout.fillWidth: true
                     nameWidth: 84
                     laneHeight: 16
-                    lanes: root.vm.timelineLanes
+                    laneSet: root.vm.timelineLaneSet
                     duration: root.vm.durationSeconds
                     position: root.vm.currentTimeSeconds
                     defaultSpan: 15
@@ -630,9 +623,21 @@ Item {
 
                 // The list fills the room above the selected interval and the controls.
                 Flickable {
+                    id: intervalList
                     objectName: "intervalList"
+                    // The rest of the queue's height, measured after layout: reading the
+                    // queue's implicitHeight inside the height binding was a binding loop.
+                    property real otherHeight: 0
+                    function measureOtherHeight() {
+                        otherHeight = Math.max(0, intervalQueue.implicitHeight - height)
+                    }
+                    Connections {
+                        target: intervalQueue
+                        function onImplicitHeightChanged() { Qt.callLater(intervalList.measureOtherHeight) }
+                    }
+                    Component.onCompleted: measureOtherHeight()
                     readonly property real freeHeight: wb.inspectorTopRoom
-                        - (intervalQueue.implicitHeight - height)
+                        - otherHeight
                         - (verifyPanel.visible ? verifyPanel.height + 1 + 2 * Theme.sp4 : 0)
                     visible: root.vm.reviewIntervals.length > 0
                     width: parent.width
@@ -1046,7 +1051,6 @@ Item {
     }
 
     // Onboarding tour anchors (viewmodels/guide/epoch_review.py).
-    GuideTarget { key: "epochReview.tabs"; target: reviewTabs }
     GuideTarget { key: "epochReview.filters"; target: filterBar }
     GuideTarget { key: "epochReview.intervals"; target: intervalQueue }
     GuideTarget { key: "epochReview.stage"; target: reviewStage }

@@ -19,6 +19,9 @@ Popup {
     default property alias content: body.data
 
     padding: Theme.sp1
+    // A list wider than its trigger stays inside the window sideways.
+    leftMargin: 6
+    rightMargin: 6
     modal: false
     focus: false
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent

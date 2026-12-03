@@ -972,13 +972,27 @@ def run_dino_coarse_v3(
         }
 
     crop_jobs: list[tuple[tuple[int, str, str], np.ndarray]] = []
+    # The OUTER ring's bbox and context crops are the whole ROI: rank such a
+    # pixel-identical view once and copy its result.
+    same_as: dict[tuple[int, str, str], tuple[int, str, str]] = {}
     for item in shortlisted:
         frame = _frame_index(item["candidate"])
         for hypothesis in item.get("p4s_hypotheses", []):
+            queued: list[tuple[tuple[int, str, str], np.ndarray]] = []
             for view in config.coarse_views:
                 crop = hypothesis.get(f"focus_{view}_crop", hypothesis.get(f"{view}_crop"))
                 if crop is not None and np.asarray(crop).size:
-                    crop_jobs.append(((frame, str(hypothesis["region_id"]), view), np.asarray(crop)))
+                    key = (frame, str(hypothesis["region_id"]), view)
+                    crop = np.asarray(crop)
+                    twin = next(
+                        (k for k, c in queued if c.shape == crop.shape and np.array_equal(c, crop)),
+                        None,
+                    )
+                    if twin is not None:
+                        same_as[key] = twin
+                        continue
+                    queued.append((key, crop))
+            crop_jobs.extend(queued)
 
     effective_batch_size = max(
         1,
@@ -993,6 +1007,7 @@ def run_dino_coarse_v3(
         "requested_batch_size": int(config.dino_batch_size),
         "effective_batch_size": int(effective_batch_size),
         "crop_count": len(crop_jobs),
+        "reused_identical_crops": len(same_as),
         "batch_calls": 0,
         "oom_fallback_chunks": 0,
         "attempted_batch_sizes": [],
@@ -1046,6 +1061,9 @@ def run_dino_coarse_v3(
                         raise
         for (key, _), result in zip(chunk, ranked, strict=True):
             crop_results[key] = result
+    for key, twin in same_as.items():
+        if twin in crop_results:
+            crop_results[key] = crop_results[twin]
 
     rows = []
     total = sum(len(item.get("p4s_hypotheses", [])) for item in shortlisted)
@@ -1445,6 +1463,8 @@ def verify_candidate_geometry_v3(
         if saliency is None and config.enable_fixation_saliency:
             saliency = ContinuousSaliencyField(roi_shape, gaze_xy, config)
 
+        bbox_cache: tuple[np.ndarray, tuple[int, ...], Any, dict[str, Any]] | None = None
+        lightglue_device = getattr(runtime, "lightglue_device", runtime.device)
         for view_name in ("bbox", "context"):
             view_started = time.perf_counter()
             crop = hypothesis.get(f"{view_name}_crop")
@@ -1460,32 +1480,47 @@ def verify_candidate_geometry_v3(
             )
             origin = tuple(int(value) for value in origin_value)
 
-            prepare_started = time.perf_counter()
-            tensor = _image_to_lightglue_tensor(
-                crop, getattr(runtime, "lightglue_device", runtime.device), runtime.torch
+            # The context view of the OUTER ring is the bbox view again: same
+            # pixels and origin give the same features and matches, so reuse them.
+            reuse = (
+                bbox_cache is not None
+                and bbox_cache[1] == origin
+                and bbox_cache[0].shape == crop.shape
+                and np.array_equal(bbox_cache[0], crop)
             )
-            _cuda_synchronize(runtime, config.profile_lightglue_steps)
-            row["timing_s"]["input_prepare_s"] += time.perf_counter() - prepare_started
+            if reuse:
+                features = bbox_cache[2]
+            else:
+                prepare_started = time.perf_counter()
+                tensor = _image_to_lightglue_tensor(crop, lightglue_device, runtime.torch)
+                _cuda_synchronize(runtime, config.profile_lightglue_steps)
+                row["timing_s"]["input_prepare_s"] += time.perf_counter() - prepare_started
 
-            _cuda_synchronize(runtime, config.profile_lightglue_steps)
-            extract_started = time.perf_counter()
-            features = runtime.lightglue_extractor.extract(tensor)
-            _cuda_synchronize(runtime, config.profile_lightglue_steps)
-            row["timing_s"]["superpoint_extract_s"] += time.perf_counter() - extract_started
+                _cuda_synchronize(runtime, config.profile_lightglue_steps)
+                extract_started = time.perf_counter()
+                features = runtime.lightglue_extractor.extract(tensor)
+                _cuda_synchronize(runtime, config.profile_lightglue_steps)
+                row["timing_s"]["superpoint_extract_s"] += time.perf_counter() - extract_started
+            raw_by_reference: dict[str, Any] = {}
 
             view_matches: list[dict[str, Any]] = []
             for label in usable_labels:
                 for reference in references_by_aoi[label]:
                     match_timing: dict[str, float] = {}
-                    raw = _match_local_features(
-                        features,
-                        crop.shape[:2],
-                        reference,
-                        runtime.lightglue_matcher,
-                        runtime,
-                        timing=match_timing if config.profile_lightglue_steps else None,
-                        profile_cuda=config.profile_lightglue_steps,
-                    )
+                    reference_key = str(reference.get("reference_id"))
+                    if reuse and reference_key in bbox_cache[3]:
+                        raw = bbox_cache[3][reference_key]
+                    else:
+                        raw = _match_local_features(
+                            features,
+                            crop.shape[:2],
+                            reference,
+                            runtime.lightglue_matcher,
+                            runtime,
+                            timing=match_timing if config.profile_lightglue_steps else None,
+                            profile_cuda=config.profile_lightglue_steps,
+                        )
+                    raw_by_reference[reference_key] = raw
                     for name, elapsed in match_timing.items():
                         row["timing_s"][name] += elapsed
 
@@ -1561,6 +1596,8 @@ def verify_candidate_geometry_v3(
                 }
             )
             row["timing_s"][view_name] = round(time.perf_counter() - view_started, 6)
+            if view_name == "bbox":
+                bbox_cache = (crop, origin, features, raw_by_reference)
             if not should_escalate_geometry_to_context(
                 bbox_state,
                 route,

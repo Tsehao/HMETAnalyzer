@@ -13,7 +13,7 @@
 | 离线地图 | `basemaps/*.mbtiles` | 在本机生成，见 [basemaps/README.md](basemaps/README.md) |
 | 可选 Rust 原生内核 `hmet_native` | `native/hmet_native/`（编译为 `hmet_native*.pyd`） | 可选，见第 5 节；未安装时使用 Python 实现 |
 
-每个第三方目录里的 `README.md` 写明了上游地址、所用版本和许可证。许可证汇总见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+每个第三方目录里的 `README.md` 写明了上游地址、所用版本和许可证。许可证汇总见 [THIRD_PARTY_NOTICES.md](../docs/THIRD_PARTY_NOTICES.md)。
 
 ## 功能与依赖关系
 

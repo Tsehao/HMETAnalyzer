@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+import sys
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -50,6 +51,7 @@ from hmet_analyzer.application.services.hardware_profile_service import (
 from hmet_analyzer.app.controllers.settings_controller import SettingsController
 from hmet_analyzer.app.controllers.download_queue_controller import DownloadQueueController
 from hmet_analyzer.infrastructure.download_consent_log import DownloadConsentLog
+from hmet_analyzer.infrastructure import uninstall_manifest
 from hmet_analyzer.infrastructure.v01.cancellation_adapter import V01CancellationBridge
 from hmet_analyzer.infrastructure.v01.data_adapter import V01DataAdapter
 from hmet_analyzer.infrastructure.v01.engine_factory import create_engine
@@ -194,6 +196,7 @@ class ApplicationBootstrap(
             model_asset_overrides=self._model_asset_overrides(),
         )
         self.engine.update_third_party_links(self._third_party_link_overrides())
+        self._refresh_uninstall_manifest()
         # Must run before anything imports torch, while its files can be replaced.
         apply_pending_pytorch()
         self.project_port = V01ProjectAdapter(self.engine)
@@ -432,6 +435,11 @@ class ApplicationBootstrap(
         # EventItemView. Keep the active request lineage here so only the
         # selected project/recording/run/source can publish to its timeline.
         self._epoch_timeline_events_request: tuple[str, str, str, str] | None = None
+        # The request whose events the Epoch page shows now, with that exact
+        # event tuple; activating the page again skips re-reading them.
+        self._epoch_timeline_events_applied: tuple[tuple[str, str, str, str], tuple] | None = None
+        # Last fixation snapshot that rebound the AOI Review frame.
+        self._page7_overlay_fixations: tuple = ()
         # Keep one source-scoped projection event result. It can arrive before
         # the Epoch source resolves, or be replayed after a same-source reload
         # whose page reset cleared the visible lane.
@@ -904,6 +912,28 @@ class ApplicationBootstrap(
         self.engine.update_third_party_links(
             self._third_party_link_overrides(prefs)
         )
+        self._refresh_uninstall_manifest(prefs)
+
+    def _refresh_uninstall_manifest(self, prefs=None) -> None:
+        """Record downloaded components outside the folders the uninstaller cleans."""
+        source = prefs if prefs is not None else self.app_preferences
+        try:
+            model_import = source.model_import
+            download_root = str(getattr(model_import, "download_root", "") or "")
+        except AttributeError:
+            return
+        app_root = (
+            Path(sys.executable).resolve().parent
+            if getattr(sys, "frozen", False)
+            else Path(__file__).resolve().parents[3]
+        )
+        data_root = uninstall_manifest.user_data_root()
+        paths = uninstall_manifest.external_component_paths(
+            download_root,
+            self._third_party_link_overrides(source).values(),
+            excluded_roots=(app_root, data_root),
+        )
+        uninstall_manifest.write_manifest(paths, data_root)
 
     def rebind_app_settings_store(self, settings: QSettings) -> None:
         """Point the whole preference chain at ``settings`` (test isolation).
@@ -976,6 +1006,8 @@ class ApplicationBootstrap(
                     in {"visual_control_cotracker", "legacy_anchor_tracking"}
                 ),
                 local_homography_ransac_threshold_norm=sync_prefs.local_homography_ransac_threshold_norm,
+                mast3r_input_size=int(sync_prefs.mast3r_input_size),
+                mast3r_precision=str(sync_prefs.mast3r_precision),
             )
 
         self.sync_preview_controller.default_settings_factory = default_sync_settings

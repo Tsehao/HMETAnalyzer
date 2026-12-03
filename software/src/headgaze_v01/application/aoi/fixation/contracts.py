@@ -64,7 +64,10 @@ class WeightedMappingV3Config:
 
     # Stable fixation saliency and DINO behavior.
     enable_fixation_saliency: bool = True
-    dino_batch_size: int = 1
+    dino_batch_size: int = 8
+    # fp16 runs DINO under CUDA autocast; CPU stays fp32. SuperPoint/LightGlue
+    # stay fp32: in fp16 they changed 8 of 300 final matches on recording 790.
+    dino_precision: str = "fp16"
     saliency_sigma_min_ratio: float = 0.05
     saliency_sigma_max_ratio: float = 0.35
     saliency_core_radius_ratio: float = 0.08
@@ -230,6 +233,8 @@ class WeightedMappingV3Config:
             if value < minimum or (maximum is not None and value > maximum):
                 limit = f"[{minimum}, {maximum}]" if maximum is not None else f">= {minimum}"
                 raise ValueError(f"{name} must be in {limit}")
+        if self.dino_precision not in {"fp16", "fp32"}:
+            raise ValueError("dino_precision must be one of: fp16, fp32")
         if self.dino_batch_size not in {1, 2, 4, 6, 8}:
             raise ValueError("dino_batch_size must be one of: 1, 2, 4, 6, 8")
         if self.focus_background_blur_ksize % 2 == 0:

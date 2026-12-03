@@ -18,7 +18,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from headgaze_v01.adapters.mindlink_mapping import discover_mindlink_segments
 
@@ -106,10 +106,42 @@ def _parse_iso_utc_ns(value: str | None) -> Optional[int]:
 class GpsTrackService:
     """Project the preserved GPS snapshot onto the canonical session clock."""
 
-    def __init__(self, filesystem_store: FilesystemStore) -> None:
+    def __init__(
+        self,
+        filesystem_store: FilesystemStore,
+        source_clock_provider: Optional[Callable[[str, str, str], Any]] = None,
+    ) -> None:
         self._filesystem_store = filesystem_store
+        # (project_id, recording_id, source_id) -> SceneToSourceClock | None
+        self._source_clock_provider = source_clock_provider
 
     def get_track(self, request: GetGpsTrackRequest) -> GpsTrackResponse:
+        response = self._get_scene_track(request)
+        source_id = str(request.analysis_source_id or "original_scene")
+        if source_id == "original_scene":
+            return response.model_copy(update={
+                "points": [
+                    point.model_copy(update={"source_time_us": point.t_session_us})
+                    for point in response.points
+                ],
+                "source_time_basis": "scene",
+            })
+        clock = None
+        if self._source_clock_provider is not None:
+            clock = self._source_clock_provider(
+                request.project_id, request.recording_id, source_id
+            )
+        if clock is None:
+            return response.model_copy(update={"source_time_basis": "unavailable"})
+        return response.model_copy(update={
+            "points": [
+                point.model_copy(update={"source_time_us": clock.source_time_us(point.t_session_us)})
+                for point in response.points
+            ],
+            "source_time_basis": "frame_sync_map",
+        })
+
+    def _get_scene_track(self, request: GetGpsTrackRequest) -> GpsTrackResponse:
         recording_dir = self._filesystem_store.recording_path(
             request.project_id, request.recording_id
         )

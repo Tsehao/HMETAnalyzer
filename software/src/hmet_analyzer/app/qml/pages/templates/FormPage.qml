@@ -12,6 +12,11 @@ Rectangle {
     property int maxContentWidth: 960
     property bool alignLeft: false
     readonly property real viewportHeight: Math.max(0, formFlick.height - 2 * Theme.sp5)
+    // fitViewport: the body is exactly the window's height and does not scroll; the page
+    // scrolls its own parts (Settings keeps its category rail still and scrolls the content).
+    property bool fitViewport: false
+    // Body height in fitViewport mode: from the top gap to 8 px above the window's bottom.
+    readonly property real fitHeight: Math.max(0, formFlick.height - Theme.sp5 - Theme.sp2)
     property alias headerActions: headerActionsSlot.data
     property alias drawer: drawerSlot.data
     default property alias content: bodyCol.data
@@ -84,7 +89,8 @@ Rectangle {
                 anchors.fill: parent
                 clip: true
                 contentWidth: width
-                contentHeight: bodyCol.implicitHeight + 2 * Theme.sp6
+                contentHeight: root.fitViewport ? height : bodyCol.implicitHeight + 2 * Theme.sp6
+                interactive: !root.fitViewport
                 boundsBehavior: Flickable.StopAtBounds
 
                 Column {

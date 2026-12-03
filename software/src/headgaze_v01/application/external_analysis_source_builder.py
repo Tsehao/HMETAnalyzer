@@ -5,8 +5,9 @@ and intentionally remains available for old fixation-only views.  This module
 is the formal save path.  It has deliberately small responsibilities:
 
 * pin the parent source, alignment snapshot, transfer directory and EVT run;
-* use one affine scene-time -> action-time transform and an actual action PTS
-  table for every time/frame projection;
+* map scene time to action time/frame through the transfer's frame sync map
+  (the affine alpha/beta only for alignments without one), with the actual
+  action PTS table;
 * copy the canonical gaze schema and retain scene values as audit columns;
 * project existing event IDs and sample membership without re-clustering; and
 * publish only after staging and validation, with a final READY marker.
@@ -40,6 +41,11 @@ from headgaze_v01.application.event_input_resolution import (
     load_event_run_tables,
 )
 from headgaze_v01.application.relative_media import create_relative_symlink
+from headgaze_v01.application.sync_frame_map import (
+    FrameSyncMap,
+    FrameSyncMapError,
+    load_frame_sync_map,
+)
 from headgaze_v01.events.vendor import build_vendor_event_tables
 from headgaze_v01.domain.ids import new_ulid
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
@@ -54,7 +60,7 @@ from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
 SCHEMA_VERSION = "analysis-source/v2"
-BUILDER_VERSION = "external-analysis-source-builder/v1"
+BUILDER_VERSION = "external-analysis-source-builder/v2"  # v2: frames via the frame sync map
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -480,10 +486,72 @@ class ActionPtsFrameMap:
         return self.frames[position]
 
 
-class SceneToActionTransform:
-    """The single source of truth for scene-time to action-time/frame mapping."""
+class SceneFrameLookup:
+    """Scene frame -> action frame/time rows of an accepted frame sync map.
 
-    def __init__(self, *, alpha: float, beta_sec: float, pts_map: ActionPtsFrameMap) -> None:
+    The gaze transfer maps every sample by its scene frame through this table
+    (``update_action_frame_mapping_from_frame_sync_map``), and the Sync page
+    draws those frames. A source built from the linear ``alpha``/``beta`` of
+    the same snapshot drifted away from them: 15 s (about 450 frames) by the
+    end of a 23 min AIS recording, so the AOI pages drew the gaze on the wrong
+    frames (2026-12-03).
+    """
+
+    def __init__(self, frame_sync_map: FrameSyncMap) -> None:
+        rows = sorted(frame_sync_map.rows.values(), key=lambda row: row.scene_frame)
+        if not rows:
+            raise ValueError("frame sync map has no rows")
+        self._by_frame = {row.scene_frame: row for row in rows}
+        self._rows = rows
+        self._scene_us = [
+            int(row.scene_pts_us)
+            if row.scene_pts_us is not None
+            else int(round(row.scene_time_sec * 1_000_000.0))
+            for row in rows
+        ]
+        if any(b < a for a, b in zip(self._scene_us, self._scene_us[1:])):
+            raise ValueError("frame sync map scene times must be non-decreasing")
+        steps = [b - a for a, b in zip(self._scene_us, self._scene_us[1:]) if b > a]
+        # Times within one scene frame before the first or after the last row
+        # still belong to that frame (the transfer maps them by scene frame).
+        self._edge_us = max(steps) if steps else 0
+
+    @staticmethod
+    def _usable(row: Any) -> Any:
+        if row is None or row.mapping_status != "MAPPED" or row.action_frame < 0:
+            return None
+        return row
+
+    def row_for_frame(self, scene_frame: int) -> Any:
+        return self._usable(self._by_frame.get(int(scene_frame)))
+
+    def row_at(self, scene_time_us: int | float) -> Any:
+        """The row of the scene frame on screen at ``scene_time_us``."""
+        time_us = float(scene_time_us)
+        if time_us < self._scene_us[0] - self._edge_us:
+            return None
+        if time_us > self._scene_us[-1] + self._edge_us:
+            return None
+        index = max(0, bisect.bisect_right(self._scene_us, time_us) - 1)
+        return self._usable(self._rows[index])
+
+
+class SceneToActionTransform:
+    """The single source of truth for scene-time to action-time/frame mapping.
+
+    With a ``scene_frames`` lookup (an accepted frame sync map) every time is
+    mapped through the scene frame it falls in, the same way as the gaze
+    transfer; ``alpha``/``beta`` are used only for older alignments without a map.
+    """
+
+    def __init__(
+        self,
+        *,
+        alpha: float,
+        beta_sec: float,
+        pts_map: ActionPtsFrameMap,
+        scene_frames: SceneFrameLookup | None = None,
+    ) -> None:
         if not math.isfinite(alpha) or alpha <= 0:
             raise ValueError("alpha must be finite and positive")
         if not math.isfinite(beta_sec):
@@ -491,18 +559,59 @@ class SceneToActionTransform:
         self.alpha = float(alpha)
         self.beta_sec = float(beta_sec)
         self.pts_map = pts_map
+        self.scene_frames = scene_frames
 
-    def action_time_us(self, scene_time_us: int | float) -> int:
+    def _row(self, scene_time_us: int | float, scene_frame: int | None) -> Any:
+        lookup = self.scene_frames
+        if scene_frame is not None:
+            row = lookup.row_for_frame(scene_frame)
+            if row is not None:
+                return row
+        return lookup.row_at(scene_time_us)
+
+    def action_time_us(
+        self, scene_time_us: int | float, scene_frame: int | None = None
+    ) -> int | None:
+        if self.scene_frames is not None:
+            row = self._row(scene_time_us, scene_frame)
+            if row is None:
+                return None
+            return int(round(row.action_time_sec * 1_000_000.0))
         scene_sec = float(scene_time_us) / 1_000_000.0
         return int(round((self.alpha * scene_sec + self.beta_sec) * 1_000_000.0))
 
-    def action_time_sec(self, scene_time_us: int | float) -> float:
-        return self.action_time_us(scene_time_us) / 1_000_000.0
+    def action_time_sec(self, scene_time_us: int | float) -> float | None:
+        time_us = self.action_time_us(scene_time_us)
+        return None if time_us is None else time_us / 1_000_000.0
 
-    def action_frame(self, scene_time_us: int | float) -> tuple[int, int] | None:
+    def action_frame(
+        self, scene_time_us: int | float, scene_frame: int | None = None
+    ) -> tuple[int, int] | None:
+        if self.scene_frames is not None:
+            row = self._row(scene_time_us, scene_frame)
+            if row is None:
+                return None
+            frame = int(row.action_frame)
+            pts = self.pts_map.time_for_frame(frame)
+            if pts is None:
+                return None  # not a frame of this action video
+            return frame, pts
         return self.pts_map.nearest_frame(self.action_time_us(scene_time_us))
 
     def action_interval(self, scene_start_us: int, scene_end_us: int) -> dict[str, int] | None:
+        if self.scene_frames is not None:
+            start = self.action_frame(scene_start_us)
+            end = self.action_frame(scene_end_us)
+            if start is None or end is None:
+                return None
+            if end[0] < start[0]:
+                end = start
+            return {
+                "action_onset_us": self.action_time_us(scene_start_us),
+                "action_offset_us": self.action_time_us(scene_end_us),
+                "action_frame_start": start[0],
+                "action_frame_end": end[0],
+            }
         start_us = self.action_time_us(scene_start_us)
         end_us = self.action_time_us(scene_end_us)
         start_frame = self.pts_map.start_frame(start_us)
@@ -1009,7 +1118,36 @@ class ExternalAnalysisSourceBuilder:
         pts_map = self._load_pts_map(descriptor, transfer, action_video)
         if pts_map is None:
             raise ExternalSourceBlocked("action video has no trustworthy PTS/frame map")
-        return SceneToActionTransform(alpha=alpha, beta_sec=beta, pts_map=pts_map)
+        scene_frames = None
+        if str(time_map.get("kind") or "") == "frame_sync_map_exact_scene_frame_lookup":
+            scene_frames = self._load_scene_frame_lookup(transfer, time_map)
+        return SceneToActionTransform(
+            alpha=alpha, beta_sec=beta, pts_map=pts_map, scene_frames=scene_frames
+        )
+
+    @staticmethod
+    def _load_scene_frame_lookup(transfer: Path, time_map: Mapping[str, Any]) -> SceneFrameLookup:
+        """The pinned frame sync map the gaze transfer used; never a fallback."""
+        declared = time_map.get("frame_sync_map")
+        declared = declared if isinstance(declared, Mapping) else {}
+        name = Path(str(declared.get("artifact") or "frame_sync_map.csv")).name
+        path = transfer / name
+        if not path.is_file():
+            raise ExternalSourceBlocked(
+                "the alignment maps scene frames through a frame sync map, but the "
+                "transfer run has no " + name
+            )
+        try:
+            frame_sync_map = load_frame_sync_map(path)
+            lookup = SceneFrameLookup(frame_sync_map)
+        except (FrameSyncMapError, ValueError) as error:
+            raise ExternalSourceBlocked(f"the transfer run's {name} is unusable: {error}") from error
+        expected = str(declared.get("sha256") or "").strip().lower()
+        if expected and frame_sync_map.sha256.lower() != expected:
+            raise ExternalSourceBlocked(
+                f"the transfer run's {name} does not match the alignment snapshot"
+            )
+        return lookup
 
     def _load_pts_map(
         self,
@@ -1402,8 +1540,18 @@ class ExternalAnalysisSourceBuilder:
             scene_x = _finite(original.get("gaze_x_px"))
             scene_y = _finite(original.get("gaze_y_px"))
             transfer = transfer_by_sample.get(sample_id) if sample_id is not None else None
-            action_time_us = transform.action_time_us(scene_time_us) if scene_time_us is not None else None
-            frame_pair = transform.action_frame(scene_time_us) if scene_time_us is not None else None
+            # The transfer mapped this sample by its scene frame; use the same one.
+            scene_frame = _integer(original.get("scene_frame_index"))
+            action_time_us = (
+                transform.action_time_us(scene_time_us, scene_frame)
+                if scene_time_us is not None
+                else None
+            )
+            frame_pair = (
+                transform.action_frame(scene_time_us, scene_frame)
+                if scene_time_us is not None
+                else None
+            )
             action_x = (
                 next(
                     (
@@ -1929,6 +2077,12 @@ class ExternalAnalysisSourceBuilder:
         }
         if has_mapping_provenance:
             artifacts["mapping_provenance_json"] = "mapping_provenance.json"
+        # The scene frame -> action frame table the gaze transfer used. Readers
+        # map other scene-clock data (GPS points, display fill) with it.
+        frame_sync_map_path = transfer / "frame_sync_map.csv"
+        if frame_sync_map_path.is_file():
+            shutil.copy2(frame_sync_map_path, staging / "frame_sync_map.csv")
+            artifacts["frame_sync_map_csv"] = "frame_sync_map.csv"
         if event_source_kind == "vendor_native_fallback":
             artifacts.update(
                 {

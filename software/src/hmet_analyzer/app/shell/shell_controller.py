@@ -51,8 +51,8 @@ LABELS: dict[str, str] = {
     "epoch-review": QT_TRANSLATE_NOOP("ShellController", "Review"),
     "external-camera": QT_TRANSLATE_NOOP("ShellController", "External camera"),
     "run-monitor": QT_TRANSLATE_NOOP("ShellController", "Run Monitor"),
-    "statistics": QT_TRANSLATE_NOOP("ShellController", "Statistics"),
-    "export": QT_TRANSLATE_NOOP("ShellController", "Export"),
+    "statistics": QT_TRANSLATE_NOOP("ShellController", "Statistics & export settings"),
+    "export": QT_TRANSLATE_NOOP("ShellController", "Export preview"),
     "settings": QT_TRANSLATE_NOOP("ShellController", "Settings"),
     "collapse": QT_TRANSLATE_NOOP("ShellController", "Collapse"),
     "search": QT_TRANSLATE_NOOP("ShellController", "Search…"),
@@ -178,6 +178,34 @@ def task_state(status: object) -> str:
 _TASK_STATE_ORDER = {"running": 0, "queued": 1, "failed": 2, "done": 3}
 
 
+def _duration_text(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return QCoreApplication.translate("TaskHistory", "{h} h {m} min").format(h=hours, m=minutes)
+    if minutes:
+        return QCoreApplication.translate("TaskHistory", "{m} min {s} s").format(m=minutes, s=secs)
+    return QCoreApplication.translate("TaskHistory", "{s} s").format(s=secs)
+
+
+def task_time_meta(started_at: object, ended_at: object) -> str:
+    """``14:02:11 · 3 min 20 s`` for a finished task, ``14:02:11`` for an active one."""
+    from datetime import datetime
+
+    try:
+        start = float(started_at or 0.0)
+        end = float(ended_at or 0.0)
+    except (TypeError, ValueError):
+        return ""
+    if start <= 0:
+        return ""
+    clock = datetime.fromtimestamp(start).strftime("%H:%M:%S")
+    if end > start:
+        return f"{clock} · {_duration_text(end - start)}"
+    return clock
+
+
 def activity_task_rows(activity_bar: Any) -> list[dict]:
     """Task-centre rows from a WorkspaceActivityBar, active work first.
 
@@ -202,6 +230,7 @@ def activity_task_rows(activity_bar: Any) -> list[dict]:
                 "detail": detail,
                 "state": task_state(snapshot.get("status")),
                 "progress": (float(progress) / 100.0) if progress is not None else 0.0,
+                "meta": task_time_meta(snapshot.get("started_at"), snapshot.get("ended_at")),
             }
         )
     order = {row["id"]: i for i, row in enumerate(rows)}

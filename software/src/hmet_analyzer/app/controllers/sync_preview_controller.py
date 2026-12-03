@@ -12,6 +12,7 @@ from typing import Any, Callable, Optional, Sequence
 
 from PySide6.QtCore import QObject, QTimer, Qt, Signal, Slot
 
+from hmet_analyzer.application.gaze_display import fixation_key, smoothed_fixation_points
 from hmet_analyzer.application.dto.analysis import EventRunDetailView
 from hmet_analyzer.application.dto.sync_preview import (
     AlignmentBatchItemResultView,
@@ -2224,6 +2225,8 @@ class SyncPreviewController(QObject):
             local_homography_ransac_threshold_norm=(
                 settings.local_homography_ransac_threshold_norm
             ),
+            mast3r_input_size=int(settings.mast3r_input_size),
+            mast3r_precision=str(settings.mast3r_precision),
             event_run_id=selected_source.event_run_id if selected_source else None,
             event_source_kind=selected_source.source_kind if selected_source else None,
             event_source_id=selected_source.source_id if selected_source else None,
@@ -3583,10 +3586,20 @@ class SyncPreviewController(QObject):
         fps = source.fps if source else 30.0
         frame_time_us = self._decoded_time(frame, self._scene_timeline(), fps)
 
-        # Overlay primary sample & trail samples
-        primary_sample = None
+        # Overlay primary sample & trail samples. Like the synced pane and the
+        # Epoch pages, an invalid sample (blink, eye closed, lost tracking) is
+        # drawn only when "show invalid samples" is on; otherwise the original
+        # pane showed a point where the synced pane rightly has none.
         samples_at_frame = self._overlay_cache.get(frame.frame_index, [])
-        if samples_at_frame:
+        primary_sample = next(
+            (
+                sample
+                for sample in samples_at_frame
+                if sample.gaze_valid and sample.gaze_x is not None and sample.gaze_y is not None
+            ),
+            None,
+        )
+        if primary_sample is None and samples_at_frame and self._current_settings.invalid_samples_enabled:
             primary_sample = samples_at_frame[0]
 
         # Build trail within trail_duration_ms
@@ -3640,16 +3653,8 @@ class SyncPreviewController(QObject):
         source = self._current_action
         fps = source.fps if source else 30.0
         frame_time_us = self._decoded_time(frame, self._external_timeline(), fps, external=True)
-        samples_at_frame = self._external_overlay_cache.get(frame.frame_index, [])
-        primary_sample = next(
-            (
-                sample
-                for sample in samples_at_frame
-                if (sample.gaze_valid or sample.candidate_available)
-                and sample.gaze_x is not None
-                and sample.gaze_y is not None
-            ),
-            samples_at_frame[0] if samples_at_frame else None,
+        primary_sample = _drawable_synced_sample(
+            self._external_overlay_cache, frame.frame_index
         )
         trail: list[FrameOverlaySampleView] = []
         if self._current_settings.gaze_trail_enabled:
@@ -3702,9 +3707,17 @@ class SyncPreviewController(QObject):
                 self._external_overlay_cache.clear()
                 self._external_overlay_window_start = start_frame
                 self._external_overlay_window_end = start_frame + count
-                for sample in samples:
-                    if not isinstance(sample, GazeTransferSampleView):
-                        continue
+                transfer_samples = [s for s in samples if isinstance(s, GazeTransferSampleView)]
+                # Display only: steady the drawn point inside each fixation.
+                steadied = smoothed_fixation_points(
+                    transfer_samples,
+                    key=_synced_fixation_key,
+                    xy=lambda s: (s.gaze_x, s.gaze_y),
+                    order=_synced_sample_order,
+                )
+                for sample, point in zip(transfer_samples, steadied):
+                    if point is not None:
+                        sample = replace(sample, gaze_x=point[0], gaze_y=point[1])
                     self._external_overlay_cache.setdefault(
                         sample.action_frame_index, []
                     ).append(FrameOverlaySampleView(
@@ -3952,3 +3965,48 @@ class SyncPreviewController(QObject):
         if self._external_decoder is not self._decoder:
             self._external_decoder.cancel()
         return True
+
+
+def _synced_fixation_key(sample: GazeTransferSampleView) -> str | None:
+    if sample.is_synthetic or str(sample.event_type or "").casefold() != "fixation":
+        return None
+    return fixation_key(sample.transfer_fixation_id)
+
+
+def _synced_sample_order(sample: GazeTransferSampleView) -> tuple[int, int]:
+    time_us = sample.action_time_us if sample.action_time_us is not None else sample.display_time_us
+    return (
+        int(sample.sample_id) if sample.sample_id is not None else -1,
+        int(time_us) if time_us is not None else -1,
+    )
+
+
+def _drawable_synced_sample(cache: dict, frame_index: int):
+    """The synced point to draw on a frame.
+
+    The frame sync map sometimes steps two action frames for one scene frame, so
+    the frame in between has no sample and the gaze would vanish for one frame.
+    A single empty frame between two frames with gaze shows the previous
+    frame's point; the end of a gaze stretch is not extended.
+    """
+    def drawable(index: int):
+        return next(
+            (
+                sample
+                for sample in cache.get(index, [])
+                if (sample.gaze_valid or sample.candidate_available)
+                and sample.gaze_x is not None
+                and sample.gaze_y is not None
+            ),
+            None,
+        )
+
+    own = cache.get(frame_index, [])
+    sample = drawable(frame_index)
+    if sample is not None:
+        return sample
+    if not own and drawable(frame_index + 1) is not None:
+        held = drawable(frame_index - 1)
+        if held is not None:
+            return held
+    return own[0] if own else None

@@ -11,12 +11,16 @@ Column {
     id: root
 
     property var lanes: []                  // [{name, color, blocks: [[start, end], ...]}]
+    // Preferred for long recordings: a LaneSet (viewmodels/timeline_model.py) read
+    // directly in Python, so a rebuild does not convert thousands of blocks via QML.
+    property QtObject laneSet: null
     property real duration: 0               // seconds
     property real position: 0               // playhead, seconds
     property real viewStart: 0              // seconds
     property real viewEnd: duration         // seconds
     property string title: qsTr("Timeline")
     property var legend: []                 // optional [{name, color}]
+    property string legendTitle: ""         // optional lead-in before the legend, e.g. "Mapping confidence"
     property int nameWidth: 72              // must match the lane name column of TimelineLanes
     property int laneHeight: 18             // row height per lane track
     property real defaultSpan: 0            // seconds; > 0 opens a window that follows the playhead
@@ -160,6 +164,15 @@ Column {
         Row {
             visible: root.legend.length > 0
             spacing: Theme.sp2
+            Text {
+                visible: root.legendTitle !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.legendTitle
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsCaption
+                font.weight: Theme.weightSemibold
+            }
             Repeater {
                 model: root.legend
                 delegate: Row {
@@ -221,6 +234,7 @@ Column {
             anchors.left: parent.left
             anchors.right: parent.right
             lanes: root.lanes
+            laneSet: root.laneSet
             duration: root.duration
             viewStart: root.viewStart
             viewEnd: root.viewEnd

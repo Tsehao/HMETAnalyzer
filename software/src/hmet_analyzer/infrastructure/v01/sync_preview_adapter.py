@@ -608,6 +608,8 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     mapping_mode=request.mapping_mode,
                     mapping_output_profile=request.mapping_output_profile,
                     local_homography_ransac_threshold_norm=request.local_homography_ransac_threshold_norm,
+                    mast3r_input_size=int(request.mast3r_input_size),
+                    mast3r_precision=str(request.mast3r_precision),
                     enable_cotracker=request.enable_cotracker,
                     render_videos=request.render_videos,
                     save_debug_frames=request.save_debug_frames,
@@ -1077,6 +1079,8 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     mapping_mode in {"visual_control_cotracker", "legacy_anchor_tracking"}
                 ),
                 local_homography_ransac_threshold_norm=dto.local_homography_ransac_threshold_norm,
+                mast3r_input_size=int(dto.mast3r_input_size),
+                mast3r_precision=str(dto.mast3r_precision),
             )
         except HeadGazeError as err:
             raise map_v01_error(err) from err
@@ -1106,6 +1110,8 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     in {"visual_control_cotracker", "legacy_anchor_tracking"}
                 ),
                 local_homography_ransac_threshold_norm=settings.local_homography_ransac_threshold_norm,
+                mast3r_input_size=int(settings.mast3r_input_size),
+                mast3r_precision=str(settings.mast3r_precision),
             )
             saved = self._engine.save_sync_preview_settings(
                 SaveSyncPreviewSettingsRequest(
@@ -1132,6 +1138,8 @@ class V01SyncPreviewAdapter(SyncPreviewPort):
                     in {"visual_control_cotracker", "legacy_anchor_tracking"}
                 ),
                 local_homography_ransac_threshold_norm=saved.local_homography_ransac_threshold_norm,
+                mast3r_input_size=int(saved.mast3r_input_size),
+                mast3r_precision=str(saved.mast3r_precision),
             )
         except HeadGazeError as err:
             raise map_v01_error(err) from err

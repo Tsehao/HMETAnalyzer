@@ -26,10 +26,15 @@ class V01GpsAdapter(GpsPort):
 
     def __init__(self, engine: HeadGazeEngine) -> None:
         self._engine = engine
-        self._cache: dict[tuple[str, str], GpsTrackView] = {}
+        self._cache: dict[tuple[str, str, str], GpsTrackView] = {}
 
-    def get_gps_track(self, project_id: str, recording_id: str) -> GpsTrackView:
-        key = (str(project_id), str(recording_id))
+    def get_gps_track(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str = "original_scene",
+    ) -> GpsTrackView:
+        key = (str(project_id), str(recording_id), str(analysis_source_id or "original_scene"))
         cached = self._cache.get(key)
         if cached is not None:
             return cached
@@ -45,10 +50,12 @@ class V01GpsAdapter(GpsPort):
         for key in [k for k in self._cache if k[0] == prefix]:
             del self._cache[key]
 
-    def _read_track(self, key: tuple[str, str]) -> GpsTrackView:
+    def _read_track(self, key: tuple[str, str, str]) -> GpsTrackView:
         try:
             response = self._engine.get_gps_track(
-                GetGpsTrackRequest(project_id=key[0], recording_id=key[1])
+                GetGpsTrackRequest(
+                    project_id=key[0], recording_id=key[1], analysis_source_id=key[2]
+                )
             )
         except HeadGazeError as error:
             if error.code == ErrorCode.SOURCE_NOT_FOUND:
@@ -69,6 +76,7 @@ class V01GpsAdapter(GpsPort):
                 accuracy_m=point.accuracy_m,
                 speed_mps=point.speed_mps,
                 bearing_deg=point.bearing_deg,
+                source_time_us=point.source_time_us,
             )
             for point in response.points
         )
@@ -78,4 +86,6 @@ class V01GpsAdapter(GpsPort):
             aligned=bool(response.aligned),
             alignment_quality=str(response.alignment_quality),
             failure_reason=response.failure_reason,
+            analysis_source_id=key[2],
+            source_time_basis=str(response.source_time_basis),
         )

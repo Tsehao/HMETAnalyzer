@@ -11,6 +11,7 @@ import os
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QFileDialog
 
+from hmet_analyzer.app.analysis_source_display import event_run_option, vendor_events_option
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
 from hmet_analyzer.app.viewmodels.recording_list_model import build_recording_rows
@@ -49,6 +50,9 @@ MAPPING_MODES: tuple[str, ...] = (
 )
 _COTRACKER_MODES = frozenset({"visual_control_cotracker", "legacy_anchor_tracking"})
 OUTPUT_PROFILES: tuple[str, ...] = ("preview", "results_only", "standard")
+# Order matches the Sync page selectors; 384 px and FP16 are the defaults.
+MAST3R_INPUT_SIZES: tuple[int, ...] = (256, 384, 512)
+MAST3R_PRECISIONS: tuple[str, ...] = ("fp16", "fp32")
 # Longer than any recording, so a run without checkpoints matches the whole video.
 _WHOLE_VIDEO_WINDOW_SEC = 1_000_000.0
 _RANSAC_MIN = 0.010
@@ -388,17 +392,6 @@ class SyncViewModel(PageViewModel):
     def _keep_step_valid(self) -> None:
         if self._active_step == 2 and not self._mapping_running and not self.mappingStepUnlocked:
             self._open_step(1)
-
-    def _ensure_recording_checked_when_empty(self, recording_id: str | None = None) -> None:
-        if self._checked_recording_ids:
-            return
-        target = str(recording_id or self._selected_recording_id or "").strip()
-        if target and any(row["id"] == target for row in self._recordings):
-            self._checked_recording_ids.add(target)
-            self._sync_checked_indexes()
-            self._set_selection_hint(False)
-            self.recordingsChanged.emit()
-            self.mappingChanged.emit()
 
     def page_entered(self) -> None:
         """Every visit starts at time alignment unless mapping is running."""
@@ -1514,13 +1507,21 @@ class SyncViewModel(PageViewModel):
 
     @Property("QVariantList", notify=runsChanged)
     def eventSourceOptions(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "text": str(_val(s, "display_label") or _val(s, "source_id") or ""),
-                "disabled": _val(s, "available", True) is False,
-            }
-            for s in self._event_sources
-        ]
+        options = []
+        for s in self._event_sources:
+            total = int(_val(s, "total_events") or 0)
+            if _val(s, "event_run_id"):
+                option = event_run_option(
+                    str(_val(s, "event_run_id")),
+                    algorithm=str(_val(s, "algorithm_id") or "event"),
+                    created_at_utc=_val(s, "created_at_utc") or "",
+                    total_events=total,
+                )
+            else:
+                option = vendor_events_option(str(_val(s, "source_id") or ""), total_events=total)
+            option["disabled"] = _val(s, "available", True) is False
+            options.append(option)
+        return options
 
     @Property(int, notify=runsChanged)
     def selectedEventSourceIndex(self) -> int:
@@ -1529,10 +1530,13 @@ class SyncViewModel(PageViewModel):
     @Property("QVariantList", notify=runsChanged)
     def eventRunOptions(self) -> list[dict[str, str]]:
         return [
-            {
-                "value": str(_val(r, "event_run_id") or _val(r, "id") or ""),
-                "text": str(_val(r, "label") or _val(r, "algorithm_id") or _val(r, "event_run_id") or ""),
-            }
+            event_run_option(
+                str(_val(r, "event_run_id") or _val(r, "id") or ""),
+                algorithm=str(_val(r, "algorithm_id") or "event"),
+                created_at_utc=_val(r, "created_at_utc") or "",
+                label=str(_val(r, "label") or ""),
+                total_events=int(_val(r, "total_events") or 0),
+            )
             for r in self._event_runs
         ]
 
@@ -1631,9 +1635,21 @@ class SyncViewModel(PageViewModel):
             return self.tr("Cancelling…")
         if self._alignment_running:
             return self.tr("Cancel")
-        count = len(self.selected_recording_ids())
-        label = self.tr("Re-run") if self._has_alignment_result() else self.tr("Run alignment")
-        return f"{label} ({count})" if count > 1 else label
+        targets = self.selected_recording_ids()
+        has_result = len(targets) == 1 and self._recording_has_alignment(targets[0])
+        label = self.tr("Re-run") if has_result else self.tr("Run alignment")
+        return f"{label} ({len(targets)})" if len(targets) > 1 else label
+
+    def _recording_has_alignment(self, recording_id: str) -> bool:
+        """The checked recording, not the previewed one, decides Run or Re-run."""
+        if recording_id == self._selected_recording_id:
+            return self._has_alignment_result()
+        return recording_id in self._confirmed_alignments or recording_id in self._alignments_by_recording
+
+    def _recording_has_mapping(self, recording_id: str) -> bool:
+        if recording_id == self._selected_recording_id and self._has_mapping:
+            return True
+        return bool(self._sync_statuses.get(recording_id, {}).get("has_mapping"))
 
     def _has_alignment_result(self) -> bool:
         return self._alignment_state in {"review", "saving", "confirmed"}
@@ -1782,6 +1798,14 @@ class SyncViewModel(PageViewModel):
     def ransacThreshold(self) -> float:
         return float(self._settings.local_homography_ransac_threshold_norm)
 
+    @Property(int, notify=mappingChanged)
+    def mast3rInputSizeIndex(self) -> int:
+        return _index_of(MAST3R_INPUT_SIZES, int(self._settings.mast3r_input_size), default=1)
+
+    @Property(int, notify=mappingChanged)
+    def mast3rPrecisionIndex(self) -> int:
+        return _index_of(MAST3R_PRECISIONS, str(self._settings.mast3r_precision))
+
     @Property(bool, notify=mappingChanged)
     def mappingRunning(self) -> bool:
         return self._mapping_running
@@ -1831,8 +1855,9 @@ class SyncViewModel(PageViewModel):
         targets = self.mapping_target_ids()
         if len(targets) > 1:
             return self.tr("Start mapping ({targets})").format(targets=len(targets))
-        is_current = targets == (self._selected_recording_id,)
-        return self.tr("Re-run mapping") if is_current and self._has_mapping else self.tr("Start mapping")
+        if len(targets) == 1 and self._recording_has_mapping(targets[0]):
+            return self.tr("Re-run mapping")
+        return self.tr("Start mapping")
 
     def _active_transfer_ready_for_source(self) -> bool:
         if self._mapping_running:
@@ -2003,7 +2028,6 @@ class SyncViewModel(PageViewModel):
             if not self._alignment_confirming:
                 self._advance_after_confirm = False
         elif self.alignmentConfirmed:
-            self._ensure_recording_checked_when_empty(self._selected_recording_id)
             self._open_step(2)
 
     @Slot()
@@ -2195,6 +2219,20 @@ class SyncViewModel(PageViewModel):
         if threshold != self._settings.local_homography_ransac_threshold_norm:
             self._update_settings(local_homography_ransac_threshold_norm=threshold)
 
+    @Slot(int)
+    def setMast3rInputSizeIndex(self, index: int) -> None:
+        if 0 <= int(index) < len(MAST3R_INPUT_SIZES):
+            size = MAST3R_INPUT_SIZES[int(index)]
+            if size != int(self._settings.mast3r_input_size):
+                self._update_settings(mast3r_input_size=size)
+
+    @Slot(int)
+    def setMast3rPrecisionIndex(self, index: int) -> None:
+        if 0 <= int(index) < len(MAST3R_PRECISIONS):
+            precision = MAST3R_PRECISIONS[int(index)]
+            if precision != str(self._settings.mast3r_precision):
+                self._update_settings(mast3r_precision=precision)
+
     @Slot()
     def runAlignment(self) -> None:
         """Start temporal alignment, or cancel the one that is running."""
@@ -2327,7 +2365,6 @@ class SyncViewModel(PageViewModel):
         alignment = self._effective_alignment()
         if alignment is None:
             return
-        self._ensure_recording_checked_when_empty(alignment.recording_id)
         self.clear_error()
         self._alignment_confirming = True
         self._alignment_state = "saving"

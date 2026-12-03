@@ -161,7 +161,9 @@ class GpsEpochViewModel(EpochLabelsViewModel):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._raw_track_points: list[dict[str, Any]] = []
+        # Video times of the points that have one, and those points' indexes.
         self._track_times_us: list[int] = []
+        self._track_time_rows: list[int] = []
         self._track_points: list[list[float]] = []
         self._track_point_colors: list[str] = []
         self._track_index = 0
@@ -221,6 +223,7 @@ class GpsEpochViewModel(EpochLabelsViewModel):
     def reset_project_context(self, *_args: Any) -> None:
         self._raw_track_points = []
         self._track_times_us = []
+        self._track_time_rows = []
         self._track_points = []
         self._track_point_colors = []
         self._track_index = 0
@@ -248,6 +251,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
         self.mapOptionsChanged.emit()
 
     def set_experiment_design(self, design: Any) -> None:
+        if self._same_design(design):
+            return
         super().set_experiment_design(design)
         if not self.hasValidDesign and self._active_tool in {"circle", "polygon"}:
             self._active_tool = "pan"
@@ -288,9 +293,17 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                 t_us = _val(p, "t_session_us")
                 if t_us is None:
                     t_us = idx * 1_000_000
+                # The time on the shown video: a synced video runs ~5.5 s later
+                # than the scene clock GPS is stamped on (frame sync map).
+                if isinstance(p, dict):
+                    has_video_time = "source_time_us" in p
+                else:
+                    has_video_time = hasattr(p, "source_time_us")
+                video_us = _val(p, "source_time_us") if has_video_time else t_us
                 parsed.append(
                     {
                         "t_session_us": int(t_us),
+                        "video_time_us": int(video_us) if video_us is not None else None,
                         "lat": float(lat),
                         "lon": float(lon),
                         "speed_mps": _val(p, "speed_mps"),
@@ -299,12 +312,16 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                     }
                 )
         parsed.sort(key=lambda row: row["t_session_us"])
-        for row in parsed:
+        rows: list[int] = []
+        for index, row in enumerate(parsed):
             coords.append([row["lat"], row["lon"]])
-            times.append(row["t_session_us"])
+            if row["video_time_us"] is not None:
+                times.append(row["video_time_us"])
+                rows.append(index)
         self._raw_track_points = parsed
         self._track_points = coords
         self._track_times_us = times
+        self._track_time_rows = rows
         self._gps_track_loaded = track is not None and bool(coords)
         self._track_index = 0
         self._update_telemetry_at(0)
@@ -333,7 +350,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
             return
         t_us = getattr(presentation, "frame_time_us", None) if presentation is not None else None
         if t_us is not None and self._track_times_us:
-            idx = max(0, min(len(self._track_times_us) - 1, bisect_right(self._track_times_us, int(t_us)) - 1))
+            at = max(0, min(len(self._track_times_us) - 1, bisect_right(self._track_times_us, int(t_us)) - 1))
+            idx = self._track_time_rows[at]
         elif self._total_frames > 0:
             frac = min(1.0, max(0.0, self._current_frame / max(1, self._total_frames - 1)))
             idx = min(len(self._track_points) - 1, int(round(frac * (len(self._track_points) - 1))))
@@ -605,6 +623,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                     }
                 )
             lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
+        if (review_lane := self._review_lane()) is not None:
+            lanes.append(review_lane)
         self._timeline_lanes = lanes
         self.timelineChanged.emit()
 
@@ -928,12 +948,21 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                     self.geofencesChanged.emit()
                 break
         self.gpsChanged.emit()
-        if self._total_frames > 0:
-            t_us = pt["t_session_us"]
-            frame = int(round((max(0, t_us) / 1_000_000.0) * max(1.0, self._fps)))
-            self.seekToFrame(min(self._total_frames - 1, max(0, frame)))
-        else:
+        frame = self._frame_for_track_point(pt)
+        if frame is not None:
+            self.seekToFrame(frame)
+
+    def _frame_for_track_point(self, pt: dict[str, Any]) -> int | None:
+        """The shown video's frame of a track point; a notice when there is none."""
+        if self._total_frames <= 0:
             self.set_notice(self.tr("Video frames of this recording are not loaded yet, so this GPS track point cannot be located."))
+            return None
+        t_us = pt.get("video_time_us")
+        if t_us is None:
+            self.set_notice(self.tr("This GPS point has no matching frame in this video."))
+            return None
+        frame = int(round((max(0, t_us) / 1_000_000.0) * max(1.0, self._fps)))
+        return min(self._total_frames - 1, max(0, frame))
 
     @Slot(str)
     def selectZone(self, zone_id: str) -> None:

@@ -10,6 +10,7 @@ without destroying the first task's state.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 from uuid import uuid4
 
 from PySide6.QtCore import Qt, Signal
@@ -44,6 +45,9 @@ class _WorkspaceTask:
     recording_label: str | None
     details: str
     sequence: int
+    # Wall-clock seconds; ended_at stays 0 while the task is active.
+    started_at: float = 0.0
+    ended_at: float = 0.0
 
 
 class WorkspaceActivityBar(QFrame):
@@ -266,6 +270,7 @@ class WorkspaceActivityBar(QFrame):
             ),
             details=str(details or "").strip(),
             sequence=self._sequence,
+            started_at=time.time(),
         )
         self._active_task_id = resolved_id
         self._reset_arrow()
@@ -336,6 +341,10 @@ class WorkspaceActivityBar(QFrame):
             task.progress = self._normalise_progress(progress)
         if status is not None:
             task.status = self._normalise_status(status)
+            if task.status in self._ACTIVE_STATUSES or task.status == "queued":
+                task.ended_at = 0.0
+            elif not task.ended_at:
+                task.ended_at = time.time()
         if project_name is not None:
             task.project_name = str(project_name).strip() or None
         if recording_label is not None:
@@ -483,6 +492,8 @@ class WorkspaceActivityBar(QFrame):
             "project_name": task.project_name,
             "recording_label": task.recording_label,
             "details": task.details,
+            "started_at": task.started_at,
+            "ended_at": task.ended_at,
         }
 
     # ------------------------------------------------------------------

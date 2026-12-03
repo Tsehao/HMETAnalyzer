@@ -10,6 +10,9 @@ from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+from hmet_analyzer.app.viewmodels.timeline_model import LaneSet
+
+from hmet_analyzer.app.analysis_source_display import event_run_option, vendor_events_option
 from hmet_analyzer.app.theme.generated_tokens import COLORS
 from hmet_analyzer.app.viewmodels._base import GUARD_SELECT_RECORDS, PageViewModel
 from hmet_analyzer.app.viewmodels._data_manager import request_data_manager
@@ -233,6 +236,9 @@ class EventsViewModel(PageViewModel):
         self._gaze_timestamps_ms: list[float] = []
         self._has_gaze_data = False
         self._timeline_lanes: list[dict[str, Any]] = self._build_timeline_lanes([], [], [])
+        self._timeline_lane_set = LaneSet(self)
+        self._timeline_lane_set.set_lanes(self._timeline_lanes)
+        self.timelineChanged.connect(self._publish_timeline_lanes)
         self._fixation_count = 0
         self._saccade_count = 0
         self._blink_count = 0
@@ -449,6 +455,7 @@ class EventsViewModel(PageViewModel):
         except ValueError:
             self._playback_state = PlaybackState.EMPTY
         self.playbackChanged.emit()
+        self._note_playback_loading(self._playback_state == PlaybackState.LOADING)
 
     def set_scene_video_error(self, message: str | None) -> None:
         self._set_source_error("video", message)
@@ -1421,17 +1428,18 @@ class EventsViewModel(PageViewModel):
 
     @Property("QVariantList", notify=runsChanged)
     def visualEventRunOptions(self) -> list[dict[str, str]]:
-        options = [{"value": NATIVE_EVENT_RUN_ID, "text": self.tr("Vendor events")}]
+        options = [vendor_events_option(NATIVE_EVENT_RUN_ID)]
         for run in self._visual_event_runs():
             if not self._is_selectable_local_run(run):
                 continue
-            algorithm = str(_val(run, "algorithm_id") or "event")
-            created = str(_val(run, "created_at_utc") or "")[:19].replace("T", " ")
             options.append(
-                {
-                    "value": str(_val(run, "event_run_id") or ""),
-                    "text": str(_val(run, "label") or self.tr("Local run · {algorithm} · {created}").format(algorithm=algorithm, created=created)),
-                }
+                event_run_option(
+                    str(_val(run, "event_run_id") or ""),
+                    algorithm=str(_val(run, "algorithm_id") or "event"),
+                    created_at_utc=_val(run, "created_at_utc") or "",
+                    label=str(_val(run, "label") or ""),
+                    total_events=int(_val(run, "total_events") or 0),
+                )
             )
         return options
 
@@ -1490,6 +1498,14 @@ class EventsViewModel(PageViewModel):
     @Property("QVariantList", notify=timelineChanged)
     def timelineLanes(self) -> list[dict[str, Any]]:
         return self._timeline_lanes
+
+    @Property(QObject, constant=True)
+    def timelineLaneSet(self) -> QObject:
+        """The lanes as a Python object for the Timeline (no QML conversion)."""
+        return self._timeline_lane_set
+
+    def _publish_timeline_lanes(self) -> None:
+        self._timeline_lane_set.set_lanes(self._timeline_lanes)
 
     @Property(int, notify=resultsChanged)
     def fixationCount(self) -> int:

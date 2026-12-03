@@ -17,8 +17,10 @@ from headgaze_v01.application.gaze_transfer._shared import (
     _bump_stat,
     safe_float,
 )
+from headgaze_v01.application.gaze_transfer.frame_grays import flow_gray, to_gray
 from headgaze_v01.application.gaze_transfer.frame_reader import (
     _cached_frame,
+    active_gray_store,
     VideoFrameReader,
 )
 from headgaze_v01.application.gaze_transfer.geometry import _sample_time_seconds
@@ -437,21 +439,15 @@ class GlobalKeyframeBank:
         key = (str(path), int(frame_index))
         if key in self.gray_cache:
             return self.gray_cache[key]
-        image = _cached_frame(Path(path), int(frame_index), frame_cache, frame_readers)
         value: tuple[Optional[np.ndarray], float]
-        if image is None:
-            value = (None, 1.0)
+        store = active_gray_store()
+        stored = store.flow(str(path), int(frame_index), max_side) if store is not None else None
+        if stored is not None:
+            # Already reduced when the reader decoded it; avoids seeking back.
+            value = stored
         else:
-            gray_image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
-            height, width = gray_image.shape[:2]
-            scale = min(1.0, max(float(max_side), 32.0) / max(width, height, 1))
-            if scale < 1.0:
-                gray_image = cv2.resize(
-                    gray_image,
-                    (max(1, int(round(width * scale))), max(1, int(round(height * scale)))),
-                    interpolation=cv2.INTER_AREA,
-                )
-            value = (gray_image, scale)
+            image = _cached_frame(Path(path), int(frame_index), frame_cache, frame_readers)
+            value = (None, 1.0) if image is None else flow_gray(to_gray(image), max_side)
         if len(self.gray_cache) >= self.GRAY_CACHE_LIMIT:
             self.gray_cache.pop(next(iter(self.gray_cache)))
         self.gray_cache[key] = value

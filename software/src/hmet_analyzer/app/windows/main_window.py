@@ -338,6 +338,7 @@ class MainWindow(QMainWindow):
         self.qml_shell_view = ShellView(
             self.qml_shell_controller, central_widget, guide=self.guide_controller
         )
+        self.guide_controller.toursEnabledChanged.connect(self._on_tours_enabled_changed)
         self.qml_shell_controller.alertActionRequested.connect(self._on_shell_alert_action)
         # Guard hint "Go to …" buttons switch pages through the shell.
         from hmet_analyzer.app.viewmodels._navigation import page_navigator
@@ -1194,6 +1195,13 @@ class MainWindow(QMainWindow):
             QCoreApplication.translate("MainWindow", "Placeholder: {action_id} (not connected to the backend yet)").format(action_id=action_id), 5000
         )
 
+    def _on_tours_enabled_changed(self) -> None:
+        """Tours back on (or reset): the Photo AOI dialog shows its tours again too."""
+        if self.guide_controller.toursEnabled:
+            from hmet_analyzer.app.pages.analysis.aoi_photo_dialog import reset_photo_tours_shown
+
+            reset_photo_tours_shown()
+
     def _open_photo_aoi_dialog(self) -> None:
         """Open a controller-backed photo editor for the active project context."""
         from hmet_analyzer.app.pages.analysis.aoi_photo_dialog import AoiPhotoDialog
@@ -1236,6 +1244,11 @@ class MainWindow(QMainWindow):
             )
         )
         dialog = AoiPhotoDialog(recordings, recording_id, self)
+        # The dialog's step tours share the page tours' "don't show again" store.
+        guide = getattr(self, "guide_controller", None)
+        set_store = getattr(dialog, "set_onboarding_store", None)
+        if guide is not None and callable(set_store):
+            set_store(guide.onboarding_store())
         controller = self.bootstrap.create_aoi_photo_controller(
             project_path / "derived" / "aoi_photo_drafts",
             parent=self,

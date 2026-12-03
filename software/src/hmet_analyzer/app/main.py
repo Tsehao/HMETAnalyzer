@@ -61,6 +61,22 @@ def run() -> None:
         session_id=paths.session_id,
     )
 
+    # Background workers run long pure-Python loops (gaze rows, fixation fill,
+    # model setup). With the default 5 ms GIL switch interval the GUI thread waits
+    # up to 5 ms each time it needs Python (every QML property read, slot and
+    # painted item), so one frame can take hundreds of ms and the window, the tour
+    # and loading animations freeze (gui_stalls.log, 2026-12-03). 1 ms hands the
+    # GIL back sooner. HMET_GIL_SWITCH_MS overrides it (e.g. 5 for the old value).
+    try:
+        sys.setswitchinterval(max(0.0005, float(os.environ.get("HMET_GIL_SWITCH_MS", "1")) / 1000.0))
+    except (TypeError, ValueError):
+        sys.setswitchinterval(0.001)
+
+    # Data-source switches: draw the video loading cue before the reload starts.
+    from hmet_analyzer.app.viewmodels._base import PageViewModel
+
+    PageViewModel.paint_before_switch_ms = 60
+
     exit_code = 1
     force_exit = False
     # Sentinel so the failure path can abort the splash even when startup

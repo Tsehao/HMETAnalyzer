@@ -8,7 +8,7 @@ from hmet_analyzer.app.viewmodels.guide.model import GuideStage, GuideStep, Page
 
 AOI_REVIEW_GUIDE = PageGuide(
     page_key="aoi-review",
-    version=1,
+    version=2,
     goal=GuideStep(
         None,
         QT_TRANSLATE_NOOP("Guide", "Check the mapped fixations"),
@@ -74,13 +74,14 @@ AOI_REVIEW_GUIDE = PageGuide(
                 ),
                 GuideStep(
                     "aoiReview.actions",
-                    QT_TRANSLATE_NOOP("Guide", "Confirm, delete or restore"),
+                    QT_TRANSLATE_NOOP("Guide", "Confirm the AOI, then go to the next"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "Confirm accepts the fixation for the selected AOI. Delete AOI removes this "
-                        "fixation's AOI but keeps the AOI in the library, and Restore auto brings back "
-                        "the automatic result. Below them, Next low-conf jumps to the next fixation "
-                        "whose score is close to its match cutoff; change the range on its right.",
+                        "Confirm AOI accepts the AOI shown above for this fixation. Next low-conf, "
+                        "beside it, jumps to the next fixation whose score is close to its match "
+                        "cutoff; the range above it sets how close. Below, Delete AOI removes this "
+                        "fixation's AOI but keeps the AOI in the library, and Restore auto brings "
+                        "back the automatic result.",
                     ),
                 ),
                 GuideStep(

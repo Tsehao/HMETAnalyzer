@@ -76,25 +76,14 @@ Item {
         subtitle: qsTr("Detect fixations, saccades and blinks from gaze data")
 
         headerActions: [
-            Row {
+            HeaderStats {
                 id: kpiRow
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                spacing: Theme.sp4
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("FIXATIONS"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text { text: String(root.vm.fixationCount); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold; font.features: { "tnum": 1 } }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("SACCADES"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text { text: String(root.vm.saccadeCount); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold; font.features: { "tnum": 1 } }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("BLINKS"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text { text: String(root.vm.blinkCount); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold; font.features: { "tnum": 1 } }
-                }
+                items: [
+                    { label: qsTr("FIXATIONS"), value: root.vm.fixationCount },
+                    { label: qsTr("SACCADES"), value: root.vm.saccadeCount },
+                    { label: qsTr("BLINKS"), value: root.vm.blinkCount }
+                ]
             },
             Button {
                 text: qsTr("Next: Sync →")
@@ -169,6 +158,8 @@ Item {
                 Layout.minimumHeight: 240
                 overlayLabel: root.vm.overlayLabel
                 overlayMeta: root.vm.overlayMeta
+                loading: root.vm.videoLoading
+                loadingText: qsTr("Loading video…")
                 frameSize: videoFrame.hasFrame ? videoFrame.frameSize : Qt.size(16, 9)
 
                 content: VideoFrameItem {
@@ -199,7 +190,7 @@ Item {
 
             Timeline {
                 Layout.fillWidth: true
-                lanes: root.vm.timelineLanes
+                laneSet: root.vm.timelineLaneSet
                 duration: root.vm.durationSeconds
                 position: root.vm.currentTimeSeconds
                 defaultSpan: 6
@@ -216,8 +207,16 @@ Item {
                 spacing: Theme.sp3
                 // The two charts share the room above the settings; on a short window they
                 // shrink (down to 96 and 110 px) before the settings are pushed out of view.
-                readonly property real chartExtra: wb.inspectorTopRoom
-                    - (implicitHeight - durationChart.height - mainSequenceChartItem.height + 150 + 170)
+                // The height of everything but the two charts, measured after layout:
+                // reading implicitHeight inside the chart binding was a binding loop that
+                // logged a warning on every relayout (over 1,000 per visit, 1.3 s).
+                property real otherHeight: 0
+                function measureOtherHeight() {
+                    otherHeight = Math.max(0, implicitHeight - durationChart.height - mainSequenceChartItem.height)
+                }
+                onImplicitHeightChanged: Qt.callLater(measureOtherHeight)
+                Component.onCompleted: measureOtherHeight()
+                readonly property real chartExtra: wb.inspectorTopRoom - (otherHeight + 150 + 170)
 
                 RowLayout {
                     width: parent.width

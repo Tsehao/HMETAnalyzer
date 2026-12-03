@@ -285,6 +285,16 @@ Dialog {
                         }
                     }
 
+                    Text {
+                        width: parent.width
+                        visible: root.imageCount > 0
+                        text: qsTr("The model was run on %1 fixation frames. %2 of them are shown below as examples, chosen to include frames where each AOI was found.").arg(root.vm ? root.vm.photoFramesChecked : 0).arg(root.imageCount)
+                        wrapMode: Text.WordWrap
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                        color: Theme.textSecondary
+                    }
+
                     Grid {
                         width: parent.width
                         columns: 3

@@ -1017,6 +1017,14 @@ class EpochLabelingController(QObject):
         if source_id.startswith("sync:"):
             exact = [sample for sample in samples if int(sample.frame_index) == int(frame_index)]
             if not exact:
+                # The frame sync map sometimes steps two synced frames for one scene
+                # frame. A single frame between two frames with gaze shows the
+                # previous frame's point instead of the gaze vanishing for a frame.
+                frame_index = int(frame_index)
+                previous = [sample for sample in samples if int(sample.frame_index) == frame_index - 1]
+                if previous and any(int(sample.frame_index) == frame_index + 1 for sample in samples):
+                    exact = previous
+            if not exact:
                 return None
             return next(
                 (sample for sample in exact if not sample.is_synthetic),

@@ -1,13 +1,28 @@
-"""View-model for the QML Run Monitor page (Q5.5)."""
+"""View-model for the QML Run Monitor page (Q5.5).
+
+The page shows two things for this launch of the app: the run history (every
+task the workspace activity bar has seen, finished ones included) and the
+session terminal (what the console prints, from the shared logging module).
+The tracking/preflight methods below stay because the bootstrap still calls
+them; the page no longer has controls for them.
+"""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QStandardPaths, QTimer, Signal, Slot
+from PySide6.QtWidgets import QFileDialog
 
 from hmet_analyzer.app.viewmodels._base import PageViewModel
+from hmet_analyzer.infrastructure.logging import console_lines_since, export_console, log_event
+from hmet_analyzer.version import app_version_tag
+
+# Lines kept for the on-screen terminal; the export holds the full session buffer.
+_VIEW_LINES = 5000
 from hmet_analyzer.app.viewmodels.recording_list_model import (
     recording_display_name,
     sort_recordings,
@@ -43,6 +58,8 @@ class RunMonitorViewModel(PageViewModel):
     logsChanged = Signal()
     stateChanged = Signal()
     activeTasksChanged = Signal()
+    consoleAppended = Signal("QVariantList")
+    consoleCountsChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -73,6 +90,16 @@ class RunMonitorViewModel(PageViewModel):
         self._recording_progress_rows: list[dict[str, Any]] = []
         self._log_lines: list[str] = []
 
+        # Session terminal: polled from the logging buffer on the GUI thread.
+        self._console_seq = 0
+        self._console_rows: list[dict[str, str]] = []
+        self._warning_count = 0
+        self._error_count = 0
+        self._console_timer = QTimer(self)
+        self._console_timer.setInterval(300)
+        self._console_timer.timeout.connect(self._poll_console)
+        self._console_timer.start()
+        self._poll_console()
     # ------------------------------------------------------------------
     # Deep-access replacements (§4.3)
     # ------------------------------------------------------------------
@@ -377,3 +404,68 @@ class RunMonitorViewModel(PageViewModel):
     @Slot()
     def openHistory(self) -> None:
         self.history_requested.emit()
+
+    # ------------------------------------------------------------------
+    # Session terminal
+    # ------------------------------------------------------------------
+    def _poll_console(self) -> None:
+        seq, lines = console_lines_since(self._console_seq)
+        self._console_seq = seq
+        if not lines:
+            return
+        rows = []
+        warnings = errors = 0
+        for line in lines:
+            level = line.level.upper()
+            if level == "WARNING":
+                warnings += 1
+            elif level in {"ERROR", "CRITICAL"}:
+                errors += 1
+            rows.append({"text": line.display(), "level": level})
+        self._console_rows = (self._console_rows + rows)[-_VIEW_LINES:]
+        if warnings or errors:
+            self._warning_count += warnings
+            self._error_count += errors
+            self.consoleCountsChanged.emit()
+        self.consoleAppended.emit(rows)
+
+    @Slot(result="QVariantList")
+    def consoleSnapshot(self) -> list[dict[str, str]]:
+        """Lines already received, for a terminal view that is created later."""
+        return list(self._console_rows)
+
+    @Property(int, notify=consoleCountsChanged)
+    def consoleWarningCount(self) -> int:
+        return self._warning_count
+
+    @Property(int, notify=consoleCountsChanged)
+    def consoleErrorCount(self) -> int:
+        return self._error_count
+
+    @Slot()
+    def clearConsoleView(self) -> None:
+        """Empty the on-screen terminal only; Export still writes the whole session."""
+        self._console_rows = []
+        self._warning_count = 0
+        self._error_count = 0
+        self.consoleCountsChanged.emit()
+
+    @Slot()
+    def exportConsole(self) -> None:
+        documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        default = Path(documents or Path.home()) / f"hmet_terminal_{datetime.now():%Y%m%d_%H%M%S}.log"
+        path, _ = QFileDialog.getSaveFileName(
+            None,
+            self.tr("Export terminal"),
+            str(default),
+            self.tr("Log files (*.log *.txt);;All files (*)"),
+        )
+        if not path:
+            return
+        try:
+            written = export_console(path, header=(f"HMET Analyzer {app_version_tag()}",))
+        except OSError as error:
+            log_event("run_monitor.console_export_failed", "Terminal export failed", level="ERROR", exc=error)
+            self.set_error(self.tr("The terminal could not be exported: {error}").format(error=error))
+            return
+        self.set_notice(self.tr("Terminal exported to {path}").format(path=str(written)))

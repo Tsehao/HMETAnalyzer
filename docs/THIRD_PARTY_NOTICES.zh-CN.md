@@ -2,10 +2,10 @@
 
 # 第三方组件声明
 
-本项目自有代码以 [PolyForm Noncommercial 1.0.0](LICENSE) 发布，仅限非商业用途。软件运行依赖下列第三方源码、模型权重和工具，它们保留各自的许可。其中多项限制商业使用，部分要求署名，个别禁止再分发。使用、修改或再分发前，请阅读各组件的许可文本。
+本项目自有代码以 [PolyForm Noncommercial 1.0.0](../LICENSE) 发布，仅限非商业用途。软件运行依赖下列第三方源码、模型权重和工具，它们保留各自的许可。其中多项限制商业使用，部分要求署名，个别禁止再分发。使用、修改或再分发前，请阅读各组件的许可文本。
 
 - **源码**：第三方源码不随本仓库提供。各目录下仅有一份 `README.md`，写明上游项目、所用版本与许可；使用者可通过 `software/scripts/fetch_third_party.py` 或在软件内 **设置 → 模型权重** 直接从上游下载固定版本，许可与声明文件（LICENSE、NOTICE 等）随下载的源码一并获得，位置见第 4 节。
-- **模型权重**：因许可条款或文件体积，所有权重均不随本仓库提供。请在软件内 **设置 → 模型权重** 中在线下载或关联本地文件，软件会按 SHA-256 校验。各权重的大小、哈希与许可文件路径记录在 [`software/assets/MODEL_ASSETS_MANIFEST.json`](software/assets/MODEL_ASSETS_MANIFEST.json) 和 [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json)。
+- **模型权重**：因许可条款或文件体积，所有权重均不随本仓库提供。请在软件内 **设置 → 模型权重** 中在线下载或关联本地文件，软件会按 SHA-256 校验。各权重的大小、哈希与许可文件路径记录在 [`software/assets/MODEL_ASSETS_MANIFEST.json`](../software/assets/MODEL_ASSETS_MANIFEST.json) 和 [`software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json`](../software/materials/sync_mapping/MODEL_ASSETS_MANIFEST.json)。
 - 本文件与上述清单或各组件许可原文不一致时，以清单和许可原文为准。
 
 ## 1. 有使用限制或开源义务的组件

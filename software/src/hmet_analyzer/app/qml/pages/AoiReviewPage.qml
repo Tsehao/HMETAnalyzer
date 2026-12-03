@@ -40,32 +40,18 @@ Item {
         subtitle: qsTr("Verify mapped fixations and refine AOI labels")
 
         headerActions: [
-            Row {
+            HeaderStats {
                 id: headerKpiRow
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                spacing: Theme.sp3
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("VERSION"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text { text: root.vm.mappingVersionText; color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("FIXATIONS"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text { text: String(root.vm.fixationCount); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsControl; font.weight: Theme.weightSemibold; font.features: { "tnum": 1 } }
-                }
-                Column {
-                    spacing: 1
-                    Text { text: qsTr("LOW CONF"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
-                    Text {
-                        text: String(root.vm.lowConfidenceCount)
-                        color: root.vm.lowConfidenceCount > 0 ? Theme.warning : Theme.textPrimary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: Theme.fsControl
-                        font.weight: Theme.weightSemibold
-                        font.features: { "tnum": 1 }
+                items: [
+                    { label: qsTr("VERSION"), value: root.vm.mappingVersionText },
+                    { label: qsTr("FIXATIONS"), value: root.vm.fixationCount },
+                    {
+                        label: qsTr("LOW CONF"),
+                        value: root.vm.lowConfidenceCount,
+                        tone: root.vm.lowConfidenceCount > 0 ? "warning" : ""
                     }
-                }
+                ]
             },
             Button {
                 text: qsTr("AOI Define")
@@ -103,7 +89,7 @@ Item {
 
                 Select {
                     // Narrower on small windows, so the toolbar stays on one row and the video keeps the height.
-                    width: Math.max(120, Math.min(200, reviewToolbar.width - gazeChip.width - trailChip.width - masksChip.width
+                    width: Math.max(120, Math.min(260, reviewToolbar.width - gazeChip.width - trailChip.width - masksChip.width
                                                        - prevButton.width - nextButton.width - 5 * reviewToolbar.spacing))
                     model: root.vm.analysisSourceOptions
                     currentIndex: root.indexOfOption(root.vm.analysisSourceOptions, root.vm.selectedAnalysisSourceId)
@@ -159,6 +145,8 @@ Item {
                 Layout.minimumHeight: 220
                 overlayLabel: root.vm.overlayLabel
                 overlayMeta: root.vm.overlayMeta
+                loading: root.vm.videoLoading
+                loadingText: qsTr("Loading video…")
                 frameSize: videoFrame.hasFrame ? videoFrame.frameSize : Qt.size(16, 9)
 
                 content: VideoFrameItem {
@@ -191,8 +179,9 @@ Item {
                 id: reviewTimeline
                 Layout.fillWidth: true
                 title: qsTr("Timeline")
-                lanes: root.vm.timelineLanes
+                laneSet: root.vm.timelineLaneSet
                 legend: root.vm.reviewTimelineLegend
+                legendTitle: qsTr("Mapping confidence")
                 nameWidth: 88
                 laneHeight: 22
                 duration: root.vm.durationSeconds
@@ -211,6 +200,20 @@ Item {
                 id: aoiLibrarySection
                 width: parent ? parent.width : 288
                 spacing: Theme.sp2
+                // Card layout shared by the header, so the title starts where the cards'
+                // colour dots do and the count sits over the kind column.
+                readonly property int cardPadX: Theme.sp2
+                readonly property int nameInset: cardPadX
+                // As wide as the widest kind badge, so every badge centres on one line.
+                readonly property int kindColumnWidth: {
+                    let w = 28
+                    const rows = root.vm.aois
+                    for (let i = 0; i < rows.length; ++i)
+                        w = Math.max(w, Math.ceil(kindMetrics.advanceWidth(rows[i].tag || "")) + 16)
+                    return w
+                }
+
+                FontMetrics { id: kindMetrics; font.family: Theme.fontFamily; font.pixelSize: Theme.fsMicro; font.weight: Theme.weightSemibold }
 
                 RowLayout {
                     id: aoiLibraryHeader
@@ -218,6 +221,7 @@ Item {
                     spacing: Theme.sp2
                     Text {
                         Layout.fillWidth: true
+                        Layout.leftMargin: aoiLibrarySection.nameInset
                         text: qsTr("AOI library")
                         elide: Text.ElideRight
                         color: Theme.textPrimary
@@ -231,7 +235,12 @@ Item {
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                     }
-                    Badge { text: String(root.vm.aois.length); tone: "neutral" }
+                    Item {
+                        Layout.rightMargin: aoiLibrarySection.cardPadX + 1
+                        implicitWidth: aoiLibrarySection.kindColumnWidth
+                        implicitHeight: countBadge.height
+                        Badge { id: countBadge; anchors.centerIn: parent; text: String(root.vm.aois.length); tone: "neutral" }
+                    }
                 }
 
                 Text {
@@ -271,7 +280,7 @@ Item {
                                 readonly property bool selected: root.vm.selectedAoiId === modelData.id
 
                                 width: aoiListCol.width
-                                height: 46
+                                height: 48
                                 radius: Theme.rMd
                                 color: selected ? Theme.primarySubtle : (cardHover.hovered ? Theme.bgHover : Theme.bgSurface)
                                 border.width: 1
@@ -282,20 +291,20 @@ Item {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: Theme.sp2
-                                    anchors.rightMargin: Theme.sp2
+                                    anchors.leftMargin: aoiLibrarySection.cardPadX
+                                    anchors.rightMargin: aoiLibrarySection.cardPadX
                                     spacing: Theme.sp2
 
                                     Rectangle {
-                                        width: 10
-                                        height: 10
+                                        Layout.preferredWidth: 10
+                                        Layout.preferredHeight: 10
                                         radius: 5
                                         color: aoiCard.modelData.color
                                     }
 
                                     Column {
                                         Layout.fillWidth: true
-                                        spacing: 1
+                                        spacing: 2
                                         RowLayout {
                                             width: parent.width
                                             spacing: Theme.sp1
@@ -308,24 +317,6 @@ Item {
                                                 font.pixelSize: Theme.fsLabel
                                                 font.weight: Font.DemiBold
                                             }
-                                            Rectangle {
-                                                visible: aoiCard.index < 9
-                                                width: keyLabel.implicitWidth + 8
-                                                height: 16
-                                                radius: 4
-                                                color: aoiCard.selected ? Theme.primary : Theme.bgSubtle
-                                                Text {
-                                                    id: keyLabel
-                                                    anchors.centerIn: parent
-                                                    text: String(aoiCard.index + 1)
-                                                    color: aoiCard.selected ? Theme.textOnPrimary : Theme.textMuted
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
-                                                    font.features: { "tnum": 1 }
-                                                }
-                                            }
-                                            Badge { text: aoiCard.modelData.tag; tone: "info" }
                                         }
                                         Text {
                                             width: parent.width
@@ -334,6 +325,19 @@ Item {
                                             color: Theme.textMuted
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fsCaption
+                                        }
+                                    }
+
+                                    // Kind (YOLO / Photo / …): its own column across both lines,
+                                    // the same width in every card so the badges line up.
+                                    Item {
+                                        Layout.preferredWidth: aoiLibrarySection.kindColumnWidth
+                                        Layout.fillHeight: true
+                                        Badge {
+                                            anchors.centerIn: parent
+                                            visible: aoiCard.modelData.tag !== ""
+                                            text: aoiCard.modelData.tag
+                                            tone: "info"
                                         }
                                     }
                                 }
@@ -521,61 +525,97 @@ Item {
                     }
                 }
 
-                // Review actions on one row
-                RowLayout {
-                    id: primaryActions
+                Column {
+                    id: reviewActionRows
                     width: parent.width
-                    spacing: Theme.sp2
+                    spacing: wb.controlSpacing
 
-                    Button {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        size: "sm"
-                        text: qsTr("Confirm")
-                        // One primary per screen: the per-fixation Confirm leads until the
-                        // review can be finished, then "Confirm review complete" takes over.
-                        variant: root.reviewReadyToFinish ? "secondary" : "primary"
-                        enabled: root.vm.canConfirmCurrentFixation
-                        blocked: root.vm.confirmCurrentFixationBlocked
-                        onClicked: root.vm.confirmCurrentFixation()
-                    }
-                    Button {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        text: qsTr("Delete AOI")
-                        size: "sm"
-                        variant: "danger"
-                        enabled: root.vm.canReviewAction
-                        blocked: root.vm.reviewActionBlocked
-                        onClicked: root.vm.unassignCurrent()
-                    }
-                    Button {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        text: qsTr("Restore auto")
-                        variant: "secondary"
-                        size: "sm"
-                        enabled: root.vm.canReviewAction
-                        blocked: root.vm.reviewActionBlocked
-                        onClicked: root.vm.restoreAuto()
-                    }
-                }
+                    // Accept this fixation's AOI, next to the step to the next low-confidence one
+                    // (its range sits on top). The colour is the "confirmed" status colour, and the
+                    // label names the AOI, so it is not read as "Confirm review complete" below.
+                    RowLayout {
+                        id: primaryActions
+                        width: parent.width
+                        spacing: Theme.sp2
 
-                // Next low-confidence fixation, with its range on the right
-                RangeActionButton {
-                    id: lowConfControl
-                    width: parent.width
-                    horizontal: true
-                    // The count shows at once what a new range changes.
-                    text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
-                    tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
-                    value: root.vm.reviewRange
-                    from: root.vm.reviewRangeMin
-                    to: root.vm.reviewRangeMax
-                    rangeEnabled: root.vm.reviewRangeAvailable
-                    actionEnabled: root.vm.lowConfidenceCount > 0
-                    onValueModified: (v) => root.vm.setReviewRange(v)
-                    onClicked: root.vm.nextLowConfidenceFixation()
+                        Button {
+                            id: confirmAoiButton
+                            objectName: "confirmAoiButton"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            fixedHeight: 60
+                            size: "sm"
+                            labelPixelSize: Theme.fsBody + 1
+                            icon: "check-circle"
+                            text: qsTr("Confirm AOI")
+                            // Always the confidence green, so it reads as "accept" next to the red Delete.
+                            variant: "success"
+                            successColor: root.vm.confirmColor
+                            enabled: root.vm.canConfirmCurrentFixation
+                            blocked: root.vm.confirmCurrentFixationBlocked
+                            onClicked: {
+                                if (!blocked)
+                                    confirmBurst.burstFrom(confirmAoiButton, 18)
+                                root.vm.confirmCurrentFixation()
+                            }
+                        }
+
+                        // Next low-confidence fixation, with its range above it
+                        RangeActionButton {
+                            id: lowConfControl
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            Layout.preferredHeight: 60
+                            // The count shows at once what a new range changes.
+                            text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
+                            tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
+                            value: root.vm.reviewRange
+                            from: root.vm.reviewRangeMin
+                            to: root.vm.reviewRangeMax
+                            rangeEnabled: root.vm.reviewRangeAvailable
+                            actionEnabled: root.vm.lowConfidenceCount > 0
+                            onValueModified: (v) => root.vm.setReviewRange(v)
+                            onClicked: root.vm.nextLowConfidenceFixation()
+                        }
+                    }
+
+                    // Corrections
+                    RowLayout {
+                        width: parent.width
+                        spacing: Theme.sp2
+
+                        Button {
+                            id: deleteAoiButton
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            text: qsTr("Delete AOI")
+                            icon: "trash"
+                            size: "sm"
+                            fixedHeight: 36
+                            labelPixelSize: Theme.fsBody + 1
+                            variant: "danger"
+                            enabled: root.vm.canReviewAction
+                            blocked: root.vm.reviewActionBlocked
+                            onClicked: {
+                                if (!blocked)
+                                    removeBurst.burstFrom(deleteAoiButton, 18)
+                                root.vm.unassignCurrent()
+                            }
+                        }
+                        Button {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1
+                            text: qsTr("Restore auto")
+                            icon: "refresh"
+                            variant: "secondary"
+                            size: "sm"
+                            fixedHeight: 36
+                            labelPixelSize: Theme.fsBody + 1
+                            enabled: root.vm.canReviewAction
+                            blocked: root.vm.reviewActionBlocked
+                            onClicked: root.vm.restoreAuto()
+                        }
+                    }
                 }
             }
         ]
@@ -681,6 +721,19 @@ Item {
         anchors.fill: parent
         z: 20
     }
+    // Bursts for the two review actions, tinted like their buttons.
+    ScatterBurst {
+        id: confirmBurst
+        anchors.fill: parent
+        z: 20
+        dotColors: ["#2E7D52", "#4FA874", "#7CC29A", "#A9D8BD", "#3D6A8C"]
+    }
+    ScatterBurst {
+        id: removeBurst
+        anchors.fill: parent
+        z: 20
+        dotColors: ["#B42318", "#D65A4F", "#E88B82", "#F2B8B2", "#374151"]
+    }
 
     // Onboarding tour anchors (app/viewmodels/guide/aoi_review.py).
     GuideTarget { key: "aoiReview.version"; target: versionSelect }
@@ -688,7 +741,7 @@ Item {
     GuideTarget { key: "aoiReview.nav"; target: reviewToolbar }
     GuideTarget { key: "aoiReview.timeline"; target: reviewTimeline }
     GuideTarget { key: "aoiReview.targetAoi"; target: aoiLibrarySection }
-    GuideTarget { key: "aoiReview.actions"; target: primaryActions }
+    GuideTarget { key: "aoiReview.actions"; target: reviewActionRows }
     GuideTarget { key: "aoiReview.staged"; target: reviewControlsSection }
     GuideTarget { key: "aoiReview.publish"; target: publishReviewButton }
 

@@ -710,6 +710,32 @@ Item {
                             value: root.vm.ransacThreshold
                             onMoved: (v) => root.vm.setRansacThreshold(v)
                         }
+
+                        Text { text: qsTr("MASt3R input size"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
+                        Select {
+                            width: parent.width
+                            size: "sm"
+                            model: [qsTr("256 px (fastest, less accurate)"), qsTr("384 px (recommended)"), qsTr("512 px")]
+                            currentIndex: root.vm.mast3rInputSizeIndex
+                            onActivated: (idx) => root.vm.setMast3rInputSizeIndex(idx)
+                        }
+
+                        Text { text: qsTr("MASt3R precision"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
+                        Select {
+                            width: parent.width
+                            size: "sm"
+                            model: [qsTr("FP16 (recommended)"), qsTr("FP32")]
+                            currentIndex: root.vm.mast3rPrecisionIndex
+                            onActivated: (idx) => root.vm.setMast3rPrecisionIndex(idx)
+                        }
+                        Text {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: qsTr("FP16 needs an NVIDIA GPU; without one, FP32 is used.")
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
                     }
                 }
             }
