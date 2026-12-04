@@ -808,11 +808,7 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         spacing: 3
-                        RowLayout {
-                            width: parent.width
-                            Text { Layout.fillWidth: true; text: qsTr("Level"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
-                            Badge { text: root.vm.draftConditionCode || "—"; tone: "info" }
-                        }
+                        Text { text: qsTr("Level"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
                             width: parent.width
                             enabled: !root.vm.isFinalized && root.vm.draftFactorId !== ""
@@ -888,12 +884,13 @@ Item {
                                 }
                             }
                         }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             enabled: !root.vm.isFinalized
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.draftStartFrame
                             onValueModified: (v) => root.vm.setDraftStartFrame(v)
                         }
@@ -936,12 +933,13 @@ Item {
                                 }
                             }
                         }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             enabled: !root.vm.isFinalized
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.draftEndFrame
                             onValueModified: (v) => root.vm.setDraftEndFrame(v)
                         }

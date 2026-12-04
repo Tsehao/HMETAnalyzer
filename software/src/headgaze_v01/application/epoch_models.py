@@ -230,6 +230,76 @@ class EpochSectionRevision(BaseModel):
         return self
 
 
+# ---------------------------------------------------------------------------
+# Overlap rule
+# ---------------------------------------------------------------------------
+# Intervals of different factors may overlap (a frame-labelled task phase and a
+# GPS road type can cover the same frames); intervals of one factor may not.
+# A condition without exactly one assignment is historical and conflicts with
+# everything, so it can never be silently stacked.
+
+
+def condition_factor_ids(conditions) -> dict[str, frozenset[str]]:
+    """Factor IDs per condition ID."""
+
+    return {
+        str(condition.condition_id): frozenset(
+            str(item.factor_id) for item in condition.assignments
+        )
+        for condition in tuple(conditions or ())
+    }
+
+
+def factors_conflict(first: frozenset[str], second: frozenset[str]) -> bool:
+    """Whether two intervals with these factor sets may not overlap."""
+
+    if len(first) != 1 or len(second) != 1:
+        return True
+    return bool(first & second)
+
+
+def frame_ranges_overlap(start_a: int, end_a: int, start_b: int, end_b: int) -> bool:
+    return max(int(start_a), int(start_b)) <= min(int(end_a), int(end_b))
+
+
+def find_section_conflict(
+    sections,
+    factor_ids_by_condition: dict[str, frozenset[str]],
+    start_frame_idx: int,
+    end_frame_idx: int,
+    factor_ids: frozenset[str],
+):
+    """First section of a conflicting factor that overlaps the frame range."""
+
+    for section in sorted(tuple(sections or ()), key=lambda item: (item.start_frame_idx, item.section_id)):
+        if not frame_ranges_overlap(
+            start_frame_idx, end_frame_idx, section.start_frame_idx, section.end_frame_idx
+        ):
+            continue
+        if factors_conflict(
+            factor_ids, factor_ids_by_condition.get(str(section.condition_id), frozenset())
+        ):
+            return section
+    return None
+
+
+def find_overlapping_pair(sections, factor_ids_by_condition: dict[str, frozenset[str]]):
+    """First pair of sections that break the overlap rule, or ``None``."""
+
+    ordered = sorted(tuple(sections or ()), key=lambda item: (item.start_frame_idx, item.end_frame_idx, item.section_id))
+    for index, earlier in enumerate(ordered):
+        earlier_factors = factor_ids_by_condition.get(str(earlier.condition_id), frozenset())
+        for later in ordered[index + 1:]:
+            if later.start_frame_idx > earlier.end_frame_idx:
+                break
+            if factors_conflict(
+                earlier_factors,
+                factor_ids_by_condition.get(str(later.condition_id), frozenset()),
+            ):
+                return earlier, later
+    return None
+
+
 class EpochExportFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

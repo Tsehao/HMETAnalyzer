@@ -11,6 +11,7 @@ Select 1.0 Select.qml
 Popover 1.0 Popover.qml
 Tooltip 1.0 Tooltip.qml
 Stepper 1.0 Stepper.qml
+FrameField 1.0 FrameField.qml
 Slider 1.0 Slider.qml
 Switch 1.0 Switch.qml
 Checkbox 1.0 Checkbox.qml
@@ -65,6 +66,7 @@ SpotlightHint 1.0 SpotlightHint.qml
 GuardHint 1.0 GuardHint.qml
 # Motion upgrade (2026-11-29)
 OrbitLoader 1.0 OrbitLoader.qml
+PanelLoadingOverlay 1.0 PanelLoadingOverlay.qml
 InlineDeleteButton 1.0 InlineDeleteButton.qml
 DeleteBurst 1.0 DeleteBurst.qml
 MorphCheckLoader 1.0 MorphCheckLoader.qml

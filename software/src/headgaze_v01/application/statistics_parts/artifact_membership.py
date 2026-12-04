@@ -302,10 +302,11 @@ class ArtifactMembershipMixin:
     ):
         """Tag loaded rows with immutable V2 section identity before normalization.
 
-        Frame rows join their section by the section's inclusive frame range
-        (Epoch V2 sections are frame-defined and mutually non-overlapping).
-        Fixation counts use MAX_OVERLAP time membership so every fixation
-        belongs to exactly one section with a stable tie-break; rows carry
+        Frame rows join their section by the section's inclusive frame range.
+        Sections of one factor never overlap; sections of different factors
+        may, so membership runs once per factor. Fixation counts use
+        MAX_OVERLAP time membership so every fixation belongs to at most one
+        section per factor with a stable tie-break; rows carry
         ``fixation_section_pairs`` for the section-first aggregation.  A
         snapshot without a V2 pin receives no Epoch condition membership;
         legacy V1 labels are not mapped into statistical conditions.
@@ -387,6 +388,90 @@ class ArtifactMembershipMixin:
             FixationSpan(event_id=event_id, onset_us=onset, offset_us=offset)
             for event_id, (onset, offset) in sorted(intervals.items())
         )
+        condition_assignments = {
+            str(condition.condition_id): tuple(
+                (str(item.factor_id), str(item.level_id))
+                for item in condition.assignments
+            )
+            for condition in revision.conditions
+            if str(condition.condition_id) in used_condition_ids
+        }
+        section_counts: dict[str, int] = defaultdict(int)
+        for section in sections:
+            section_counts[str(section.condition_id)] += 1
+        # Intervals of different factors may overlap; one factor's never do.
+        # Each factor therefore gets its own membership pass: a fixation
+        # belongs to one level per factor, and a frame row inside intervals
+        # of several factors is emitted once per factor. Later copies carry
+        # ``epoch_factor_copy`` so source-quality counts see each row once.
+        factor_by_condition = {
+            condition_id: str(assignments_[0][0])
+            for condition_id, assignments_ in condition_assignments.items()
+        }
+        sections_by_factor: dict[str, list[SectionSpan]] = defaultdict(list)
+        for section in sections:
+            sections_by_factor[factor_by_condition.get(section.condition_id, "")].append(section)
+        groups = [tuple(items) for _factor, items in sorted(sections_by_factor.items())] or [()]
+        originals = list(source_rows)
+        expanded: list[list[dict[str, Any]]] = [[] for _ in originals]
+        assigned_events: dict[str, set[str]] = {"fixation": set(), "saccade": set()}
+        for group in groups:
+            rows = originals if len(groups) == 1 else [dict(row) for row in originals]
+            assignments = self._tag_rows_with_sections(
+                rows, group, fixations, intervals, interval_types, condition_assignments
+            )
+            for item in assignments:
+                event_type = interval_types.get(item.event_id)
+                if item.section_id and event_type in assigned_events:
+                    assigned_events[event_type].add(item.event_id)
+            if len(groups) == 1:
+                break
+            for index, row in enumerate(rows):
+                if row.get("section_id"):
+                    expanded[index].append(row)
+        if len(groups) > 1:
+            merged: list[dict[str, Any]] = []
+            for original, copies in zip(originals, expanded):
+                if not copies:
+                    merged.append(original)
+                    continue
+                merged.append(copies[0])
+                for extra in copies[1:]:
+                    extra["epoch_factor_copy"] = True
+                    merged.append(extra)
+            source_rows[:] = merged
+        typed_events = {
+            kind: {event_id for event_id, event_type in interval_types.items() if event_type == kind}
+            for kind in ("fixation", "saccade")
+        }
+        return {
+            "revision_id": revision.epoch_revision_id,
+            "design_revision_id": revision.design_revision_id,
+            "assigned_fixations": len(assigned_events["fixation"]),
+            "unassigned_fixations": len(typed_events["fixation"] - assigned_events["fixation"]),
+            "assigned_saccades": len(assigned_events["saccade"]),
+            "unassigned_saccades": len(typed_events["saccade"] - assigned_events["saccade"]),
+            "epoch_factor_count": len(sections_by_factor),
+            "condition_assignments": condition_assignments,
+            "condition_names": {
+                str(condition.condition_id): str(condition.display_name or condition.condition_id)
+                for condition in revision.conditions
+                if str(condition.condition_id) in used_condition_ids
+            },
+            "condition_section_counts": dict(section_counts),
+        }
+
+    @staticmethod
+    def _tag_rows_with_sections(
+        source_rows: list[dict[str, Any]],
+        sections: tuple[SectionSpan, ...],
+        fixations: tuple[FixationSpan, ...],
+        intervals: dict[str, tuple[int, int]],
+        interval_types: dict[str, str],
+        condition_assignments: dict[str, tuple[tuple[str, str], ...]],
+    ):
+        """Tag rows with membership in ``sections`` (mutually non-overlapping)."""
+
         assignments = assign_fixations_to_sections(fixations, sections)
         assignment_by_event = {item.event_id: item for item in assignments}
         # Keep the revision itself immutable. Statistics derives an effective
@@ -410,17 +495,6 @@ class ArtifactMembershipMixin:
                     min(previous[0], onset),
                     max(previous[1], offset),
                 )
-        condition_assignments = {
-            str(condition.condition_id): tuple(
-                (str(item.factor_id), str(item.level_id))
-                for item in condition.assignments
-            )
-            for condition in revision.conditions
-            if str(condition.condition_id) in used_condition_ids
-        }
-        section_counts: dict[str, int] = defaultdict(int)
-        for section in sections:
-            section_counts[str(section.condition_id)] += 1
         for row in source_rows:
             frame_idx = row.get("frame_idx")
             if frame_idx is None:
@@ -456,33 +530,7 @@ class ArtifactMembershipMixin:
                 row["event_section_pairs"] = tuple(event_pairs)
             if fixation_pairs:
                 row["fixation_section_pairs"] = tuple(fixation_pairs)
-        return {
-            "revision_id": revision.epoch_revision_id,
-            "design_revision_id": revision.design_revision_id,
-            "assigned_fixations": sum(
-                1 for item in assignments
-                if item.section_id and interval_types.get(item.event_id) == "fixation"
-            ),
-            "unassigned_fixations": sum(
-                1 for item in assignments
-                if item.reason and interval_types.get(item.event_id) == "fixation"
-            ),
-            "assigned_saccades": sum(
-                1 for item in assignments
-                if item.section_id and interval_types.get(item.event_id) == "saccade"
-            ),
-            "unassigned_saccades": sum(
-                1 for item in assignments
-                if item.reason and interval_types.get(item.event_id) == "saccade"
-            ),
-            "condition_assignments": condition_assignments,
-            "condition_names": {
-                str(condition.condition_id): str(condition.display_name or condition.condition_id)
-                for condition in revision.conditions
-                if str(condition.condition_id) in used_condition_ids
-            },
-            "condition_section_counts": dict(section_counts),
-        }
+        return assignments
 
     def _apply_validity_policy(
         self,

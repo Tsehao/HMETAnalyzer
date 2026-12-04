@@ -1243,7 +1243,9 @@ class MainWindow(QMainWindow):
                 if str(recording.get("recording_id", "")).strip()
             )
         )
-        dialog = AoiPhotoDialog(recordings, recording_id, self)
+        dialog = AoiPhotoDialog(
+            recordings, recording_id, self, used_colors=photo_context.get("used_colors", ())
+        )
         # The dialog's step tours share the page tours' "don't show again" store.
         guide = getattr(self, "guide_controller", None)
         set_store = getattr(dialog, "set_onboarding_store", None)

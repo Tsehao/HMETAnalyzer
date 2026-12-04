@@ -23,6 +23,10 @@ from hmet_analyzer.app.viewmodels.guide.recordings import RECORDINGS_GUIDE
 from hmet_analyzer.app.viewmodels.guide.run_monitor import RUN_MONITOR_GUIDE
 from hmet_analyzer.app.viewmodels.guide.setup import SETUP_SETTINGS_GUIDE, SETUP_WELCOME_GUIDE
 from hmet_analyzer.app.viewmodels.guide.statistics import STATISTICS_GUIDE
+from hmet_analyzer.app.viewmodels.guide.statistics_steps import (
+    STATISTICS_CONDITIONS_GUIDE,
+    STATISTICS_DATASET_GUIDE,
+)
 from hmet_analyzer.app.viewmodels.guide.sync import SYNC_GUIDE
 from hmet_analyzer.app.viewmodels.guide.welcome import WELCOME_GUIDE
 
@@ -45,6 +49,8 @@ GUIDES: dict[str, PageGuide] = {
         EPOCH_REVIEW_GUIDE,
         RUN_MONITOR_GUIDE,
         STATISTICS_GUIDE,
+        STATISTICS_CONDITIONS_GUIDE,
+        STATISTICS_DATASET_GUIDE,
         EXPORT_GUIDE,
     )
 }

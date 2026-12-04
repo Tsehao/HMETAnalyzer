@@ -981,7 +981,12 @@ class AoiDefineViewModel(PageViewModel):
                 {"recording_id": row["id"], "display_name": row["name"]} for row in self._recordings
             ],
             "recording_id": self._page6_current_recording_id,
+            "used_colors": self.used_aoi_colors(),
         }
+
+    def used_aoi_colors(self) -> list[str]:
+        """Colours the library's AOIs are shown in, for picking an unused default."""
+        return [str(row.get("color") or "") for row in self._aoi_rows if row.get("color")]
 
     def activate_sam_prompt(self, *_args: Any) -> None:
         pass

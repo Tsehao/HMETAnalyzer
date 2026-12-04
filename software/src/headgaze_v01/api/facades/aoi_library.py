@@ -188,8 +188,13 @@ class AoiLibraryFacade:
         *,
         cross_source: bool = False,
         source_video_sha256: str | None = None,
+        model_photo_as_none: bool = False,
     ) -> Any:
-        """Resolve the reference that applies to one recording."""
+        """Resolve the reference that applies to one recording.
+
+        ``model_photo_as_none`` is for display: a photo AOI driven by the
+        trained project model has no frame reference and returns ``None``.
+        """
         return self.aoi_library_service.resolve_reference(
             project_id,
             aoi_id,
@@ -197,6 +202,7 @@ class AoiLibraryFacade:
             analysis_source_id,
             cross_source=cross_source,
             source_video_sha256=source_video_sha256,
+            model_photo_as_none=model_photo_as_none,
         )
 
     def set_aoi_canonical_reference(

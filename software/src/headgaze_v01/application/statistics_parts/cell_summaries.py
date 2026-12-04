@@ -242,7 +242,13 @@ class CellSummariesMixin:
                             separators=(",", ":"),
                         )
                 persisted_rows.append(row if persisted is None else persisted)
-            table = pa.Table.from_pylist(persisted_rows)
+            # ``from_pylist`` takes its columns from the first row only. Rows
+            # differ (e.g. a second Epoch factor appears only on that factor's
+            # row copies), so build the columns from every row's keys.
+            names = list(dict.fromkeys(key for row in persisted_rows for key in row))
+            table = pa.Table.from_pydict(
+                {name: [row.get(name) for row in persisted_rows] for name in names}
+            )
         else:
             names = tuple(dict.fromkeys(str(name) for name in fieldnames if str(name)))
             table = (

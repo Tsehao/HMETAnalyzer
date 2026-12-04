@@ -869,11 +869,43 @@ class EpochLabelsViewModel(PageViewModel):
                     sf = getattr(sec, "start_frame_idx", 0)
                     ef = getattr(sec, "end_frame_idx", 0)
                     epochs.append([sf / max(1.0, self._fps), (ef + 1) / max(1.0, self._fps)])
-            lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
+            lanes.extend(self._epoch_lanes(epochs))
         if (review_lane := self._review_lane()) is not None:
             lanes.append(review_lane)
         self._timeline_lanes = lanes
         self.timelineChanged.emit()
+
+    def _epoch_lanes(self, blocks: list[Any]) -> list[dict[str, Any]]:
+        """Epoch timeline lanes: one lane, or one per factor when several are used.
+
+        Intervals of different factors may overlap (a frame-labelled task phase
+        inside a GPS road zone), so each factor gets its own row; ``blocks``
+        line up with the revision's sections.
+        """
+        sections = list(getattr(self._section_revision, "sections", ()) or ())
+        factor_by_condition = {
+            str(getattr(c, "condition_id", "")): str(getattr(a[0], "factor_id", "") or "")
+            for c in (getattr(self._section_revision, "conditions", ()) or ())
+            if (a := tuple(getattr(c, "assignments", ()) or ()))
+        }
+        grouped: dict[str, list[Any]] = {}
+        for section, block in zip(sections, blocks):
+            factor = factor_by_condition.get(str(getattr(section, "condition_id", "") or ""), "")
+            grouped.setdefault(factor, []).append(block)
+        if len(grouped) <= 1:
+            return [{"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": list(blocks)}]
+        design = self._design or getattr(self._section_revision, "design", None)
+        factors = list(getattr(design, "factors", ()) or ())
+        order = {str(getattr(f, "factor_id", "")): i for i, f in enumerate(factors)}
+        names = {str(getattr(f, "factor_id", "")): str(getattr(f, "display_name", "") or "") for f in factors}
+        return [
+            {
+                "name": names.get(factor) or self.tr("Epoch"),
+                "color": _LIGHT["primary"],
+                "blocks": items,
+            }
+            for factor, items in sorted(grouped.items(), key=lambda kv: (order.get(kv[0], len(order)), kv[0]))
+        ]
 
     def _epoch_time_bounds(self, start: int, end: int) -> tuple[int | None, int | None, str]:
         if self._frame_timeline is not None:
@@ -1131,6 +1163,7 @@ class EpochLabelsViewModel(PageViewModel):
                     "range": f"{sf} – {ef}",
                     "startFrame": sf,
                     "endFrame": ef,
+                    "gps": str(getattr(sec, "origin", "") or "") == "gps_geofence",
                     "editing": sec_id == self._draft_edited_section_id,
                 }
             )

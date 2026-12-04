@@ -14,6 +14,7 @@ import json
 import math
 from typing import Any
 
+from .statistics_aggregation import OUTSIDE_AOI
 from .statistics_metric_calculations import MetricValue
 
 
@@ -24,6 +25,9 @@ _DEFAULT_COLORS = (
     "#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F",
     "#EDC948", "#B07AA1", "#FF9DA7", "#9C755F", "#BAB0AC",
 )
+# Outside_AOI has no library style; a fixed neutral grey keeps it the same in
+# every graph instead of taking a palette slot that shifts with the AOI count.
+_OUTSIDE_AOI_COLOR = "#94A3B8"
 
 
 def _json_value(value: Any) -> Any:
@@ -173,7 +177,10 @@ def build_rtgct_graph_specs(
                 "aoi": aoi_id,
                 "aoi_id": aoi_id,
                 "label": str(style.get("label") or style.get("name") or aoi_id),
-                "color": str(style.get("color") or style.get("color_hex") or _DEFAULT_COLORS[index % len(_DEFAULT_COLORS)]),
+                "color": str(
+                    style.get("color") or style.get("color_hex")
+                    or (_OUTSIDE_AOI_COLOR if aoi_id == OUTSIDE_AOI else _DEFAULT_COLORS[index % len(_DEFAULT_COLORS)])
+                ),
                 "order": index,
                 "dwell_time_ms": dwell_value,
                 "fixation_count": count_value,

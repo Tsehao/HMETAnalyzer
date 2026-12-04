@@ -309,6 +309,13 @@ Item {
                                         }
                                     }
 
+                                    // GPS-computed intervals sit beside frame-labelled ones.
+                                    Badge {
+                                        visible: secRow.modelData.gps === true
+                                        text: "GPS"
+                                        tone: "neutral"
+                                    }
+
                                     Text {
                                         text: secRow.modelData.range
                                         color: Theme.textMuted
@@ -381,11 +388,12 @@ Item {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                         }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.startFrame
                             onValueModified: (v) => root.vm.setStartFrame(Math.round(v))
                         }
@@ -401,11 +409,12 @@ Item {
                             font.pixelSize: 11
                             font.weight: Font.DemiBold
                         }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.endFrame
                             onValueModified: (v) => root.vm.setEndFrame(Math.round(v))
                         }

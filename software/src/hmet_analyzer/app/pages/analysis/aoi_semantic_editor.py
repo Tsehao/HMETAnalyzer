@@ -91,9 +91,9 @@ class SemanticAoiEditor(QDialog):
         checked = (current_recording_id,) if current_recording_id else self.vm.selected_recording_ids()
         self.vm.set_recordings(_recording_rows(recordings), checked, current_recording_id)
 
-    def begin_create(self) -> None:
+    def begin_create(self, used_colors: Sequence[str] = ()) -> None:
         self.setWindowTitle(QCoreApplication.translate("SemanticAoiEditor", "New YOLO semantic AOI"))
-        self.vm.begin_create()
+        self.vm.begin_create(used_colors)
 
     def begin_edit(self, definition: Any) -> None:
         self.setWindowTitle(QCoreApplication.translate("SemanticAoiEditor", "Edit YOLO semantic AOI"))

@@ -10,7 +10,7 @@ from typing import Iterable
 
 from headgaze_v01.api.contracts import EpochExportResultDTO, ExportEpochSectionsRequest
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
-from headgaze_v01.application.epoch_models import EpochExportFile, EpochExportManifest, EpochSectionRevision, EpochV2RevisionStatus
+from headgaze_v01.application.epoch_models import EpochExportFile, EpochExportManifest, EpochSectionRevision, EpochV2RevisionStatus, condition_factor_ids, find_overlapping_pair
 from headgaze_v01.application.epoch_naming import build_design_code_map
 from headgaze_v01.application.epoch_v2_service import EpochV2Service
 from headgaze_v01.domain.ids import new_ulid
@@ -126,7 +126,9 @@ class EpochExportService:
         conditions = {condition.condition_id: condition for condition in revision.conditions}
         factors = {factor.factor_id: factor for factor in revision.design.factors}
         seen_sections: set[str] = set()
-        previous_end = -1
+        # Intervals of different factors may overlap; one factor's may not.
+        if find_overlapping_pair(revision.sections, condition_factor_ids(revision.conditions)) is not None:
+            raise HeadGazeError(ErrorCode.EPOCH_SECTION_OVERLAP, "Epoch export contains overlapping sections of the same factor.")
         for section in sorted(revision.sections, key=lambda item: (item.start_frame_idx, item.section_id)):
             if section.project_id != revision.project_id or section.recording_id != revision.recording_id:
                 raise HeadGazeError(ErrorCode.EPOCH_EXPORT_FAILED, "Epoch section provenance does not match the revision.")
@@ -134,9 +136,6 @@ class EpochExportService:
                 raise HeadGazeError(ErrorCode.EPOCH_EXPORT_FAILED, "Epoch section design/video identity does not match the revision.")
             if section.section_id in seen_sections:
                 raise HeadGazeError(ErrorCode.EPOCH_EXPORT_FAILED, "Epoch export contains duplicate section IDs.")
-            if section.start_frame_idx <= previous_end:
-                raise HeadGazeError(ErrorCode.EPOCH_SECTION_OVERLAP, "Epoch export contains overlapping sections.")
-            previous_end = section.end_frame_idx
             seen_sections.add(section.section_id)
             condition = conditions.get(section.condition_id)
             if condition is None or condition.project_id != revision.project_id or condition.design_revision_id != revision.design_revision_id:

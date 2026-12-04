@@ -1117,11 +1117,12 @@ Item {
                         Layout.preferredWidth: 1
                         spacing: wb.controlLabelGap
                         Text { text: qsTr("START FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.DemiBold }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.startFrame
                             onValueModified: (v) => root.vm.setStartFrame(v)
                         }
@@ -1131,11 +1132,12 @@ Item {
                         Layout.preferredWidth: 1
                         spacing: wb.controlLabelGap
                         Text { text: qsTr("END FRAME"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 11; font.weight: Font.DemiBold }
-                        Stepper {
+                        FrameField {
                             width: parent.width
                             size: "sm"
                             from: 0
                             to: Math.max(0, root.vm.totalFrames - 1)
+                            currentFrame: root.vm.totalFrames > 0 ? root.vm.currentFrame : -1
                             value: root.vm.endFrame
                             onValueModified: (v) => root.vm.setEndFrame(v)
                         }

@@ -278,6 +278,9 @@ class StatisticsService(
         seen_typed_event_ids: set[tuple[str, str]] = set()
         recipe_has_aoi_dimension = StatisticsService._recipe_has_aoi_dimension(recipe)
         for raw in source_rows:
+            if raw.get("epoch_factor_copy"):
+                # Same source row tagged for another Epoch factor.
+                continue
             aoi_ids = StatisticsService._ids(raw, "aoi_ids", "aoi_id")
             epoch_ids = ((str(raw.get("section_condition_id")),) if raw.get("section_condition_id") else ())
             event_ids = StatisticsService._ids(raw, "event_ids", "event_id")

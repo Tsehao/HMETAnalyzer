@@ -23,18 +23,6 @@ _ASCII_FACTOR_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 
 
-def _factor_letter(index: int) -> str:
-    n = max(0, int(index))
-    chars: list[str] = []
-    while True:
-        n, rem = divmod(n, 26)
-        chars.append(chr(ord("A") + rem))
-        if n == 0:
-            break
-        n -= 1
-    return "".join(reversed(chars))
-
-
 def _format_cond_name(factor_name: str, level_name: str) -> str:
     f_clean = str(factor_name or "").strip()
     l_clean = str(level_name or "").strip()
@@ -47,7 +35,22 @@ def _format_cond_name(factor_name: str, level_name: str) -> str:
     return f"{f_clean} {l_clean}"
 
 
+_LABEL_MAX_CHARS = 18
+
+
+def _factor_level_label(factor_name: str, level_name: str, max_chars: int = _LABEL_MAX_CHARS) -> str:
+    """``因子_水平``; a long label keeps both ends and drops the middle."""
+    parts = [p for p in (str(factor_name or "").strip(), str(level_name or "").strip()) if p]
+    text = "_".join(parts)
+    if len(text) <= max_chars:
+        return text
+    head = (max_chars - 1) // 2
+    tail = max_chars - 1 - head
+    return f"{text[:head]}…{text[-tail:]}"
+
+
 def _design_code_map(design: Any) -> dict[tuple[str, str], str]:
+    """Display label per (factor_id, level_id): ``因子_水平`` instead of A1/B2 codes."""
     codes: dict[tuple[str, str], str] = {}
     if design is None:
         return codes
@@ -59,7 +62,7 @@ def _design_code_map(design: Any) -> dict[tuple[str, str], str]:
         fid = str(getattr(factor, "factor_id", "") or "")
         if not fid:
             continue
-        f_code = _factor_letter(f_idx)
+        f_name = str(getattr(factor, "display_name", "") or getattr(factor, "name", "") or fid)
         active_levels = sorted(
             [lv for lv in getattr(factor, "levels", ()) or () if getattr(lv, "active", True)],
             key=lambda lv: (int(getattr(lv, "order", 0)), str(getattr(lv, "level_id", ""))),
@@ -67,7 +70,8 @@ def _design_code_map(design: Any) -> dict[tuple[str, str], str]:
         for l_idx, level in enumerate(active_levels):
             lid = str(getattr(level, "level_id", "") or "")
             if lid:
-                codes[(fid, lid)] = f"{f_code}{l_idx + 1}"
+                l_name = str(getattr(level, "display_name", "") or getattr(level, "name", "") or lid)
+                codes[(fid, lid)] = _factor_level_label(f_name, l_name)
     return codes
 
 
@@ -423,13 +427,9 @@ class GpsEpochViewModel(EpochLabelsViewModel):
             if fid and lid:
                 fn = f_names.get(fid, fid)
                 ln = l_names.get((fid, lid), lid)
-                compact = _format_cond_name(fn, ln)
-                if cond_code and compact == cond_code:
+                if cond_code:
                     bind = cond_code
                     map_lbl = cond_code
-                elif cond_code:
-                    bind = f"{cond_code} · {fn} → {ln}"
-                    map_lbl = f"{cond_code} · {ln}"
                 else:
                     bind = f"{fn} → {ln}"
                     map_lbl = f"Z{idx + 1} · {ln}"
@@ -622,7 +622,7 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                         "manual": origin == "manual",
                     }
                 )
-            lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
+            lanes.extend(self._epoch_lanes(epochs))
         if (review_lane := self._review_lane()) is not None:
             lanes.append(review_lane)
         self._timeline_lanes = lanes
@@ -712,13 +712,7 @@ class GpsEpochViewModel(EpochLabelsViewModel):
         f_names, l_names = self._level_lookup()
         fn = f_names.get(fid, fid)
         ln = l_names.get((fid, lid), lid)
-        code = _design_code_map(self._design).get((fid, lid), "")
-        compact = _format_cond_name(fn, ln)
-        if code and compact == code:
-            return code
-        if code:
-            return f"{code} · {fn} → {ln}"
-        return compact
+        return _design_code_map(self._design).get((fid, lid), "") or _format_cond_name(fn, ln)
 
     @Property(bool, notify=mapOptionsChanged)
     def satelliteMode(self) -> bool:
@@ -859,8 +853,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
                     if getattr(a, "level_name", "") or getattr(a, "level_id", "")
                 )
             label = label or cid or str(getattr(sec, "section_id", "") or "")
-            if cond_code and label != cond_code and not label.startswith(f"{cond_code} "):
-                label = f"{cond_code} · {label}"
+            if cond_code:
+                label = cond_code
             rows.append(
                 {
                     "id": str(getattr(sec, "section_id", "") or ""),
@@ -994,10 +988,8 @@ class GpsEpochViewModel(EpochLabelsViewModel):
         ln = l_names.get((fid, lid), "")
         cond_code = _design_code_map(self._design).get((fid, lid), "")
         compact = _format_cond_name(fn, ln)
-        if cond_code and compact == cond_code:
+        if cond_code:
             base = cond_code
-        elif cond_code and ln:
-            base = f"{cond_code} · {ln}"
         elif compact:
             base = compact
         else:

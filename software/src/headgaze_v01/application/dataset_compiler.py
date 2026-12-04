@@ -442,8 +442,26 @@ class DatasetCompiler:
         group_fields = tuple(identity_fields) + tuple(factor_raw_fields)
 
         grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+        # Directed-edge rows carry no AOI of their own (aoi_id is None).  Put
+        # them in the cell they came from (same cell_id) instead of letting
+        # them form an empty pseudo-cell with a blank AOI; transition
+        # measures stay in the long table (see below).
+        def is_edge(row: Mapping[str, Any]) -> bool:
+            return row.get("from_aoi") is not None or row.get("to_aoi") is not None
+
+        key_by_cell: dict[Any, tuple[Any, ...]] = {}
         for row in long_rows:
+            if is_edge(row):
+                continue
             key = tuple(row.get(field) for field in group_fields)
+            grouped.setdefault(key, []).append(row)
+            key_by_cell.setdefault((row.get("participant_id"), row.get("recording_id"), row.get("cell_id")), key)
+        for row in long_rows:
+            if not is_edge(row):
+                continue
+            key = key_by_cell.get(
+                (row.get("participant_id"), row.get("recording_id"), row.get("cell_id"))
+            ) or tuple(row.get(field) for field in group_fields)
             grouped.setdefault(key, []).append(row)
 
         factor_column_specs = self._factor_column_specs(

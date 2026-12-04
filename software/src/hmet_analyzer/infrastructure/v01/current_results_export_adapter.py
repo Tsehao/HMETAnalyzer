@@ -946,7 +946,7 @@ class V01CurrentResultsExportAdapter:
             if start is None or end is None or int(end) <= int(start):
                 raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "An Epoch interval has no valid microsecond time bounds"))
             sections.append((int(start), int(end), labels.get(section.condition_id, ""), section.section_id))
-        return tuple(sections)
+        return tuple(sorted(sections, key=lambda item: (item[0], item[3])))
 
     def _analysis_source_overlay(
         self, context: CurrentResultExportContext
@@ -1018,11 +1018,11 @@ def _epoch_for_sample(sections, time_us):
     except (TypeError, ValueError):
         return None
     matches = [section for section in sections if section[0] <= timestamp < section[1]]
-    if len(matches) > 1:
-        raise ValueError(QCoreApplication.translate("CurrentResultsExportAdapter", "Epoch intervals overlap: sample time {timestamp} us has several labels").format(timestamp=timestamp))
     if not matches:
         return None
-    return matches[0][2], matches[0][3]
+    # Intervals of different factors may overlap (e.g. a frame-labelled task
+    # phase inside a GPS road zone); such a sample carries every label.
+    return "; ".join(item[2] for item in matches), "; ".join(item[3] for item in matches)
 
 
 def _get_epoch_request(context: CurrentResultExportContext):

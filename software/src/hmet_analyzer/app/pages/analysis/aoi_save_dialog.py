@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import random
+from collections.abc import Sequence
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from hmet_analyzer.app.theme.palette import next_aoi_color
 from hmet_analyzer.app.themes.analysis_light_theme import is_analysis_light_widget
 from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
     CheckmarkIcon,
@@ -38,46 +39,15 @@ _RecordingItemRow = RecordingItemRow
 _RecordingMultiSelectPopup = RecordingMultiSelectPopup
 _RecordingMultiSelectDropdown = RecordingMultiSelectDropdown
 
-# Curated palette of distinctive, vibrant, high-contrast AOI colors
-_AOI_DEFAULT_COLORS: tuple[str, ...] = (
-    "#3B82F6",  # Blue
-    "#10B981",  # Emerald
-    "#F59E0B",  # Amber
-    "#EF4444",  # Red
-    "#8B5CF6",  # Violet
-    "#EC4899",  # Pink
-    "#06B6D4",  # Cyan
-    "#F97316",  # Orange
-    "#14B8A6",  # Teal
-    "#6366F1",  # Indigo
-    "#84CC16",  # Lime
-    "#D946EF",  # Fuchsia
-    "#0EA5E9",  # Sky Blue
-    "#E11D48",  # Rose
-    "#EAB308",  # Yellow
-    "#22C55E",  # Green
-    "#A855F7",  # Purple
-    "#00D2D3",  # Aqua
-    "#FF6B6B",  # Coral
-    "#48DBFB",  # Light Cyan
-    "#20BF6B",  # Jade
-    "#FA8231",  # Tangerine
-)
-
-_last_aoi_color_idx: int = -1
-
-
-def _get_next_random_color() -> str:
-    """Return a random vibrant color, ensuring consecutive AOIs get different colors."""
-    global _last_aoi_color_idx
-    available = [i for i in range(len(_AOI_DEFAULT_COLORS)) if i != _last_aoi_color_idx]
-    idx = random.choice(available)
-    _last_aoi_color_idx = idx
-    return _AOI_DEFAULT_COLORS[idx]
-
-
 class AoiSaveDialog(QDialog):
-    def __init__(self, recordings, current_recording_id: str | None, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        recordings,
+        current_recording_id: str | None,
+        parent: QWidget | None = None,
+        *,
+        used_colors: Sequence[str] = (),
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("aoiSaveDialog")
         self.setProperty("analysisLightTheme", is_analysis_light_widget(parent))
@@ -93,7 +63,7 @@ class AoiSaveDialog(QDialog):
         self.description_edit.setPlaceholderText(QCoreApplication.translate("AoiSaveDialog", "Enter a description (optional)"))
 
         # Color picker: randomized default color per AOI, clickable preview swatch
-        initial_color = _get_next_random_color()
+        initial_color = next_aoi_color(used_colors)
         self.color_edit = QLineEdit(initial_color)
         self.color_preview = QPushButton()
         self.color_preview.setObjectName("aoiSaveColorPreview")

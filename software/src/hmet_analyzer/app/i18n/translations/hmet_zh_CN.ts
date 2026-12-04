@@ -1132,7 +1132,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>场景视频 · 尚未检测到眼动事件</translation>
     </message>
     <message>
-        <location line="+271"/>
+        <location line="+276"/>
         <source>Mapping failed: {text}</source>
         <translation>映射失败：{text}</translation>
     </message>
@@ -2309,7 +2309,17 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>未选择</translation>
     </message>
     <message>
-        <location line="+113"/>
+        <location line="+111"/>
+        <source>Previous low-confidence fixation (%1 in range)</source>
+        <translation>上一个低置信度注视（范围内共 %1 个）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Next low-confidence fixation (%1 in range)</source>
+        <translation>下一个低置信度注视（范围内共 %1 个）</translation>
+    </message>
+    <message>
+        <location line="+24"/>
         <source>Delete AOI</source>
         <translation>删除 AOI</translation>
     </message>
@@ -2329,7 +2339,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>复核未完成：%1</translation>
     </message>
     <message>
-        <location line="-261"/>
+        <location line="-284"/>
         <source>Apply</source>
         <translation>应用</translation>
     </message>
@@ -2339,22 +2349,22 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>生效：%1</translation>
     </message>
     <message>
-        <location line="+47"/>
+        <location line="+49"/>
         <source>Confirm AOI</source>
         <translation>确认 AOI</translation>
     </message>
     <message>
-        <location line="+20"/>
-        <source>Next low-conf (%1)</source>
-        <translation>下一个低置信度（%1）</translation>
+        <location line="+26"/>
+        <source>Low conf</source>
+        <translation>低置信度</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="+13"/>
         <source>Checks scores within this distance of each method&apos;s match cutoff</source>
         <translation>检查分数与各方法匹配门槛相差不超过此值的注视点</translation>
     </message>
     <message>
-        <location line="+73"/>
+        <location line="+76"/>
         <source>Saving review…</source>
         <translation>正在保存复核结果…</translation>
     </message>
@@ -2369,7 +2379,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>确认复核完成</translation>
     </message>
     <message>
-        <location line="-583"/>
+        <location line="-606"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -2378,28 +2388,28 @@ Existing mapping and review artifacts are retained, but this library definition 
     <name>AoiReviewViewModel</name>
     <message>
         <location filename="../../viewmodels/aoi_review_vm.py" line="+41"/>
-        <location line="+1192"/>
+        <location line="+1209"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location line="-1191"/>
+        <location line="-1208"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1192"/>
+        <location line="+1209"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location line="-948"/>
+        <location line="-959"/>
         <source>No AOI mapping for this source</source>
         <translation>此数据源没有 AOI 映射</translation>
     </message>
     <message>
-        <location line="+410"/>
+        <location line="+421"/>
         <source>Not a fixation</source>
         <translation>非注视</translation>
     </message>
@@ -2555,7 +2565,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>历史</translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+38"/>
         <source>Saving the review result of this recording</source>
         <translation>正在保存这份录制的复核结果</translation>
     </message>
@@ -2618,7 +2628,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>前往 AOI 定义</translation>
     </message>
     <message>
-        <location line="+205"/>
+        <location line="+215"/>
         <source>Select an AOI before re-picking with SAM2.</source>
         <translation>请先选择一个 AOI，再用 SAM2 重新选取。</translation>
     </message>
@@ -2626,7 +2636,7 @@ Existing mapping and review artifacts are retained, but this library definition 
 <context>
     <name>AoiSaveDialog</name>
     <message>
-        <location filename="../../pages/analysis/aoi_save_dialog.py" line="+84"/>
+        <location filename="../../pages/analysis/aoi_save_dialog.py" line="+54"/>
         <source>Save AOI</source>
         <translation>保存 AOI</translation>
     </message>
@@ -3373,11 +3383,6 @@ Suggestion: {action}</source>
         <source>The current analysis source is missing, unavailable or has changed</source>
         <translation>当前分析来源不存在、不可用或已变化</translation>
     </message>
-    <message>
-        <location line="+12"/>
-        <source>Epoch intervals overlap: sample time {timestamp} us has several labels</source>
-        <translation>Epoch 区间重叠，样本时间 {timestamp} us 有多个标签</translation>
-    </message>
 </context>
 <context>
     <name>CurrentResultsExportBackend</name>
@@ -4058,7 +4063,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>第 %1 帧</translation>
     </message>
     <message>
-        <location line="+141"/>
+        <location line="+148"/>
         <source>Edit interval</source>
         <translation>编辑区间</translation>
     </message>
@@ -4083,12 +4088,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>起始帧</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+21"/>
         <source>END FRAME</source>
         <translation>结束帧</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+28"/>
         <source>Factor</source>
         <translation>因子</translation>
     </message>
@@ -4138,17 +4143,17 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除水平</translation>
     </message>
     <message>
-        <location line="-237"/>
+        <location line="-246"/>
         <source>Saved epochs</source>
         <translation>已保存的 Epoch</translation>
     </message>
     <message>
-        <location line="+81"/>
+        <location line="+88"/>
         <source>Delete interval</source>
         <translation>删除区间</translation>
     </message>
     <message>
-        <location line="-230"/>
+        <location line="-237"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -4270,12 +4275,13 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>版本冲突</translation>
     </message>
     <message>
-        <location line="+95"/>
+        <location line="+119"/>
+        <location line="+7"/>
         <source>Epoch</source>
         <translation>Epoch</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+66"/>
         <source>Recording is locked</source>
         <translation>录制已锁定</translation>
     </message>
@@ -4300,7 +4306,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>添加因子</translation>
     </message>
     <message>
-        <location line="+627"/>
+        <location line="+628"/>
         <source>{sections} saved epoch(s) in {recordings} recording(s) use it and will be deleted.</source>
         <translation>{recordings} 个录制中有 {sections} 个已保存的 Epoch 使用它，这些 Epoch 会被删除。</translation>
     </message>
@@ -4340,7 +4346,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>删除并释放</translation>
     </message>
     <message>
-        <location line="-683"/>
+        <location line="-684"/>
         <source>Choose a factor and a level</source>
         <translation>请选择因子和水平</translation>
     </message>
@@ -4396,7 +4402,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>{factors} 个因子 · {cond_count} 个水平</translation>
     </message>
     <message>
-        <location line="+229"/>
+        <location line="+230"/>
         <source>The current Epoch draft is not saved. Save or discard it before switching the data source.</source>
         <translation>当前 Epoch 草稿尚未保存，请先保存或放弃草稿后再切换数据源。</translation>
     </message>
@@ -5148,12 +5154,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除因子</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+14"/>
         <source>Level</source>
         <translation>水平</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+10"/>
         <source>Add level</source>
         <translation>添加水平</translation>
     </message>
@@ -5173,12 +5179,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>起始帧</translation>
     </message>
     <message>
-        <location line="+48"/>
+        <location line="+49"/>
         <source>END FRAME</source>
         <translation>结束帧</translation>
     </message>
     <message>
-        <location line="+49"/>
+        <location line="+50"/>
         <source>Confirm &amp; Next</source>
         <translation>确认并下一个</translation>
     </message>
@@ -5223,7 +5229,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>导出</translation>
     </message>
     <message>
-        <location line="-943"/>
+        <location line="-941"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -5271,12 +5277,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>GPS 地理围栏</translation>
     </message>
     <message>
-        <location line="+84"/>
-        <source>Epoch</source>
-        <translation>Epoch</translation>
-    </message>
-    <message>
-        <location line="+224"/>
+        <location line="+303"/>
         <source>Jumped to interval {value} · {value2} (frame {frame})</source>
         <translation>已定位至区间 {value} · {value2}（第 {frame} 帧）</translation>
     </message>
@@ -6356,7 +6357,7 @@ event_run_id: {run_id}
         <translation>%1 行 · %2 列</translation>
     </message>
     <message>
-        <location line="+53"/>
+        <location line="+58"/>
         <source>Distribution</source>
         <translation>分布</translation>
     </message>
@@ -6399,6 +6400,19 @@ event_run_id: {run_id}
         <location line="+8"/>
         <source>Generate preview</source>
         <translation>生成预览</translation>
+    </message>
+</context>
+<context>
+    <name>FrameField</name>
+    <message>
+        <location filename="../../qml/components/FrameField.qml" line="+16"/>
+        <source>Current</source>
+        <translation>当前帧</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Set to the current video frame (%1)</source>
+        <translation>设为视频当前帧（%1）</translation>
     </message>
 </context>
 <context>
@@ -6759,47 +6773,47 @@ event_run_id: {run_id}
     <message>
         <location line="-244"/>
         <location line="+270"/>
-        <location line="+97"/>
+        <location line="+99"/>
         <source>Add factor</source>
         <translation>添加因子</translation>
     </message>
     <message>
-        <location line="-366"/>
+        <location line="-368"/>
         <location line="+270"/>
-        <location line="+97"/>
+        <location line="+99"/>
         <source>Factor name, e.g. Road type</source>
         <translation>因子名称，如：道路类型</translation>
     </message>
     <message>
-        <location line="-366"/>
+        <location line="-368"/>
         <location line="+270"/>
-        <location line="+97"/>
+        <location line="+99"/>
         <source>Remove factor</source>
         <translation>移除因子</translation>
     </message>
     <message>
-        <location line="-341"/>
+        <location line="-343"/>
         <location line="+265"/>
-        <location line="+102"/>
+        <location line="+104"/>
         <source>Add level</source>
         <translation>添加水平</translation>
     </message>
     <message>
-        <location line="-366"/>
+        <location line="-368"/>
         <location line="+265"/>
-        <location line="+102"/>
+        <location line="+104"/>
         <source>Level name, e.g. Highway</source>
         <translation>水平名称，如：高速公路</translation>
     </message>
     <message>
-        <location line="-366"/>
+        <location line="-368"/>
         <location line="+265"/>
-        <location line="+102"/>
+        <location line="+104"/>
         <source>Remove level</source>
         <translation>移除水平</translation>
     </message>
     <message>
-        <location line="-596"/>
+        <location line="-598"/>
         <source>Geofence zones</source>
         <translation>地理围栏区域</translation>
     </message>
@@ -6847,13 +6861,13 @@ event_run_id: {run_id}
         <location line="+14"/>
         <location line="+5"/>
         <location line="+270"/>
-        <location line="+90"/>
+        <location line="+92"/>
         <location line="+7"/>
         <source>Factor</source>
         <translation>因子</translation>
     </message>
     <message>
-        <location line="-580"/>
+        <location line="-582"/>
         <source>Drawing starts once a factor has a level. Add them with + at the bottom of the two lists below; Frame Epoch uses the same ones, coded A1, A2, B1…</source>
         <translation>至少有一个因子带有水平后才能绘制。可以用下方两个列表最底部的“+”添加；Frame Epoch 页使用同一套因子和水平，编号为 A1、A2、B1…</translation>
     </message>
@@ -6861,13 +6875,13 @@ event_run_id: {run_id}
         <location line="+234"/>
         <location line="+6"/>
         <location line="+265"/>
-        <location line="+95"/>
+        <location line="+97"/>
         <location line="+7"/>
         <source>Level</source>
         <translation>水平</translation>
     </message>
     <message>
-        <location line="-218"/>
+        <location line="-220"/>
         <source>MIN DWELL(s)</source>
         <translation>最短停留(s)</translation>
     </message>
@@ -6897,17 +6911,17 @@ event_run_id: {run_id}
         <translation>起始帧</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+15"/>
         <source>END FRAME</source>
         <translation>结束帧</translation>
     </message>
     <message>
-        <location line="-260"/>
+        <location line="-261"/>
         <source>Computed &amp; saved epochs</source>
         <translation>已计算并保存的 Epoch</translation>
     </message>
     <message>
-        <location line="+349"/>
+        <location line="+351"/>
         <source>Target: %1 checked recording(s) · auto-compute</source>
         <translation>目标：已勾选 %1 条录制· 自动计算</translation>
     </message>
@@ -6937,7 +6951,7 @@ event_run_id: {run_id}
         <translation>保存手动区间</translation>
     </message>
     <message>
-        <location line="-1123"/>
+        <location line="-1125"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -6945,13 +6959,13 @@ event_run_id: {run_id}
 <context>
     <name>GpsEpochViewModel</name>
     <message>
-        <location filename="../../viewmodels/gps_epoch_vm.py" line="+381"/>
-        <location line="+623"/>
+        <location filename="../../viewmodels/gps_epoch_vm.py" line="+385"/>
+        <location line="+611"/>
         <source>Zone {value}</source>
         <translation>区域 {value}</translation>
     </message>
     <message>
-        <location line="-567"/>
+        <location line="-559"/>
         <source>Define Factor &amp; Level to bind</source>
         <translation>定义因子与水平以进行绑定</translation>
     </message>
@@ -6976,12 +6990,7 @@ event_run_id: {run_id}
         <translation>地理围栏</translation>
     </message>
     <message>
-        <location line="+32"/>
-        <source>Epoch</source>
-        <translation>Epoch</translation>
-    </message>
-    <message>
-        <location line="+12"/>
+        <location line="+44"/>
         <source>Check the recordings to compute</source>
         <translation>勾选要计算的录制</translation>
     </message>
@@ -7011,7 +7020,7 @@ event_run_id: {run_id}
         <translation>在标记录制已完成之前，请先用地理围栏计算 Epoch 区间，或手动保存一个区间。</translation>
     </message>
     <message>
-        <location line="+220"/>
+        <location line="+214"/>
         <source>Manual</source>
         <translation>手动</translation>
     </message>
@@ -7036,7 +7045,7 @@ event_run_id: {run_id}
         <translation>这个 GPS 点在当前视频里没有对应的帧。</translation>
     </message>
     <message>
-        <location line="+54"/>
+        <location line="+52"/>
         <source>Circle geofence</source>
         <translation>圆形地理围栏</translation>
     </message>
@@ -7191,11 +7200,11 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+1"/>
-        <source>START FRAME and END FRAME hold the interval. Change either one with its minus and plus parts, one frame at a time. Save stays disabled while the end is before the start.</source>
-        <translation>“起始帧”和“结束帧”记录区间的起止帧。用两侧的 − 和 + 逐帧调整。结束帧早于起始帧时，“保存 Epoch”保持禁用。</translation>
+        <source>START FRAME and END FRAME hold the interval. Type a frame number and press Enter, step one frame with + and − on the left, or press Current on the right to take the paused video frame. Save stays disabled while the end is before the start.</source>
+        <translation>“起始帧”和“结束帧”记录区间的起止帧。可以直接输入帧号后按 Enter，也可以用左侧的 + 和 − 逐帧调整，或点右侧“当前帧”取视频暂停处的帧。结束帧早于起始帧时，“保存 Epoch”保持禁用。</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Factor and level</source>
         <translation>因子与水平</translation>
     </message>
@@ -8450,6 +8459,7 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+22"/>
+        <location filename="../../viewmodels/guide/statistics_steps.py" line="+126"/>
         <source>Next: Export</source>
         <translation>下一步：导出</translation>
     </message>
@@ -8768,6 +8778,112 @@ event_run_id: {run_id}
         <source>Once every photo is confirmed, choose how the AOI is matched in the videos and save it. Back to Define returns to the form without losing the masks.</source>
         <translation>所有照片都确认后，选择这个 AOI 在视频里的匹配方式，然后保存。点“返回定义”可以回到表单，已标好的掩膜不会丢。</translation>
     </message>
+    <message>
+        <location filename="../../viewmodels/guide/statistics_steps.py" line="-106"/>
+        <location line="+63"/>
+        <source>What this step does</source>
+        <translation>这一步做什么</translation>
+    </message>
+    <message>
+        <location line="-62"/>
+        <source>Conditions &amp; metrics shows how the included recordings are split into conditions and lets you pick the measures the dataset computes for each epoch × AOI cell.</source>
+        <translation>“条件与指标”显示已纳入的录制按哪些条件划分，并在这里选择数据集为每个 Epoch × AOI 单元计算的指标。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Check the conditions</source>
+        <translation>检查条件</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Conditions and factor coding</source>
+        <translation>条件与因子编码</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The factors and levels come from the published Epoch design of the included recordings. To change them, edit the epochs; to leave a recording out, untick it in Data sources.</source>
+        <translation>因子和水平取自已纳入录制发布的 Epoch 设计。要修改它们，请去编辑 Epoch；要排除某个录制，请在“数据来源”里取消勾选。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Choose the measures</source>
+        <translation>选择指标</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Metric library</source>
+        <translation>指标库</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tick the measures you need. The chips above the cards filter by group; Select all and Clear act on every available measure.</source>
+        <translation>勾选需要的指标。卡片上方的标签按分组筛选；“全选”和“清空”作用于所有可用指标。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Generate preview</source>
+        <translation>生成预览</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Click Generate preview to build the dataset with these measures and open the Dataset step with its first rows.</source>
+        <translation>点击“生成预览”，用这些指标生成数据集，并打开“数据集”步骤显示前几行。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Next: Dataset</source>
+        <translation>下一步：数据集</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>On the Dataset step, check the rows before you export them.</source>
+        <translation>在“数据集”步骤里先检查数据行，再导出。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Dataset shows the first rows of the analysis dataset, so you can check it before the export.</source>
+        <translation>“数据集”显示分析数据集的前几行，方便导出前检查。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Check the dataset</source>
+        <translation>检查数据集</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Status and size</source>
+        <translation>状态与规模</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The badge says what is happening (building, ready, or why it failed) and the counts show the number of columns and rows in the preview.</source>
+        <translation>标签显示当前状态（正在生成、已就绪，或失败原因），旁边的数字是预览的列数和行数。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Dataset preview</source>
+        <translation>数据集预览</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Up to the first 100 rows. Click a column header to sort. While the dataset is built, a loading animation covers the table.</source>
+        <translation>最多显示前 100 行，点击列标题可排序。生成数据集期间，表格上会显示加载动画。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Materialize dataset</source>
+        <translation>生成数据集</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Click Materialize dataset to build the dataset again from the current recordings and measures. Export uses the last dataset built.</source>
+        <translation>点击“生成数据集”，按当前的录制和指标重新生成数据集。导出使用最近一次生成的数据集。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Click Next step → to open Export and write the dataset to a folder.</source>
+        <translation>点击“下一步 →”打开“导出”，把数据集写入文件夹。</translation>
+    </message>
 </context>
 <context>
     <name>GuideBubble</name>
@@ -9050,7 +9166,7 @@ event_run_id: {run_id}
         <translation>确认当前帧图像和点提示有效后重试。</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/epoch_v2_service.py" line="+148"/>
+        <location filename="../../../../headgaze_v01/application/epoch_v2_service.py" line="+151"/>
         <source>This recording uses an older design that does not match the project&apos;s current factors and levels, so they cannot be changed from here. Open a recording that uses the current design.</source>
         <translation>这个录制使用的是旧的设计，和项目当前的因子、水平对不上，所以不能在这里修改。请打开使用当前设计的录制。</translation>
     </message>
@@ -9090,14 +9206,14 @@ event_run_id: {run_id}
         <translation>无法移除：已保存的标记规则在使用它。请先修改这些规则。</translation>
     </message>
     <message>
-        <location line="+164"/>
+        <location line="+172"/>
         <source>Start an adjacent interval at frame {value}.</source>
         <translation>相邻区间请从第 {value} 帧开始。</translation>
     </message>
     <message>
         <location line="+3"/>
-        <source>The selected interval [{start_frame_idx}, {end_frame_idx}] overlaps the existing interval [{start_frame_idx2}, {end_frame_idx2}]. {hint}</source>
-        <translation>所选区间 [{start_frame_idx}, {end_frame_idx}] 与已有区间 [{start_frame_idx2}, {end_frame_idx2}] 重叠。{hint}</translation>
+        <source>The selected interval [{start_frame_idx}, {end_frame_idx}] overlaps the existing interval [{start_frame_idx2}, {end_frame_idx2}] of the same factor. {hint}</source>
+        <translation>所选区间 [{start_frame_idx}, {end_frame_idx}] 与同一因子的已有区间 [{start_frame_idx2}, {end_frame_idx2}] 重叠。{hint}</translation>
     </message>
     <message>
         <location line="+119"/>
@@ -9105,7 +9221,7 @@ event_run_id: {run_id}
         <translation>当前录制尚未保存任何适用的 Epoch 区间；请先添加区间，或在后续版本中明确记录无适用区间原因。</translation>
     </message>
     <message>
-        <location line="+646"/>
+        <location line="+651"/>
         <source>Reselect factor and level</source>
         <translation>需重新选择因子与水平</translation>
     </message>
@@ -9361,14 +9477,15 @@ event_run_id: {run_id}
         <translation>因子水平条件数超过展示上限</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/statistics_rtgct_renderer.py" line="+223"/>
+        <location filename="../../../../headgaze_v01/application/statistics_rtgct_renderer.py" line="+270"/>
         <source>Sector = dwell fraction   ·   Colour = AOI   ·   Arrow = transition direction   ·   Line width = transition count</source>
+        <extracomment>Minimum vertical distance between two label blocks (name + details) on the same side, in axis units (the ring radius is 1).</extracomment>
         <translation>扇区 = dwell fraction   ·   颜色 = AOI   ·   箭头 = 转移方向   ·   线宽 = 转移次数</translation>
     </message>
     <message>
         <location filename="../../../../headgaze_v01/application/model_asset_import_service.py" line="+138"/>
         <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+55"/>
-        <location filename="../../viewmodels/settings_vm.py" line="+71"/>
+        <location filename="../../viewmodels/settings_vm.py" line="+74"/>
         <location line="+22"/>
         <location line="+22"/>
         <location line="+45"/>
@@ -10472,7 +10589,7 @@ event_run_id: {run_id}
         <translation>AOI 参考溯源字段“{field}”与所选来源不一致。</translation>
     </message>
     <message>
-        <location line="+177"/>
+        <location line="+180"/>
         <source>AOI reference</source>
         <translation>AOI 参考</translation>
     </message>
@@ -10803,7 +10920,7 @@ Export from AOI Review once the mapping is reviewed and published.</source>
         <translation>无法解析当前项目的实际目录，照片草稿未启动。</translation>
     </message>
     <message>
-        <location line="+55"/>
+        <location line="+57"/>
         <source>The photo AOI was saved, but cleaning up its temporary draft failed: {message}</source>
         <translation>照片 AOI 已保存，但临时草稿清理失败：{message}</translation>
     </message>
@@ -12530,7 +12647,7 @@ The run was cancelled.</source>
 <context>
     <name>PhotoReferenceStatus</name>
     <message>
-        <location filename="../../pages/analysis/aoi_photo_dialog.py" line="+83"/>
+        <location filename="../../pages/analysis/aoi_photo_dialog.py" line="+85"/>
         <source>Reference images (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG);;All files (*)</source>
         <translation>参考图片 (*.png *.jpg *.jpeg *.PNG *.JPG *.JPEG);;所有文件 (*)</translation>
     </message>
@@ -12576,21 +12693,26 @@ The run was cancelled.</source>
     </message>
     <message>
         <location line="+30"/>
-        <location line="+466"/>
+        <location line="+483"/>
         <location line="+362"/>
         <source>No reference image selected</source>
         <translation>未选择参考图片</translation>
     </message>
     <message>
-        <location line="-549"/>
-        <location line="+80"/>
+        <location line="-563"/>
+        <location line="+94"/>
         <location line="+523"/>
         <source>Add photo AOI</source>
         <extracomment>Emitted when the Phase-3 save flow is wired (never in Phase 1).</extracomment>
         <translation>添加照片 AOI</translation>
     </message>
     <message>
-        <location line="-519"/>
+        <location line="-563"/>
+        <source>Drag here to move the window</source>
+        <translation>按住这里拖动窗口</translation>
+    </message>
+    <message>
+        <location line="+44"/>
         <source>Tips</source>
         <translation>提示</translation>
     </message>
@@ -12732,12 +12854,12 @@ The run was cancelled.</source>
     </message>
     <message>
         <location line="+6"/>
-        <location line="+483"/>
+        <location line="+484"/>
         <source>Save AOI</source>
         <translation>保存 AOI</translation>
     </message>
     <message>
-        <location line="-478"/>
+        <location line="-479"/>
         <source>Available once all reference images are confirmed and the save backend is connected (not connected in stage 1)</source>
         <translation>全部参考图确认并接入保存后端后可用（当前阶段一未接入）</translation>
     </message>
@@ -12886,22 +13008,23 @@ The run was cancelled.</source>
     </message>
     <message>
         <location line="+109"/>
-        <location line="+424"/>
+        <location line="+492"/>
         <source>Confirmed {confirmed}/{total}</source>
         <translation>已确认 {confirmed}/{total}</translation>
     </message>
     <message>
-        <location line="-419"/>
+        <location line="-487"/>
         <source>Current: {file_name} ({width_px}×{height_px}) · status {display_text}</source>
         <translation>当前：{file_name}（{width_px}×{height_px}）· 状态 {display_text}</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+23"/>
+        <location line="+18"/>
         <source>Saving…</source>
         <translation>保存中…</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-17"/>
         <source>Saving the confirmed reference photos to the AOI library.</source>
         <translation>正在保存已确认的参考照片到 AOI 库。</translation>
     </message>
@@ -12912,12 +13035,12 @@ The run was cancelled.</source>
     </message>
     <message>
         <location line="+2"/>
-        <location line="+762"/>
+        <location line="+833"/>
         <source>Saving the confirmed reference photo masks; do not close the window.</source>
         <translation>正在保存已确认的参考照片 mask，请不要关闭窗口。</translation>
     </message>
     <message>
-        <location line="-627"/>
+        <location line="-631"/>
         <source>1. Left-click the object in the photo (right-click marks background).  2. When the mask covers the object, click Confirm; the next photo opens.  3. When every photo is confirmed, click Save AOI.</source>
         <translation>1. 在照片上左键点击物体（右键标记背景）。 2. 掩膜盖住物体后点“确认”，会自动打开下一张照片。 3. 所有照片都确认后，点“保存 AOI”。</translation>
     </message>
@@ -12977,7 +13100,7 @@ The run was cancelled.</source>
         <translation>所有照片都已确认。在下方选择 AOI 的匹配方式，然后点“保存 AOI”。</translation>
     </message>
     <message>
-        <location line="+111"/>
+        <location line="+114"/>
         <source>Saving does not train the model. Training starts before mapping. Photos taken from more different angles and under more lighting help the model.</source>
         <translation>保存不会训练模型。训练在映射前开始。从更多角度、在更多光照条件下拍摄的照片，有助于模型学习。</translation>
     </message>
@@ -12997,7 +13120,7 @@ The run was cancelled.</source>
         <translation>仅一张确认图：保持现有单参考匹配策略。</translation>
     </message>
     <message>
-        <location line="-1227"/>
+        <location line="-1298"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
@@ -13007,7 +13130,7 @@ The run was cancelled.</source>
         <translation>在每张照片上标出对象，确认掩膜，然后保存 AOI。</translation>
     </message>
     <message>
-        <location line="+1317"/>
+        <location line="+1389"/>
         <source>Saving; wait until it finishes before closing.</source>
         <translation>正在保存，请等待完成后再关闭。</translation>
     </message>
@@ -14812,7 +14935,7 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>SemanticAoiViewModel</name>
     <message>
-        <location filename="../../viewmodels/aoi_semantic_vm.py" line="+40"/>
+        <location filename="../../viewmodels/aoi_semantic_vm.py" line="+39"/>
         <source>Custom</source>
         <translation>自定义</translation>
     </message>
@@ -15154,6 +15277,89 @@ Opening the project failed: {error_message}</source>
     </message>
 </context>
 <context>
+    <name>SettingsFeedbackSection</name>
+    <message>
+        <location filename="../../qml/pages/settings/SettingsFeedbackSection.qml" line="+19"/>
+        <source>Bug Report &amp; Suggestions</source>
+        <translation>问题反馈与建议</translation>
+    </message>
+    <message>
+        <location line="+52"/>
+        <source>Scan with mobile</source>
+        <translation>手机扫码填写</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Scan the QR code with your phone to fill out the feedback form.</source>
+        <translation>使用手机扫描二维码即可填写反馈问卷。</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Open Questionnaire in Browser</source>
+        <translation>在浏览器中打开问卷</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Recommended on PC</source>
+        <translation>推荐桌面端使用</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Click the link or button below to open the feedback questionnaire in your default browser. Submitting from desktop makes it easier to attach screenshots and log files.</source>
+        <translation>点击下方链接或按钮即可在默认浏览器中打开问卷。在电脑端填写更方便上传问题截图和日志文件。</translation>
+    </message>
+    <message>
+        <location line="+39"/>
+        <source>Open in Browser</source>
+        <translation>在浏览器中打开</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Copied ✓</source>
+        <translation>已复制 ✓</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Copy Link</source>
+        <translation>复制链接</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Including your software version (%1), steps to reproduce, and screenshots helps us investigate faster.</source>
+        <translation>反馈时附上软件版本（%1）、复现步骤和截图，有助于更快定位问题。</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>How to Find Log Files (logs)</source>
+        <translation>如何找到日志文件（logs）</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Open Log Folder</source>
+        <translation>打开日志文件夹</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>Current log directory</source>
+        <translation>当前日志目录</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>1. Default path: on Windows, logs are saved under %1 (or the custom path set in Settings → Storage → Log location). Click &quot;Open Log Folder&quot; above to open it directly.</source>
+        <translation>1. 默认路径：Windows 下日志保存在 %1（或在“设置 → 存储 → 日志位置”中自定义的目录）。点击上方“打开日志文件夹”即可直接打开。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>2. Which files to attach: app.log (general runtime log), error.log (error details), and pipeline.log (analysis pipeline log).</source>
+        <translation>2. 建议附带的文件：app.log（常规运行日志）、error.log（错误详情）以及 pipeline.log（分析流程日志）。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>3. Uploading to Wenjuanxing: rename .log files to .txt or compress them into a .zip archive before uploading (max 20 MB per file).</source>
+        <translation>3. 上传至问卷星：请将 .log 文件后缀改为 .txt，或打包为 .zip 压缩包后再上传（单个文件不超过 20 MB）。</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <location filename="../../qml/pages/SettingsPage.qml" line="+19"/>
@@ -15181,7 +15387,7 @@ Opening the project failed: {error_message}</source>
         <translation>旧版锚点追踪</translation>
     </message>
     <message>
-        <location line="+239"/>
+        <location line="+240"/>
         <source>Settings</source>
         <translation>设置</translation>
     </message>
@@ -15189,6 +15395,11 @@ Opening the project failed: {error_message}</source>
         <location line="+2"/>
         <source>Software version, core engine, algorithms, AI models, and citation details</source>
         <translation>软件版本、核心引擎、算法、AI 模型与引用信息</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Report bugs, share suggestions, and locate application log files</source>
+        <translation>反馈问题、提出建议并快速定位软件日志文件</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -15211,7 +15422,7 @@ Opening the project failed: {error_message}</source>
         <translation>保存修改</translation>
     </message>
     <message>
-        <location line="+103"/>
+        <location line="+108"/>
         <source>Storage</source>
         <translation>存储</translation>
     </message>
@@ -15742,7 +15953,7 @@ Opening the project failed: {error_message}</source>
         <translation>更换为 GPU 版</translation>
     </message>
     <message>
-        <location line="+64"/>
+        <location line="+73"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
@@ -15900,7 +16111,7 @@ Opening the project failed: {error_message}</source>
         <translation>AOI 映射 V3 目标掩膜候选与分割</translation>
     </message>
     <message>
-        <location line="+96"/>
+        <location line="+99"/>
         <source>Storage</source>
         <translation>存储</translation>
     </message>
@@ -16148,19 +16359,24 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+1"/>
+        <source>Feedback</source>
+        <translation>反馈</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>About</source>
         <translation>关于</translation>
     </message>
     <message>
         <location line="+82"/>
-        <location line="+448"/>
+        <location line="+451"/>
         <location line="+4"/>
         <source>Standard tier</source>
         <translation>标准档</translation>
     </message>
     <message>
-        <location line="-451"/>
-        <location line="+104"/>
+        <location line="-454"/>
+        <location line="+107"/>
         <location line="+1"/>
         <location line="+2"/>
         <location line="+200"/>
@@ -16168,12 +16384,12 @@ Opening the project failed: {error_message}</source>
         <translation>尚未探测</translation>
     </message>
     <message>
-        <location line="-290"/>
+        <location line="-293"/>
         <source>Ready — scan a folder or link individual checkpoints.</source>
         <translation>就绪——扫描文件夹或逐个关联权重。</translation>
     </message>
     <message>
-        <location line="+86"/>
+        <location line="+89"/>
         <location line="+324"/>
         <source>Unknown</source>
         <translation>未知</translation>
@@ -16415,7 +16631,7 @@ Opening the project failed: {error_message}</source>
         <translation>操作系统</translation>
     </message>
     <message>
-        <location line="+83"/>
+        <location line="+112"/>
         <source>Select Default Project Location</source>
         <translation>选择默认项目位置</translation>
     </message>
@@ -16520,13 +16736,13 @@ Opening the project failed: {error_message}</source>
         <translation>选择 GPS 底图目录</translation>
     </message>
     <message>
-        <location line="-1122"/>
-        <location line="+1132"/>
+        <location line="-1151"/>
+        <location line="+1161"/>
         <source>Hardware snapshot refreshed</source>
         <translation>硬件快照已刷新</translation>
     </message>
     <message>
-        <location line="-1692"/>
+        <location line="-1728"/>
         <source>Trained per project from yolo26n-seg.pt</source>
         <translation>按项目以 yolo26n-seg.pt 训练</translation>
     </message>
@@ -16536,12 +16752,12 @@ Opening the project failed: {error_message}</source>
         <translation>在场景视频中查找照片 AOI 的掩膜</translation>
     </message>
     <message>
-        <location line="+557"/>
+        <location line="+564"/>
         <source>Hardware probe failed: {exc}</source>
         <translation>硬件探测失败：{exc}</translation>
     </message>
     <message>
-        <location line="+1133"/>
+        <location line="+1162"/>
         <source>Refreshed just now (Sandbox)</source>
         <translation>刚刚刷新（沙盒）</translation>
     </message>
@@ -16611,7 +16827,12 @@ Opening the project failed: {error_message}</source>
         <translation>该可选项未集成推理源码，已禁用一键下载。</translation>
     </message>
     <message>
-        <location line="+124"/>
+        <location line="+125"/>
+        <source>Feedback link copied to clipboard</source>
+        <translation>反馈链接已复制到剪贴板</translation>
+    </message>
+    <message>
+        <location line="+14"/>
         <source>Reset {group} to built-in defaults (save to apply)</source>
         <translation>已将 {group} 恢复为内置默认值（保存后生效）</translation>
     </message>
@@ -17143,7 +17364,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>刷新状态</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+8"/>
         <source>Generate preview</source>
         <translation>生成预览</translation>
     </message>
@@ -17189,12 +17410,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+604"/>
+        <location line="+599"/>
         <source>Clear</source>
         <translation>清除</translation>
     </message>
     <message>
-        <location line="-571"/>
+        <location line="-566"/>
         <source>Retry</source>
         <translation>重试</translation>
     </message>
@@ -17284,7 +17505,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>前往 Epoch</translation>
     </message>
     <message>
-        <location line="+36"/>
+        <location line="+37"/>
         <source>Conditions &amp; Factor Coding</source>
         <translation>条件与因子编码</translation>
     </message>
@@ -17300,8 +17521,8 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+50"/>
-        <source>Factors and levels follow the published Epoch design (A1, A2, B1…). Uncheck recordings in Data sources to exclude them.</source>
-        <translation>因子与水平沿用已发布的 Epoch 设计（A1、A2、B1…）。在“数据来源”中取消勾选录制即可将其排除。</translation>
+        <source>Factors and levels follow the published Epoch design. Uncheck recordings in Data sources to exclude them.</source>
+        <translation>因子和水平取自已发布的 Epoch 设计。要排除某个录制，请在“数据来源”里取消勾选。</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -17309,12 +17530,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>已纳入的录制中尚未找到定稿的 Epoch 因子设计。</translation>
     </message>
     <message>
-        <location line="+51"/>
+        <location line="+50"/>
         <source>%1 levels</source>
         <translation>%1 个水平</translation>
     </message>
     <message>
-        <location line="+67"/>
+        <location line="+62"/>
         <source>Metric library</source>
         <translation>指标库</translation>
     </message>
@@ -17344,7 +17565,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>%1（%2）</translation>
     </message>
     <message>
-        <location line="+131"/>
+        <location line="+132"/>
         <source>Dataset preview</source>
         <translation>数据集预览</translation>
     </message>
@@ -17359,7 +17580,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>%1 行</translation>
     </message>
     <message>
-        <location line="+6"/>
+        <location line="+7"/>
         <source>Materialize dataset</source>
         <translation>生成数据集</translation>
     </message>
@@ -17367,7 +17588,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>StatisticsViewModel</name>
     <message>
-        <location filename="../../viewmodels/statistics_vm.py" line="+221"/>
+        <location filename="../../viewmodels/statistics_vm.py" line="+234"/>
         <source>Data sources</source>
         <translation>数据来源</translation>
     </message>
@@ -17515,7 +17736,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>未标注</translation>
     </message>
     <message>
-        <location line="+100"/>
+        <location line="+96"/>
         <location line="+461"/>
         <source>Metric</source>
         <translation>指标</translation>

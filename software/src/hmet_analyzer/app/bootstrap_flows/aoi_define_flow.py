@@ -724,7 +724,9 @@ class AoiDefineFlowMixin:
         if recordings is None:
             return
         page = self.analysis_workspace.aoi_page
-        dialog = AoiSaveDialog(recordings, page._page6_current_recording_id, page)
+        dialog = AoiSaveDialog(
+            recordings, page._page6_current_recording_id, page, used_colors=page.used_aoi_colors()
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self._save_aoi_candidate(dialog.payload())
 
@@ -760,7 +762,7 @@ class AoiDefineFlowMixin:
                 "analysis_source_display": str(source_id),
             }
         )
-        editor.begin_create()
+        editor.begin_create(page.used_aoi_colors())
         editor.open()
 
     def _update_aoi_candidate_mask(self, candidate) -> None:

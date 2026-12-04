@@ -10,6 +10,9 @@ stored project data is never rewritten.
 
 from __future__ import annotations
 
+import colorsys
+from collections.abc import Iterable
+
 from hmet_analyzer.app.theme.generated_tokens import COLORS
 
 _LIGHT = COLORS["light"]
@@ -90,6 +93,41 @@ def cool_tone(color: str | None, default: str = NEUTRAL) -> str:
 def cool_categorical(index: int) -> str:
     """Palette colour for the ``index``-th new item (wraps around)."""
     return COOL_CATEGORICAL[index % len(COOL_CATEGORICAL)]
+
+
+# New AOI defaults: the cool palette first, then muted warm tones once a project
+# has more than eight AOIs. None of these is a ``_LEGACY`` key, so each one is
+# shown as itself.
+AOI_PALETTE: tuple[str, ...] = COOL_CATEGORICAL + (
+    "#B5835A",  # copper
+    "#A86A7E",  # dusty rose
+    "#6F9A5E",  # moss
+    "#C9A74A",  # ochre
+    "#B8614F",  # terracotta
+    "#7E8C4F",  # olive
+    "#B07AA1",  # orchid
+    "#8C7B6B",  # taupe
+)
+
+
+def next_aoi_color(used_colors: Iterable[str] = ()) -> str:
+    """Default colour for a new AOI: the first palette colour no AOI shows yet.
+
+    Colours are compared as displayed (after ``cool_tone``), so an old bright
+    colour blocks the cool colour it is drawn as. Past the palette, hues step by
+    the golden angle until one is free.
+    """
+    used = {cool_tone(color).upper() for color in used_colors if str(color or "").strip()}
+    for color in AOI_PALETTE:
+        if color.upper() not in used:
+            return color
+    for step in range(1, 360):
+        hue = (step * 137.508) % 360 / 360.0
+        r, g, b = colorsys.hls_to_rgb(hue, 0.52, 0.32)
+        color = f"#{round(r * 255):02X}{round(g * 255):02X}{round(b * 255):02X}"
+        if color not in used:
+            return color
+    return AOI_PALETTE[len(used) % len(AOI_PALETTE)]
 
 
 FIXATION = _LIGHT["data-fixation"]

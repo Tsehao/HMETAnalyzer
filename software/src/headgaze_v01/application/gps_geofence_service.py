@@ -30,6 +30,8 @@ from headgaze_v01.application.epoch_models import (
     EpochSectionRevision,
     EpochTimeQuality,
     EpochV2RevisionStatus,
+    condition_factor_ids,
+    factors_conflict,
     utc_now_iso,
 )
 from headgaze_v01.application.epoch_naming import (
@@ -376,12 +378,21 @@ class GpsGeofenceService:
                 request.project_id, rid, request.analysis_source_id
             )
 
+            retained_factor_ids = condition_factor_ids(conditions)
             for cand in candidates:
                 start_f = int(cand["start_frame_idx"])
                 end_f = int(cand["end_frame_idx"])
-                # Never overwrite preserved manual intervals: clip if abutting/overlapping
+                # Never overwrite kept intervals of the same factor: clip around
+                # them. Intervals of other factors (e.g. frame-labelled task
+                # phases) may overlap GPS intervals.
+                cand_factors = frozenset({str(cand["factor_id"])})
                 blocked = False
                 for manual_sec in retained:
+                    if not factors_conflict(
+                        cand_factors,
+                        retained_factor_ids.get(str(manual_sec.condition_id), frozenset()),
+                    ):
+                        continue
                     if EpochV2Service._ranges_overlap(
                         start_f, end_f, manual_sec.start_frame_idx, manual_sec.end_frame_idx
                     ):

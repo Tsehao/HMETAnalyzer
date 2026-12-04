@@ -30,6 +30,9 @@ from typing import Any, Sequence
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
+    QEvent,
+    QObject,
+    QPoint,
     QPointF,
     QPropertyAnimation,
     QRect,
@@ -62,17 +65,16 @@ from PySide6.QtWidgets import (
 
 from hmet_analyzer.app.pages.analysis.photo_aoi_tour import DialogTour
 from hmet_analyzer.app.viewmodels.guide.photo_aoi import PHOTO_AOI_GUIDES
-from hmet_analyzer.app.pages.analysis.aoi_save_dialog import (
-    _get_next_random_color,
-)
 from hmet_analyzer.app.widgets.aoi_frame_canvas import _get_bold_crosshair_cursor
 from hmet_analyzer.app.themes.analysis_light_theme import is_analysis_light_widget
 from hmet_analyzer.app.theme.generated_tokens import COLORS as _TOKEN_COLORS
+from hmet_analyzer.app.theme.palette import next_aoi_color
 from hmet_analyzer.app.theme.qss import apply_tokens
 from hmet_analyzer.app.themes.tokens import Radius
 from hmet_analyzer.app.widgets.recording_multi_select_dropdown import (
     RecordingMultiSelectDropdown,
 )
+from hmet_analyzer.app.widgets.orbit_loader import BusyOverlay
 from hmet_analyzer.app.widgets.rounded_shadow_effect import RoundedShadowEffect
 from hmet_analyzer.app.widgets.style_state import set_style_property
 from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
@@ -716,9 +718,12 @@ class AoiPhotoDialog(QDialog):
         recordings: Sequence[Any],
         current_recording_id: str | None,
         parent: QWidget | None = None,
+        *,
+        used_colors: Sequence[str] = (),
     ) -> None:
         super().__init__(parent)
         self.setObjectName("aoiPhotoDialog")
+        self._used_colors = tuple(used_colors)
         self.setProperty("analysisLightTheme", is_analysis_light_widget(parent))
         self.setWindowTitle(QCoreApplication.translate("PhotoReferenceStatus", "Add photo AOI"))
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -756,12 +761,26 @@ class AoiPhotoDialog(QDialog):
         # openers) they open only from the Tips button.
         self._onboarding_store: Any = None
         self._tour_attempts = 0
+        # Header drag: once the user moves the dialog, later resizes keep its
+        # centre instead of snapping back to the middle of the main window.
+        self._user_moved = False
+        self._drag_offset: QPoint | None = None
+        self._main_window_scrim: BusyOverlay | None = None
 
         self._build_ui()
         self._apply_dialog_qss()
         self._position_define_form()
         self._tour = DialogTour(self.card, self._tour_anchor)
         self._tour.finished.connect(self._on_tour_finished)
+        self._saving_overlay = BusyOverlay(self.card, radius=Radius.ELEVATED)
+        for handle in (self._header_widget, self.header_title):
+            handle.installEventFilter(self)
+        self._header_widget.setCursor(Qt.CursorShape.SizeAllCursor)
+        for button in (self.tour_button, self.close_button):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._header_widget.setToolTip(
+            QCoreApplication.translate("PhotoReferenceStatus", "Drag here to move the window")
+        )
 
     # ------------------------------------------------------------------
     # UI construction
@@ -853,7 +872,7 @@ class AoiPhotoDialog(QDialog):
         self.description_edit.setMinimumHeight(36)
         form.addRow(QCoreApplication.translate("PhotoReferenceStatus", "Description"), self.description_edit)
 
-        initial_color = _get_next_random_color()
+        initial_color = next_aoi_color(self._used_colors)
         self.color_edit = QLineEdit(initial_color)
         self.color_preview = QPushButton()
         self.color_preview.setObjectName("aoiPhotoColorPreview")
@@ -1523,6 +1542,7 @@ class AoiPhotoDialog(QDialog):
             and getattr(session_state, "value", session_state) == "SAVING"
         )
         self._set_saving_controls(saving)
+        self._set_saving_overlay(saving)
         if self._controller is not None:
             self.save_button.setEnabled(bool(all_confirmed and not saving))
             self.save_button.setText(QCoreApplication.translate("PhotoReferenceStatus", "Saving…") if saving else QCoreApplication.translate("PhotoReferenceStatus", "Save AOI"))
@@ -1537,6 +1557,73 @@ class AoiPhotoDialog(QDialog):
             self.save_button.setEnabled(
                 bool(self._phase1_backend_attached and all_confirmed)
             )
+
+    def _set_saving_overlay(self, saving: bool) -> None:
+        """Saving: dim the main window and the dialog, orbit in the dialog's centre."""
+        if saving:
+            if not self._saving_overlay.isVisible():
+                self._saving_overlay.show_busy(
+                    QCoreApplication.translate("PhotoReferenceStatus", "Saving…")
+                )
+            host = self._main_window()
+            if host is not None and self._main_window_scrim is None:
+                self._main_window_scrim = BusyOverlay(host, show_loader=False)
+                self._main_window_scrim.show_busy()
+            return
+        self._saving_overlay.hide()
+        self._remove_main_window_scrim()
+
+    def _main_window(self) -> QWidget | None:
+        parent = self.parentWidget()
+        return parent.window() if parent is not None else None
+
+    def _remove_main_window_scrim(self) -> None:
+        scrim = self._main_window_scrim
+        self._main_window_scrim = None
+        if scrim is None:
+            return
+        try:
+            parent = scrim.parentWidget()
+            if parent is not None:
+                parent.removeEventFilter(scrim)
+            scrim.hide()
+            scrim.deleteLater()
+        except RuntimeError:
+            pass
+
+    def hideEvent(self, event) -> None:  # noqa: N802 - Qt override
+        self._remove_main_window_scrim()
+        super().hideEvent(event)
+
+    # ------------------------------------------------------------------
+    # Moving the frameless dialog by its header
+    # ------------------------------------------------------------------
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override
+        if watched in (self._header_widget, self.header_title):
+            kind = event.type()
+            if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
+                if self._animating or self._saving_overlay.isVisible():
+                    return True
+                self._user_moved = True
+                handle = self.windowHandle()
+                if handle is not None and handle.startSystemMove():
+                    return True
+                self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+                return True
+            if kind == QEvent.Type.MouseMove and self._drag_offset is not None:
+                self.move(event.globalPosition().toPoint() - self._drag_offset)
+                return True
+            if kind == QEvent.Type.MouseButtonRelease and self._drag_offset is not None:
+                self._drag_offset = None
+                return True
+        return super().eventFilter(watched, event)
+
+    def _placement_center(self) -> QPoint:
+        """Centre for a resize: the dialog's own once dragged, else the main window's."""
+        if self._user_moved and self.isVisible():
+            return self.geometry().center()
+        return self._parent_window_rect().center()
 
     def _set_saving_controls(self, saving: bool) -> None:
         """Lock photo and metadata controls while the Library save commits."""
@@ -1949,6 +2036,9 @@ class AoiPhotoDialog(QDialog):
     def _on_controller_error(self, error: Any) -> None:
         message = str(getattr(error, "message", error))
         self.canvas_status_label.setText(message)
+        if self._saving_overlay.isVisible():
+            # A failed save leaves SAVING; drop the overlay so the error is readable.
+            self._refresh_editor_states()
         error_code = str(getattr(error, "code", ""))
         if self._pending_close_action is not None and error_code in {
             "PHOTO_CHECKPOINT_FAILED",
@@ -2173,9 +2263,9 @@ class AoiPhotoDialog(QDialog):
         )
         width = content_width + 2 * _SHADOW_GUTTER
         height = content_height + 2 * _SHADOW_GUTTER
-        parent = self._parent_window_rect()
-        x = parent.center().x() - width // 2
-        y = parent.center().y() - height // 2
+        center = self._placement_center()
+        x = center.x() - width // 2
+        y = center.y() - height // 2
         x = max(available.x(), min(x, available.right() - width + 1))
         y = max(available.y(), min(y, available.bottom() - height + 1))
         return QRect(x, y, width, height)
@@ -2189,8 +2279,9 @@ class AoiPhotoDialog(QDialog):
         height = content_height + 2 * _SHADOW_GUTTER
         width = min(width, available.width())
         height = min(height, available.height())
-        x = parent.center().x() - width // 2
-        y = parent.center().y() - height // 2
+        center = self._placement_center()
+        x = center.x() - width // 2
+        y = center.y() - height // 2
         x = max(available.x(), min(x, available.right() - width + 1))
         y = max(available.y(), min(y, available.bottom() - height + 1))
         return QRect(x, y, width, height)

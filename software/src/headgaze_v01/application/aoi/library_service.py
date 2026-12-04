@@ -1586,6 +1586,7 @@ class AoiLibraryService:
         *,
         cross_source: bool = False,
         source_video_sha256: str | None = None,
+        model_photo_as_none: bool = False,
     ) -> Optional[ResolvedAoiReference]:
         aoi = self.get_aoi(project_id, aoi_id)
         resolved = resolve_reference(
@@ -1594,6 +1595,7 @@ class AoiLibraryService:
             analysis_source_id,
             cross_source=cross_source,
             source_video_sha256=source_video_sha256,
+            model_photo_as_none=model_photo_as_none,
         )
         if resolved is None:
             return None

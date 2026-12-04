@@ -281,8 +281,11 @@ class DialogTour(QWidget):
         self.update()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt override
-        if watched is self._host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
-            if self._guide is not None:
+        # A dialog collected by Python can still deliver an event while it is torn
+        # down, after this object's attributes are gone.
+        host = getattr(self, "_host", None)
+        if host is not None and watched is host and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+            if getattr(self, "_guide", None) is not None:
                 self._relayout()
         return super().eventFilter(watched, event)
 

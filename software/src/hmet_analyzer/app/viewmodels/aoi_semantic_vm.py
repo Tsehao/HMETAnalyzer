@@ -7,15 +7,14 @@ the hosting dialog forwards ``saveRequested`` to the AOI controller.
 
 from __future__ import annotations
 
-import random
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 from PySide6.QtGui import QColor
 
 from hmet_analyzer.application.dto.aoi import AoiSemanticSaveRequest
-from hmet_analyzer.app.theme.palette import COOL_CATEGORICAL, cool_tone
+from hmet_analyzer.app.theme.palette import COOL_CATEGORICAL, cool_tone, next_aoi_color
 from PySide6.QtCore import QT_TRANSLATE_NOOP
 
 DEFAULT_PALETTE = COOL_CATEGORICAL
@@ -127,9 +126,9 @@ class SemanticAoiViewModel(QObject):
         self._checked_ids = {rid for rid in checked_ids if rid in known}
         self.recordingsChanged.emit()
 
-    def begin_create(self) -> None:
+    def begin_create(self, used_colors: Iterable[str] = ()) -> None:
         self._editing_aoi_id = None
-        self._color = random.choice(DEFAULT_PALETTE)
+        self._color = next_aoi_color(used_colors)
         self._scope_explicit = False
         self._model_index = 0
         self._confidence = DEFAULT_CONFIDENCE

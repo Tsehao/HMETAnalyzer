@@ -12,6 +12,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from hmet_analyzer.app.analysis_source_display import analysis_source_display_name
 from hmet_analyzer.app.qml.table_model import SimpleTableModel
 from hmet_analyzer.app.viewmodels._base import PageViewModel
+from hmet_analyzer.app.viewmodels._guide_context import guide_context
 
 _ID_COLUMN_NAMES = frozenset({
     "SUBJECT",
@@ -84,16 +85,14 @@ def _val(item: Any, key: str, default: Any = None) -> Any:
     return getattr(item, key, default)
 
 
-def _factor_code(index: int) -> str:
-    n = max(0, int(index))
-    chars: list[str] = []
-    while True:
-        n, rem = divmod(n, 26)
-        chars.append(chr(ord("A") + rem))
-        if n == 0:
-            break
-        n -= 1
-    return "".join(reversed(chars))
+def _factor_level_label(factor_name: str, level_name: str, max_chars: int = 18) -> str:
+    """``因子_水平`` (same rule as the Epoch pages); long labels drop the middle."""
+    parts = [p for p in (str(factor_name or "").strip(), str(level_name or "").strip()) if p]
+    text = "_".join(parts)
+    if len(text) <= max_chars:
+        return text
+    head = (max_chars - 1) // 2
+    return f"{text[:head]}…{text[-(max_chars - 1 - head):]}"
 
 
 class _StepStackShim(QObject):
@@ -113,6 +112,18 @@ class _StepStackShim(QObject):
         if idx != self._index:
             self._index = idx
             self.currentChanged.emit(idx)
+
+
+# Tour shown for each step. Both sidebar entries (Statistics & export settings,
+# Export preview) open this page, so both shell keys follow the step.
+_STEP_TOURS = ("statistics", "statistics.conditions", "statistics.dataset", "export")
+_STEP_TOUR_PAGES = ("statistics", "export")
+
+
+def _publish_step_tour(step: int) -> None:
+    tour = _STEP_TOURS[max(0, min(len(_STEP_TOURS) - 1, int(step)))]
+    for page in _STEP_TOUR_PAGES:
+        guide_context().set_context(page, tour)
 
 
 class StatisticsViewModel(PageViewModel):
@@ -153,6 +164,8 @@ class StatisticsViewModel(PageViewModel):
         self.default_export_root_provider: Any = None
         self.page9_step_stack = _StepStackShim(self)
         self.page9_step_stack.currentChanged.connect(lambda _i: self.stepChanged.emit())
+        self.page9_step_stack.currentChanged.connect(_publish_step_tour)
+        _publish_step_tour(self.page9_step_stack.currentIndex())
         # Every state the lock properties read changes together with one of these.
         self.sourcesChanged.connect(self.blocksChanged)
         self.catalogChanged.connect(self.blocksChanged)
@@ -492,28 +505,24 @@ class StatisticsViewModel(PageViewModel):
                 tuple(_val(catalog, "factors", ()) or ()),
                 key=lambda item: (int(_val(item, "order", 0) or 0), str(_val(item, "factor_id", "") or "")),
             )
-            for f_idx, factor in enumerate(factors):
+            for factor in factors:
                 fid = str(_val(factor, "factor_id", "") or "")
                 if not fid or fid in seen_factors or not bool(_val(factor, "active", True)):
                     continue
                 seen_factors.add(fid)
-                f_code = _factor_code(f_idx)
+                f_name = str(_val(factor, "display_name", fid) or fid)
                 levels = sorted(
                     [lv for lv in (_val(factor, "levels", ()) or ()) if bool(_val(lv, "active", True))],
                     key=lambda item: (int(_val(item, "order", 0) or 0), str(_val(item, "level_id", "") or "")),
                 )
-                level_items = [
-                    {
-                        "code": f"{f_code}{l_idx + 1}",
-                        "label": str(_val(lv, "display_name", _val(lv, "level_id", "")) or _val(lv, "level_id", "")),
-                    }
-                    for l_idx, lv in enumerate(levels)
-                ]
-                codes = [f"{item['code']} · {item['label']}" for item in level_items]
+                level_items = []
+                for lv in levels:
+                    l_name = str(_val(lv, "display_name", _val(lv, "level_id", "")) or _val(lv, "level_id", ""))
+                    level_items.append({"code": _factor_level_label(f_name, l_name), "label": l_name})
+                codes = [item["code"] for item in level_items]
                 items.append(
                     {
-                        "factorCode": f_code,
-                        "factorName": str(_val(factor, "display_name", fid) or fid),
+                        "factorName": f_name,
                         "levelsText": "  |  ".join(codes) if codes else "—",
                         "levelCount": len(level_items),
                         "levels": level_items,

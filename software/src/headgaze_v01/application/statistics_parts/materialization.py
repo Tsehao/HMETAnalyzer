@@ -102,7 +102,9 @@ class DatasetMaterializationMixin:
                         "recording_id": snapshot.recording_id,
                         # ``source_rows`` are frame-expanded source
                         # observations, not fixation/event counts.
-                        "selected_source_observation_rows": len(source_rows),
+                        "selected_source_observation_rows": sum(
+                            1 for row in source_rows if not row.get("epoch_factor_copy")
+                        ),
                         "included_normalized_observation_rows": len(normalized),
                         "video_sha256": snapshot.video_sha256,
                         "event_run_id": snapshot.event_run_id,
@@ -119,6 +121,8 @@ class DatasetMaterializationMixin:
                                 "unassigned_fixation_epoch_events": v2_membership.get("unassigned_fixations"),
                                 "assigned_saccade_epoch_events": v2_membership.get("assigned_saccades"),
                                 "unassigned_saccade_epoch_events": v2_membership.get("unassigned_saccades"),
+                                # >1: intervals of several factors, one membership pass each.
+                                "epoch_factor_count": v2_membership.get("epoch_factor_count"),
                             }
                             if v2_membership is not None
                             else {}
@@ -144,6 +148,8 @@ class DatasetMaterializationMixin:
                         # for it; overall condition statistics never split (or
                         # drop) rows because of AOI attribution or overlap.
                         include_aoi=has_aoi_scope,
+                        # Every condition gets a row per AOI (0 when unseen).
+                        target_aois=target_aois,
                     ),
                     recipe,
                 )

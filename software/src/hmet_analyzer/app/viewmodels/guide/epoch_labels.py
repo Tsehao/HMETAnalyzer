@@ -69,9 +69,10 @@ EPOCH_LABELS_GUIDE = PageGuide(
                     QT_TRANSLATE_NOOP("Guide", "Check the frame range"),
                     QT_TRANSLATE_NOOP(
                         "Guide",
-                        "START FRAME and END FRAME hold the interval. Change either one with its "
-                        "minus and plus parts, one frame at a time. Save stays disabled while the "
-                        "end is before the start.",
+                        "START FRAME and END FRAME hold the interval. Type a frame number and press "
+                        "Enter, step one frame with + and − on the left, or press Current on the "
+                        "right to take the paused video frame. Save stays disabled while the end "
+                        "is before the start.",
                     ),
                 ),
                 GuideStep(

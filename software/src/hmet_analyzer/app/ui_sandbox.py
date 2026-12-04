@@ -2767,7 +2767,7 @@ def build_sandbox_application(argv: list[str] | None = None) -> tuple[QApplicati
     parser.add_argument(
         "--section",
         default="",
-        help="Initial Settings section (storage, interface, video, sync, aoi, hardware, models, about)",
+        help="Initial Settings section (storage, interface, video, sync, aoi, hardware, models, feedback, about)",
     )
     parser.add_argument(
         "--lang",

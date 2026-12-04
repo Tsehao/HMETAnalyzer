@@ -5,6 +5,10 @@ import Theme
 //   [  -  | ±0.05 |  +  ]
 //   [       action      ]
 // With horizontal: true it is one 30 px row instead: [ action | - ±0.05 + ].
+// A non-empty leadingText (or leadingChevron) splits the vertical action row into two
+// equal halves: [ leading | action ] (e.g. previous / next), each with its own signal.
+// leadingChevron / actionChevron ("left" | "right") draw a large arrow instead of text.
+// caption: a small light label in the top-left corner, left of the setting.
 // The number can also be typed. `value` is owned by the caller: edits only emit valueModified(real).
 // The action and the setting are disabled separately, so a range without results can still be changed.
 Rectangle {
@@ -20,6 +24,16 @@ Rectangle {
     property bool rangeEnabled: true
     property bool actionEnabled: true
     property bool horizontal: false
+    // Optional left half of the action row (vertical layout only).
+    property string leadingText: ""
+    property string leadingChevron: ""
+    property string actionChevron: ""
+    property string caption: ""
+    property bool leadingEnabled: true
+    property string leadingTooltip: ""
+    property string actionTooltip: ""
+    readonly property bool split: (leadingText !== "" || leadingChevron !== "") && !horizontal
+    readonly property real captionWidth: caption !== "" && !horizontal ? captionText.implicitWidth + 14 : 0
     // Width of the setting cells in the horizontal layout.
     readonly property int rangeWidth: 124
 
@@ -30,6 +44,7 @@ Rectangle {
 
     signal valueModified(real value)
     signal clicked()
+    signal leadingClicked()
 
     function request(v) {
         const next = Number(Math.max(root.from, Math.min(root.to, v)).toFixed(root.decimals))
@@ -63,6 +78,7 @@ Rectangle {
         property bool active: true
         property string sign: ""
         property string label: ""
+        property string chevron: ""
         property real tl: 0
         property real tr: 0
         property real bl: 0
@@ -103,6 +119,29 @@ Rectangle {
             color: root.ink
             opacity: zone.active ? 1 : 0.45
         }
+        // Large arrow drawn from two bars, like the - and + above.
+        Item {
+            anchors.centerIn: parent
+            visible: zone.chevron !== ""
+            width: 12
+            height: 18
+            opacity: zone.active ? 1 : 0.45
+            readonly property real dir: zone.chevron === "right" ? 1 : -1
+            Rectangle {
+                x: 6 - width / 2; y: 4.5 - height / 2
+                width: 13; height: 3; radius: 1.5
+                antialiasing: true
+                color: root.ink
+                rotation: 45 * parent.dir
+            }
+            Rectangle {
+                x: 6 - width / 2; y: 13.5 - height / 2
+                width: 13; height: 3; radius: 1.5
+                antialiasing: true
+                color: root.ink
+                rotation: -45 * parent.dir
+            }
+        }
         Text {
             anchors.fill: parent
             anchors.leftMargin: 6
@@ -119,16 +158,31 @@ Rectangle {
             font.weight: Theme.weightSemibold
             font.features: ({ "tnum": 1 })
         }
+        property alias hovered: zoneHover.hovered
         HoverHandler { id: zoneHover; enabled: zone.active }
         TapHandler { id: zoneTap; enabled: zone.active; onTapped: zone.triggered() }
         FocusRing { target: zoneBg; shown: zone.activeFocus; targetRadius: root.radius }
     }
 
+    // Small light caption in the top-left corner, left of the setting.
+    Text {
+        id: captionText
+        objectName: "rangeCaption"
+        visible: root.captionWidth > 0
+        x: 8
+        y: Math.round((rangeRow.height - height) / 2)
+        text: root.caption
+        color: "#F3F4F6"
+        font.family: Theme.fontFamily
+        font.pixelSize: 10
+        font.weight: Theme.weightSemibold
+    }
+
     // Row 1: the setting, as three cells with lines between them
     Item {
         id: rangeRow
-        x: root.horizontal ? root.width - root.rangeWidth : 0
-        width: root.horizontal ? root.rangeWidth : root.width
+        x: root.horizontal ? root.width - root.rangeWidth : root.captionWidth
+        width: root.horizontal ? root.rangeWidth : root.width - root.captionWidth
         height: root.horizontal ? root.height : Math.round((root.height - root.lineWidth) / 2)
 
         Zone {
@@ -137,7 +191,7 @@ Rectangle {
             width: Math.floor((parent.width - pill.width) / 2) - root.lineWidth
             height: parent.height
             sign: "-"
-            tl: root.horizontal ? 0 : root.radius
+            tl: root.horizontal || root.captionWidth > 0 ? 0 : root.radius
             active: root.rangeEnabled && root.value > root.from + 1e-6
             onTriggered: root.step(-1)
         }
@@ -235,18 +289,54 @@ Rectangle {
         color: root.lineColor
     }
 
-    // Row 2: the action
+    // Row 2: the action, or two equal halves [ leading | action ]
     Zone {
-        objectName: "rangeAction"
-        y: root.horizontal ? 0 : rule.y + rule.height
-        width: root.horizontal ? rule.x : root.width
+        id: leadingZone
+        objectName: "rangeLeading"
+        visible: root.split
+        y: rule.y + rule.height
+        width: Math.floor((root.width - root.lineWidth) / 2)
         height: root.height - y
-        label: root.text
-        tl: root.horizontal ? root.radius : 0
+        label: root.leadingChevron !== "" ? "" : root.leadingText
+        chevron: root.leadingChevron
         bl: root.radius
+        active: root.split && root.leadingEnabled
+        onTriggered: root.leadingClicked()
+    }
+    Rectangle {
+        visible: root.split
+        x: leadingZone.width
+        y: leadingZone.y
+        width: root.lineWidth
+        height: leadingZone.height
+        color: root.lineColor
+    }
+    Zone {
+        id: actionZone
+        objectName: "rangeAction"
+        x: root.split ? leadingZone.width + root.lineWidth : 0
+        y: root.horizontal ? 0 : rule.y + rule.height
+        width: root.horizontal ? rule.x : root.width - x
+        height: root.height - y
+        label: root.actionChevron !== "" ? "" : root.text
+        chevron: root.actionChevron
+        tl: root.horizontal ? root.radius : 0
+        bl: root.split ? 0 : root.radius
         br: root.horizontal ? 0 : root.radius
         active: root.actionEnabled
         onTriggered: root.clicked()
+    }
+    Tooltip {
+        target: leadingZone
+        text: root.leadingTooltip
+        shown: root.split && root.leadingTooltip !== "" && leadingZone.hovered
+        fitBounds: root.parent
+    }
+    Tooltip {
+        target: actionZone
+        text: root.actionTooltip
+        shown: root.actionTooltip !== "" && actionZone.hovered
+        fitBounds: root.parent
     }
 
     // Only over the number: over - and + it would cover the buttons above during repeated clicks.

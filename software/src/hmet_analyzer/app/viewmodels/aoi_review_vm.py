@@ -128,6 +128,12 @@ class AoiReviewViewModel(AoiDefineViewModel):
         # Set by an edit until the refreshed summary arrives, so the page never
         # claims a finished review that the edit has just reopened.
         self._review_summary_stale = False
+        # (recording_id, version_id) of a save that just finished. The reloads
+        # after a save (history, summary, drafts) arrive one by one and some
+        # briefly disagree, which made the finish button flash back; the page
+        # stays "complete" until Core's summary for that version arrives or the
+        # user edits again.
+        self._published_hold: tuple[str, str] | None = None
         # Failed "Confirm review complete" reasons by recording.
         self._review_publish_errors: dict[str, str] = {}
 
@@ -297,6 +303,14 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self.stagedChanged.emit()
 
     def set_review_session_summary(self, summary: Any) -> None:
+        hold = self._published_hold
+        if (
+            hold is not None
+            and summary is not None
+            and str(_val(summary, "head_version_id") or "") == hold[1]
+        ):
+            # Core's own summary of the saved version: from here it decides.
+            self._published_hold = None
         self._settlement_summary = summary
         self._review_summary_stale = False
         self.versionsChanged.emit()
@@ -333,6 +347,8 @@ class AoiReviewViewModel(AoiDefineViewModel):
                 staged_fixation_count=0,
             )
         )
+        self._published_hold = (str(self._page6_current_recording_id or ""), version_id)
+        self.versionsChanged.emit()
 
     def set_review_publish_available(self, available: bool) -> None:
         self._review_publish_available = bool(available)
@@ -341,6 +357,7 @@ class AoiReviewViewModel(AoiDefineViewModel):
     def apply_fixation_review_result(self, *_args: Any) -> None:
         self._fixation_saving = False
         self._review_summary_stale = True
+        self._published_hold = None
         self.fixationsChanged.emit()
         self.stagedChanged.emit()
         self.versionsChanged.emit()
@@ -1341,6 +1358,9 @@ class AoiReviewViewModel(AoiDefineViewModel):
         """"open" | "saving" | "complete" | "changed" (edited after it was completed)."""
         if self._review_publishing:
             return "saving"
+        hold = self._published_hold
+        if hold is not None and hold[0] == str(self._page6_current_recording_id or ""):
+            return "complete"
         if not self._head_is_published():
             return "open"
         return "changed" if self._review_summary_stale or self.stagedCount > 0 else "complete"
@@ -1568,12 +1588,22 @@ class AoiReviewViewModel(AoiDefineViewModel):
 
     @Slot()
     def nextLowConfidenceFixation(self) -> None:
+        self._step_low_confidence(1)
+
+    @Slot()
+    def previousLowConfidenceFixation(self) -> None:
+        self._step_low_confidence(-1)
+
+    def _step_low_confidence(self, direction: int) -> None:
+        """Select the nearest low-confidence fixation forwards or backwards (wraps)."""
         n = len(self._fixations)
         if n == 0:
             return
         start = self._selected_fixation_index
+        if start < 0 and direction < 0:
+            start = 0
         for offset in range(1, n + 1):
-            idx = (start + offset) % n
+            idx = (start + direction * offset) % n
             if self._fixations[idx].get("needsReview"):
                 self.activateFixation(idx)
                 return

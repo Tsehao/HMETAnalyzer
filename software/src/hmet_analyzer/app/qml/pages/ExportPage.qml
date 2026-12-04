@@ -298,6 +298,11 @@ Item {
                             columnWidths: root.exportColumnWidths()
                             onSortRequested: (col) => root.vm.previewTableModel.sort(col, exportTable.sortOrder)
                         }
+                        PanelLoadingOverlay {
+                            objectName: "exportLoadingOverlay"
+                            active: root.vm.busy
+                            text: root.vm.validationMessage
+                        }
                     }
                 }
             }

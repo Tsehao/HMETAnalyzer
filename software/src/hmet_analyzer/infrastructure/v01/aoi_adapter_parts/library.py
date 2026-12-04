@@ -298,8 +298,11 @@ class LibraryMixin:
     ) -> Optional[AoiResolvedReferenceView]:
         try:
             source_id = str(analysis_source_id or "original_scene")
+            # A photo AOI recognised by the trained project model has no
+            # frame reference to show; that is "none", not an error.
             resolved = self._engine.resolve_aoi_reference(
-                project_id, aoi_id, recording_id, source_id
+                project_id, aoi_id, recording_id, source_id,
+                model_photo_as_none=True,
             )
             if resolved is None:
                 return None

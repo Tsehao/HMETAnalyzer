@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.aoi.library_schema import decode_aoi_library_payload, read_aoi_library_file
 from headgaze_v01.application.dataset_compiler import DatasetCompiler
+from headgaze_v01.application.statistics_aggregation import AOI_SCOPED_FIELDS
 from headgaze_v01.application.statistics_models import StatisticsDataset, StatisticsDatasetRecipe
 from headgaze_v01.application.statistics_parts._shared import (
     METRIC_REGISTRY,
@@ -141,6 +142,7 @@ class ExportShapingMixin:
         Only actually existing analysis cells are returned. No internal/audit columns.
         """
         aoi_display_names = dict(aoi_display_names or {})
+        aoi_rank = cls._aoi_rank_function(aoi_display_names)
         factor_definitions = tuple(getattr(recipe, "factor_definitions", ()) or ())
 
         snapshot_names = {
@@ -255,6 +257,14 @@ class ExportShapingMixin:
             seen_keys.add(cell_key)
             output_rows.append(row)
 
+        if has_aoi_dim:
+            output_rows = cls._with_condition_rows(
+                output_rows,
+                group_fields=["recording"] + [spec[0] for spec in factor_specs],
+                metric_ids=metric_ids,
+                aoi_rank=aoi_rank,
+            )
+
         if transition_rows is not None:
             transition_metric_ids = {
                 "aoi_transition_count",
@@ -323,9 +333,137 @@ class ExportShapingMixin:
                         pass
                 edge_rows_by_key[edge_key][metric_id] = formatted
 
-            output_rows.extend(edge_rows_by_key.values())
+            # Same AOI order as the AOI rows, so every condition lists its
+            # edges identically; conditions keep their first-seen order.
+            condition_index: dict[tuple[Any, ...], int] = {}
+            for key in edge_rows_by_key:
+                condition_index.setdefault(key[:-2], len(condition_index))
+            output_rows.extend(
+                row for _key, row in sorted(
+                    edge_rows_by_key.items(),
+                    key=lambda item: (
+                        condition_index[item[0][:-2]],
+                        aoi_rank(item[1]["from_aoi"]),
+                        aoi_rank(item[1]["to_aoi"]),
+                    ),
+                )
+            )
 
         return fields, output_rows
+
+    #: AOI column of the per-condition row in the user-facing table.
+    CONDITION_ROW_AOI_LABEL = "All"
+
+    @staticmethod
+    def _aoi_rank_function(aoi_display_names: Mapping[str, str]):
+        """Sort key for AOI labels: Outside_AOI, then library order, then by name.
+
+        ``aoi_display_names`` is read from the AOI library in its stored order,
+        so every condition lists its AOIs the same way.
+        """
+
+        library_rank: dict[str, int] = {}
+        for label in aoi_display_names.values():
+            library_rank.setdefault(str(label), len(library_rank))
+
+        def rank(label: Any) -> tuple[int, int, str]:
+            text = str(label or "")
+            if text == "Outside_AOI":
+                return (0, 0, "")
+            if text in library_rank:
+                return (1, library_rank[text], "")
+            return (2, 0, text.casefold())
+
+        return rank
+
+    @classmethod
+    def _with_condition_rows(
+        cls,
+        rows: list[dict[str, Any]],
+        *,
+        group_fields: list[str],
+        metric_ids: list[str],
+        aoi_rank: Any = None,
+    ) -> list[dict[str, Any]]:
+        """Put condition-level measures on one ``All`` row per condition.
+
+        Saccade, blink, scanpath, dispersion and pupil measures describe the
+        whole condition and are identical on every AOI row, so they move to a
+        row whose AOI column reads ``All`` and stay empty on the AOI rows.
+        The ``All`` row also carries the condition's fixation count, mean and
+        SD, pooled exactly from the AOI rows (Outside_AOI included).  Median
+        and latency cannot be pooled and stay empty there.
+        """
+
+        condition_metrics = [m for m in metric_ids if m not in AOI_SCOPED_FIELDS]
+        groups: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+        order: list[tuple[str, Any]] = []
+        for row in rows:
+            if not str(row.get("AOI") or ""):
+                order.append(("row", row))
+                continue
+            key = tuple(row.get(field) for field in group_fields)
+            if key not in groups:
+                groups[key] = []
+                order.append(("group", key))
+            groups[key].append(row)
+
+        def number(value: Any) -> float | None:
+            try:
+                result = float(value)
+            except (TypeError, ValueError):
+                return None
+            return result if math.isfinite(result) else None
+
+        output: list[dict[str, Any]] = []
+        for kind, item in order:
+            if kind == "row":
+                output.append(item)
+                continue
+            aoi_rows = groups[item]
+            summary = {key: value for key, value in aoi_rows[0].items()}
+            summary["AOI"] = cls.CONDITION_ROW_AOI_LABEL
+            for metric_id in metric_ids:
+                if metric_id in AOI_SCOPED_FIELDS:
+                    summary[metric_id] = ""
+            for metric_id in condition_metrics:
+                summary[metric_id] = next(
+                    (row.get(metric_id) for row in aoi_rows if str(row.get(metric_id) or "") != ""),
+                    "",
+                )
+            counts = [number(row.get("fixation_count")) for row in aoi_rows]
+            if "fixation_count" in metric_ids and all(count is not None for count in counts):
+                total = int(sum(counts))
+                summary["fixation_count"] = str(total)
+                means = [number(row.get("fixation_duration_mean_ms")) for row in aoi_rows]
+                weighted = [
+                    (count, mean) for count, mean in zip(counts, means) if count and mean is not None
+                ]
+                complete = sum(count for count, _mean in weighted) == total
+                if "fixation_duration_mean_ms" in metric_ids and total and complete:
+                    grand = sum(count * mean for count, mean in weighted) / total
+                    summary["fixation_duration_mean_ms"] = f"{grand:.5f}"
+                    sds = [number(row.get("fixation_duration_sd_ms")) for row in aoi_rows]
+                    if "fixation_duration_sd_ms" in metric_ids and total > 1:
+                        squares = 0.0
+                        pooled_ok = True
+                        for count, mean, sd in zip(counts, means, sds):
+                            if not count:
+                                continue
+                            if count > 1 and sd is None:
+                                pooled_ok = False
+                                break
+                            squares += (count - 1) * (sd or 0.0) ** 2 + count * (mean - grand) ** 2
+                        if pooled_ok:
+                            summary["fixation_duration_sd_ms"] = f"{math.sqrt(squares / (total - 1)):.5f}"
+            output.append(summary)
+            ordered_rows = sorted(aoi_rows, key=lambda row: aoi_rank(row.get("AOI"))) if aoi_rank else aoi_rows
+            for row in ordered_rows:
+                clean = dict(row)
+                for metric_id in condition_metrics:
+                    clean[metric_id] = ""
+                output.append(clean)
+        return output
 
     @classmethod
     def _public_cell_rows(

@@ -157,6 +157,7 @@ Item {
                 onClicked: root.vm.retrySources()
             },
             Button {
+                id: generatePreviewButton
                 visible: root.vm.activeStep === 1 || root.vm.activeStep === 2
                 text: qsTr("Generate preview")
                 variant: "secondary"
@@ -587,6 +588,7 @@ Item {
 
             // Top Full-Width Card: Conditions & Factor Coding
             Card {
+                id: conditionsCard
                 width: parent.width
 
                 Column {
@@ -660,7 +662,7 @@ Item {
                     Text {
                         width: parent.width
                         wrapMode: Text.WordWrap
-                        text: qsTr("Factors and levels follow the published Epoch design (A1, A2, B1…). Uncheck recordings in Data sources to exclude them.")
+                        text: qsTr("Factors and levels follow the published Epoch design. Uncheck recordings in Data sources to exclude them.")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsHelper
@@ -720,7 +722,6 @@ Item {
                                     RowLayout {
                                         width: parent.width
                                         spacing: Theme.sp2
-                                        Badge { text: modelData.factorCode; tone: "info" }
                                         Text {
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
@@ -768,12 +769,6 @@ Item {
                                                         font.pixelSize: Theme.fsMicro
                                                         font.weight: Theme.weightSemibold
                                                     }
-                                                    Text {
-                                                        text: "· " + modelData.label
-                                                        color: Theme.textSecondary
-                                                        font.family: Theme.fontFamily
-                                                        font.pixelSize: Theme.fsMicro
-                                                    }
                                                 }
                                             }
                                         }
@@ -787,6 +782,7 @@ Item {
 
             // Bottom Full-Width Card: 3-Column Symmetric Metric Library
             Card {
+                id: metricLibraryCard
                 width: parent.width
 
                 Column {
@@ -984,6 +980,7 @@ Item {
                     spacing: Theme.sp3
 
                     RowLayout {
+                        id: datasetHeader
                         Layout.fillWidth: true
                         spacing: Theme.sp2
 
@@ -1008,6 +1005,7 @@ Item {
                             font.pixelSize: Theme.fsCaption
                         }
                         Button {
+                            id: materializeButton
                             text: qsTr("Materialize dataset")
                             variant: "primary"
                             size: "sm"
@@ -1017,6 +1015,7 @@ Item {
                     }
 
                     Rectangle {
+                        id: datasetTablePanel
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: Theme.rMd
@@ -1031,6 +1030,12 @@ Item {
                             model: root.vm.previewTableModel
                             columnWidths: root.datasetColumnWidths()
                             onSortRequested: (col) => root.vm.previewTableModel.sort(col, datasetTable.sortOrder)
+                        }
+                        // Generate preview / Materialize: the orbit in the middle of the table.
+                        PanelLoadingOverlay {
+                            objectName: "datasetLoadingOverlay"
+                            active: root.vm.busy
+                            text: root.vm.validationMessage
                         }
                     }
                 }
@@ -1056,6 +1061,12 @@ Item {
     GuideTarget { key: "stats.refresh"; target: refreshButton }
     GuideTarget { key: "stats.stepper"; target: stepSelector }
     GuideTarget { key: "stats.next"; target: nextStepButton }
+    GuideTarget { key: "stats.conditions"; target: conditionsCard }
+    GuideTarget { key: "stats.metrics"; target: metricLibraryCard }
+    GuideTarget { key: "stats.generatePreview"; target: generatePreviewButton }
+    GuideTarget { key: "stats.datasetStatus"; target: datasetHeader }
+    GuideTarget { key: "stats.datasetTable"; target: datasetTablePanel }
+    GuideTarget { key: "stats.materialize"; target: materializeButton }
 
     // In-page guard action "#dataset" (StatisticsViewModel._guard_action): back to the Dataset step.
     Connections {

@@ -31,12 +31,13 @@ Item {
         return 0
     }
 
-    function navSections(aboutOnly) {
+    function navSections(bottomOnly) {
         const list = root.vm ? (root.vm.sections || []) : []
         const out = []
         for (let i = 0; i < list.length; ++i) {
-            const isAbout = String(list[i].key || "") === "about"
-            if (aboutOnly ? isAbout : !isAbout)
+            const key = String(list[i].key || "")
+            const isBottom = key === "feedback" || key === "about"
+            if (bottomOnly ? isBottom : !isBottom)
                 out.push(list[i])
         }
         return out
@@ -262,7 +263,9 @@ Item {
         title: qsTr("Settings")
         subtitle: root.vm.activeSection === "about"
             ? qsTr("Software version, core engine, algorithms, AI models, and citation details")
-            : qsTr("Software environment and default preferences — per-run parameters live with each project")
+            : root.vm.activeSection === "feedback"
+                ? qsTr("Report bugs, share suggestions, and locate application log files")
+                : qsTr("Software environment and default preferences — per-run parameters live with each project")
         maxContentWidth: 0
         alignLeft: true
         fitViewport: true
@@ -275,7 +278,7 @@ Item {
                 onClicked: root.vm.goBack()
             },
             Button {
-                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "hardware"
+                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware"
                 text: qsTr("Discard")
                 variant: "secondary"
                 size: "sm"
@@ -283,7 +286,7 @@ Item {
                 onClicked: root.vm.discardSettings()
             },
             Button {
-                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "hardware"
+                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware"
                 text: qsTr("Save changes")
                 variant: "primary"
                 size: "sm"
@@ -336,9 +339,14 @@ Item {
                             color: Theme.borderDefault
                         }
 
-                        Repeater {
-                            model: root.navSections(true)
-                            delegate: navItemDelegate
+                        Column {
+                            width: parent.width
+                            spacing: 4
+
+                            Repeater {
+                                model: root.navSections(true)
+                                delegate: navItemDelegate
+                            }
                         }
                     }
                 }
@@ -357,7 +365,7 @@ Item {
 
                 Flickable {
                     id: rightScroll
-                    readonly property int pad: root.vm.activeSection === "about" ? 16 : 8
+                    readonly property int pad: (root.vm.activeSection === "about" || root.vm.activeSection === "feedback") ? 16 : 8
                     anchors.fill: parent
                     anchors.margins: 1
                     clip: true
@@ -1498,7 +1506,16 @@ Item {
                 }
 
                 // ----------------------------------------------------------
-                // 8. About
+                // 8. Feedback
+                // ----------------------------------------------------------
+                SettingsFeedbackSection {
+                    visible: root.vm.activeSection === "feedback"
+                    width: parent.width
+                    vm: root.vm
+                }
+
+                // ----------------------------------------------------------
+                // 9. About
                 // ----------------------------------------------------------
                 SettingsAboutSection {
                     visible: root.vm.activeSection === "about"

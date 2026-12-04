@@ -543,9 +543,11 @@ Item {
                             objectName: "confirmAoiButton"
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
+                            Layout.alignment: Qt.AlignBottom
                             fixedHeight: 60
                             size: "sm"
                             labelPixelSize: Theme.fsBody + 1
+                            iconSpacing: 4
                             icon: "check-circle"
                             text: qsTr("Confirm AOI")
                             // Always the confidence green, so it reads as "accept" next to the red Delete.
@@ -560,22 +562,43 @@ Item {
                             }
                         }
 
-                        // Next low-confidence fixation, with its range above it
+                        // Previous / next low-confidence fixation, with their range above them.
+                        // The header's LOW CONF count shows at once what a new range changes.
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 1.6
+                            Layout.alignment: Qt.AlignBottom
+                            spacing: 2
+
+                        // Small grey caption above the yellow block, at its top-left.
+                        Text {
+                            objectName: "lowConfCaption"
+                            Layout.alignment: Qt.AlignLeft
+                            leftPadding: 2
+                            text: qsTr("Low conf")
+                            color: Theme.textMuted
+                            font.pixelSize: 10
+                        }
+
                         RangeActionButton {
                             id: lowConfControl
                             Layout.fillWidth: true
-                            Layout.preferredWidth: 1
                             Layout.preferredHeight: 60
-                            // The count shows at once what a new range changes.
-                            text: qsTr("Next low-conf (%1)").arg(root.vm.lowConfidenceCount)
+                            leadingChevron: "left"
+                            actionChevron: "right"
+                            leadingTooltip: qsTr("Previous low-confidence fixation (%1 in range)").arg(root.vm.lowConfidenceCount)
+                            actionTooltip: qsTr("Next low-confidence fixation (%1 in range)").arg(root.vm.lowConfidenceCount)
                             tooltip: qsTr("Checks scores within this distance of each method's match cutoff")
                             value: root.vm.reviewRange
                             from: root.vm.reviewRangeMin
                             to: root.vm.reviewRangeMax
                             rangeEnabled: root.vm.reviewRangeAvailable
+                            leadingEnabled: root.vm.lowConfidenceCount > 0
                             actionEnabled: root.vm.lowConfidenceCount > 0
                             onValueModified: (v) => root.vm.setReviewRange(v)
+                            onLeadingClicked: root.vm.previousLowConfidenceFixation()
                             onClicked: root.vm.nextLowConfidenceFixation()
+                        }
                         }
                     }
 

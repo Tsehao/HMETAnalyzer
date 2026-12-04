@@ -11,11 +11,12 @@ from hmet_analyzer.app.viewmodels.gps_epoch_vm import (
     GpsEpochViewModel,
     _LIGHT,
     _design_code_map,
+    _factor_level_label,
     _format_cond_name,
     _point_in_zone_dict,
 )
 from hmet_analyzer.app.viewmodels.timeline_model import build_event_lanes
-from hmet_analyzer.app.theme.palette import AOI_DEFAULT, GEOFENCE, MANUAL, cool_tone
+from hmet_analyzer.app.theme.palette import GEOFENCE, MANUAL, cool_tone
 from hmet_analyzer.application.dto.epoch import (
     EpochFactorAssignmentView,
     SaveEpochSectionCommand,
@@ -142,7 +143,6 @@ class EpochReviewViewModel(GpsEpochViewModel):
                     if kl == lid:
                         fid = kf
                         break
-            code = code_map.get((fid, lid), "") if (fid and lid) else ""
             fn = f_names.get(fid, "")
             ln = l_names.get((fid, lid), "")
             cond_name = str(getattr(cond, "display_name", "") or "") if cond is not None else ""
@@ -179,7 +179,7 @@ class EpochReviewViewModel(GpsEpochViewModel):
                     "id": sec_id,
                     "index": idx,
                     "indexLabel": f"#{idx + 1}",
-                    "conditionCode": code or cond_name,
+                    "conditionCode": _factor_level_label(fn, ln) or cond_name,
                     "conditionName": cond_name,
                     "factorId": fid,
                     "levelId": lid,
@@ -230,26 +230,21 @@ class EpochReviewViewModel(GpsEpochViewModel):
             self._seek_to_selected_start()
 
     def _rebuild_timeline_lanes(self) -> None:
-        """Review timeline keeps ocular/AOI/Epoch lanes and drops the empty Geofence preview lane."""
-        lanes = build_event_lanes(self._timeline_events)
-        mapped: list[list[float]] = []
+        """Review timeline: fixation and Epoch lanes only.
+
+        Blink, saccade, AOI and "needs review" rows say nothing about whether an
+        interval's boundaries are right, so the review page leaves them out.
+        """
+        lanes = build_event_lanes(self._timeline_events)[:1]
         fixation_blocks: list[list[float]] = []
         for fixation in self._timeline_fixations:
             onset = getattr(fixation, "onset_us", None) if not isinstance(fixation, Mapping) else fixation.get("onset_us")
             offset = getattr(fixation, "offset_us", None) if not isinstance(fixation, Mapping) else fixation.get("offset_us")
             if onset is None or offset is None:
                 continue
-            block = [float(onset) / 1_000_000.0, float(offset) / 1_000_000.0]
-            fixation_blocks.append(block)
-            decision = str((getattr(fixation, "effective_decision", None) if not isinstance(fixation, Mapping) else fixation.get("effective_decision")) or "AUTO").upper()
-            aoi_id = (getattr(fixation, "effective_aoi_id", None) if not isinstance(fixation, Mapping) else fixation.get("effective_aoi_id")) or (
-                getattr(fixation, "automatic_aoi_id", None) if not isinstance(fixation, Mapping) else fixation.get("automatic_aoi_id")
-            )
-            if aoi_id and decision not in {"UNASSIGNED", "MANUAL_UNASSIGNED", "NON_FIXATION"}:
-                mapped.append(block)
+            fixation_blocks.append([float(onset) / 1_000_000.0, float(offset) / 1_000_000.0])
         if not lanes[0]["blocks"]:
             lanes[0]["blocks"] = fixation_blocks
-        lanes.append({"name": "AOI", "color": AOI_DEFAULT, "blocks": mapped})
 
         if self._show_epochs:
             cond_colors = {
@@ -281,9 +276,7 @@ class EpochReviewViewModel(GpsEpochViewModel):
                         "selected": bool(sec_id and sec_id == self._selected_interval_id),
                     }
                 )
-            lanes.append({"name": self.tr("Epoch"), "color": _LIGHT["primary"], "blocks": epochs})
-        if (review_lane := self._review_lane()) is not None:
-            lanes.append(review_lane)
+            lanes.extend(self._epoch_lanes(epochs))
         self._timeline_lanes = lanes
         self.timelineChanged.emit()
 
@@ -438,8 +431,10 @@ class EpochReviewViewModel(GpsEpochViewModel):
     def draftConditionCode(self) -> str:
         if not self._draft_review_factor_id or not self._draft_review_level_id:
             return ""
-        return _design_code_map(self._design).get(
-            (self._draft_review_factor_id, self._draft_review_level_id), ""
+        f_names, l_names = self._level_lookup()
+        return _factor_level_label(
+            f_names.get(self._draft_review_factor_id, ""),
+            l_names.get((self._draft_review_factor_id, self._draft_review_level_id), ""),
         )
 
     @Property(bool, notify=reviewSelectionChanged)

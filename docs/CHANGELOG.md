@@ -4,7 +4,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
-## [0.1.7-beta] - 2026-12-03
+## [0.1.7-beta] - 2026-12-04
 
 ### Fixed
 
@@ -13,11 +13,20 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - **Video stutter while loading**: On the AOI and Epoch pages, playback stuttered for several seconds when the rest of the gaze data was read in the background. That read now waits while a video is playing or a tip is open.
 - **Photo AOI**: Save AOI saved nothing and opening the editor could crash; both work again. The model check dialog closes when mapping starts, and after mapping a button opens Review.
 - **Page freezes**: Switching analysis sources, Epoch tabs and pages froze the window less. Timelines, gaze lookups and event blocks are prepared once and shared, and unchanged data is no longer sent again.
+- **Statistics export**: Each condition now has an `Outside_AOI` row for gaze outside every AOI, zero rows for AOIs that were never looked at, and an "All" row. AOI rows and transition rows are sorted the same way in every condition (All, Outside_AOI, then the AOI library order). Some measure columns were lost when the dataset was saved; they are kept now. In the transition graph `Outside_AOI` is grey and labels no longer overlap.
+- **AOI Review**: After Finish review, the button no longer flashes back to the unfinished state while the saved result is read in.
+- **AOI default colours**: A new AOI gets a colour that no other AOI in the library shows, whether it is made from frames, YOLO or photos.
 
 ### Changed
 
 - **Faster gaze transfer**: MASt3R now runs at FP16 and 384 px by default (512 px FP32 before). Each match takes about half the time, with the same accuracy in our tests, so a run makes about twice as many matches. Size and precision can be changed in Settings and on the Sync page; FP16 needs an NVIDIA GPU. Video frames are no longer decoded several times during tracking.
-- **Synced gaze display**: Inside fixations the synced gaze point is steadied, and a single empty frame shows the previous point. Samples that need review are drawn normally and marked by a "Needs review" lane.
+- **Synced gaze display**: Inside fixations the synced gaze point is steadied, and a single empty frame shows the previous point. Samples that need review are drawn normally.
+- **Condition names**: Conditions are shown as `factor_level` (for example `Road_Urban`) instead of codes such as A1 and B2 on the GPS Epoch, Frame Epoch, Epoch Review and Statistics pages. Long names are shortened in the middle. Exported files keep their column names.
+- **Overlapping intervals**: Intervals of different factors may now overlap, for example a frame-labelled task phase and a GPS road type. Intervals of one factor still may not. GPS intervals carry a GPS badge in the interval list.
+- **Epoch Review**: The timeline shows only the fixation and Epoch lanes.
+- **Frame fields**: Start and end frames can be typed, stepped with + and −, or set to the paused video frame with Current.
+- **AOI Review**: Low confidence has two arrow buttons, previous and next, so you can step both ways through low-confidence fixations.
+- **Photo AOI dialog**: The dialog can be moved by its header. While saving, the main window is dimmed and a loading animation is shown.
 - **Run Monitor**: Shows this launch's run history and a terminal with the program log, which can be exported as a `.log` file.
 - **Offline maps**: Settings > Storage imports `.mbtiles` files and explains where to get offline map data. Each imported map can be marked as satellite or street map.
 - **Uninstall**: The uninstaller removes the downloaded tools, runtime and models, and asks before deleting your settings and user data.
@@ -26,6 +35,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 
 - **Photo AOI tips**: Both steps of the Photo AOI dialog have step-by-step tips on naming the AOI, choosing photos and marking the object with SAM2.
+- **Statistics tips**: The Conditions & metrics and Dataset steps have their own step-by-step tips. A loading animation covers the dataset and export tables while a preview is built.
+- **Feedback**: Settings > Feedback has a QR code and a link to the feedback questionnaire, and shows where the log files are.
 
 ## [0.1.6-beta] - 2026-12-02
 

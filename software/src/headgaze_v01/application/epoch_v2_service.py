@@ -53,6 +53,9 @@ from headgaze_v01.application.epoch_models import (
     EpochTimeQuality,
     EpochV2RevisionStatus,
     ProjectEpochDesign,
+    condition_factor_ids,
+    find_overlapping_pair,
+    find_section_conflict,
     utc_now_iso,
 )
 from headgaze_v01.application.epoch_naming import format_condition_display_name
@@ -558,14 +561,22 @@ class EpochV2Service:
                 raise HeadGazeError(ErrorCode.SOURCE_NOT_FOUND, "The Epoch section selected for editing no longer exists.")
             retained = [item for item in retained if item.section_id != request.edited_section_id]
             supersedes = prior.section_id
-        for item in retained:
-            if self._ranges_overlap(request.start_frame_idx, request.end_frame_idx, item.start_frame_idx, item.end_frame_idx):
-                hint = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Start an adjacent interval at frame {value}."), value=item.end_frame_idx + 1) if request.start_frame_idx == item.end_frame_idx else ""
-                raise HeadGazeError(
-                    ErrorCode.EPOCH_SECTION_OVERLAP,
-                    CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The selected interval [{start_frame_idx}, {end_frame_idx}] overlaps the existing interval [{start_frame_idx2}, {end_frame_idx2}]. {hint}"), start_frame_idx=request.start_frame_idx, end_frame_idx=request.end_frame_idx, start_frame_idx2=item.start_frame_idx, end_frame_idx2=item.end_frame_idx, hint=hint),
-                    message_params={"conflicting_section_id": item.section_id},
-                )
+        # Intervals of other factors may overlap this one; the same factor may not.
+        conflict = find_section_conflict(
+            retained,
+            condition_factor_ids(parent.conditions if parent else ()),
+            request.start_frame_idx,
+            request.end_frame_idx,
+            frozenset(item.factor_id for item in assignments),
+        )
+        if conflict is not None:
+            item = conflict
+            hint = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "Start an adjacent interval at frame {value}."), value=item.end_frame_idx + 1) if request.start_frame_idx == item.end_frame_idx else ""
+            raise HeadGazeError(
+                ErrorCode.EPOCH_SECTION_OVERLAP,
+                CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "The selected interval [{start_frame_idx}, {end_frame_idx}] overlaps the existing interval [{start_frame_idx2}, {end_frame_idx2}] of the same factor. {hint}"), start_frame_idx=request.start_frame_idx, end_frame_idx=request.end_frame_idx, start_frame_idx2=item.start_frame_idx, end_frame_idx2=item.end_frame_idx, hint=hint),
+                message_params={"conflicting_section_id": item.section_id},
+            )
         # Resolve/create the condition only after all conflict checks pass so
         # a rejected overlap cannot leave an unused condition catalog entry.
         condition = self.resolve_condition(
@@ -763,10 +774,12 @@ class EpochV2Service:
         if request.total_frames > 0 and orig_ef >= request.total_frames:
             raise HeadGazeError(ErrorCode.EPOCH_FRAME_RANGE_INVALID, "Restored GPS end frame is outside the recording.")
         others = [s for s in parent.sections if s.section_id != request.section_id]
-        if any(self._ranges_overlap(orig_sf, orig_ef, s.start_frame_idx, s.end_frame_idx) for s in others):
+        if find_section_conflict(
+            others, condition_factor_ids(parent.conditions), orig_sf, orig_ef, frozenset({orig_fid})
+        ) is not None:
             raise HeadGazeError(
                 ErrorCode.EPOCH_SECTION_OVERLAP,
-                "Restored GPS boundaries overlap another saved Epoch section.",
+                "Restored GPS boundaries overlap another saved Epoch section of the same factor.",
                 recoverable=True,
             )
 
@@ -970,6 +983,7 @@ class EpochV2Service:
             design_revision_id=request.design_revision_id,
             segmentation_mode=segmentation_mode,
             existing_sections=parent.sections if parent else (),
+            existing_conditions=parent.conditions if parent else (),
             excluded_marker_ids=tuple(request.excluded_marker_ids or ()),
             base_epoch_revision_id=active_id,
         )
@@ -1147,13 +1161,15 @@ class EpochV2Service:
         # resolved above; keep the strict check right before building the
         # revision so a rejected batch publishes nothing.
         all_sections = sorted((*retained, *new_sections), key=lambda item: (item.start_frame_idx, item.end_frame_idx, item.section_id))
-        for earlier, later in zip(all_sections, all_sections[1:]):
-            if self._ranges_overlap(later.start_frame_idx, later.end_frame_idx, earlier.start_frame_idx, earlier.end_frame_idx):
-                raise HeadGazeError(
-                    ErrorCode.EPOCH_SECTION_OVERLAP,
-                    f"Generated range {later.start_frame_idx}–{later.end_frame_idx} overlaps {earlier.start_frame_idx}–{earlier.end_frame_idx}.",
-                    message_params={"conflicting_section_id": later.section_id},
-                )
+        # Only intervals of the same factor may not overlap.
+        pair = find_overlapping_pair(all_sections, condition_factor_ids(conditions))
+        if pair is not None:
+            earlier, later = pair
+            raise HeadGazeError(
+                ErrorCode.EPOCH_SECTION_OVERLAP,
+                f"Generated range {later.start_frame_idx}–{later.end_frame_idx} overlaps {earlier.start_frame_idx}–{earlier.end_frame_idx}.",
+                message_params={"conflicting_section_id": later.section_id},
+            )
         sidecars = self._build_generation_sidecars(
             request, computation, new_origins,
             existing_origins=origins,

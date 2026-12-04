@@ -303,12 +303,18 @@ def resolve_reference(
     *,
     cross_source: bool = False,
     source_video_sha256: str | None = None,
+    model_photo_as_none: bool = False,
 ) -> Optional[ResolvedAoiReference]:
     """Resolve override first, then the group canonical reference.
 
     The returned ``analysis_source_id`` is the source the reference was defined
     on, which equals *analysis_source_id* unless a cross-source photo or semantic
     group was resolved.
+
+    A custom-YOLO photo variant has no frame reference: its runtime reference
+    is the trained project model.  Runtime callers get an error while the
+    variant record is not marked runnable; display callers pass
+    ``model_photo_as_none`` and get ``None`` ("no frame reference") instead.
     """
     source_id = str(analysis_source_id or "original_scene")
     variant = resolve_variant(
@@ -319,6 +325,12 @@ def resolve_reference(
     reference_source_id = _variant_source_id(variant)
 
     photo_set = variant.photo_reference_set
+    if (
+        model_photo_as_none
+        and photo_set is not None
+        and photo_set.backend is AoiPhotoBackend.CUSTOM_YOLO_SEG
+    ):
+        return None
     if photo_set is not None and photo_set.backend is AoiPhotoBackend.CUSTOM_YOLO_SEG:
         # Photo training references are not an inference fallback. Until a
         # custom YOLO runtime is installed and a model is explicitly READY or NEEDS_VALIDATION,

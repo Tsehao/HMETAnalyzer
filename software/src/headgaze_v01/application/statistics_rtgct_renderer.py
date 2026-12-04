@@ -36,6 +36,33 @@ def _font_family(spec: Mapping[str, Any]) -> str:
     return "Microsoft YaHei"
 
 
+#: Minimum vertical distance between two label blocks (name + details) on the
+#: same side, in axis units (the ring radius is 1).
+_LABEL_BLOCK_GAP = 0.27
+
+
+def _spread_column(column: list[dict[str, Any]], *, gap: float, top: float, bottom: float) -> None:
+    """Set ``y`` on blocks sorted top to bottom so neighbours keep ``gap``.
+
+    Blocks stay as close to ``desired_y`` as the gap allows, pushed down
+    first and then shifted up together when the column runs past ``bottom``.
+    """
+
+    previous = None
+    for block in column:
+        y = min(block["desired_y"], top)
+        if previous is not None:
+            y = min(y, previous - gap)
+        block["y"] = y
+        previous = y
+    overflow = bottom - column[-1]["y"] if column else 0.0
+    if overflow > 0:
+        limit = top
+        for block in column:
+            block["y"] = min(block["y"] + overflow, limit)
+            limit = block["y"] - gap
+
+
 def draw_rtgct_figure(figure: Figure, graph_spec: Mapping[str, Any]) -> None:
     """Draw one directed, radial AOI graph into an existing Figure."""
 
@@ -189,15 +216,15 @@ def draw_rtgct_figure(figure: Figure, graph_spec: Mapping[str, Any]) -> None:
         )
         axis.add_patch(arrow)
 
-    # Place labels outside the dwell ring. Their secondary line carries the
-    # exact node count and dwell, while the immutable FigureSpec retains full
-    # precision for the CSV and machine-readable sidecar.
+    # Place labels outside the dwell ring: the AOI name with its count and
+    # dwell directly below it, as one block. Neighbouring small sectors would
+    # stack their blocks on top of each other, so blocks on each side are
+    # spread to a minimum vertical gap; a block that moved gets a thin leader
+    # line back to its sector.
+    blocks = []
     for node in ordered_nodes:
         aoi_id = str(node.get("aoi_id") or node.get("aoi") or "")
         angle = angle_by_id.get(aoi_id, 0.0)
-        label_x, anchor_y = 1.28 * math.cos(angle), 1.28 * math.sin(angle)
-        horizontal = "left" if math.cos(angle) >= 0.12 else "right" if math.cos(angle) <= -0.12 else "center"
-        label = str(node.get("label") or aoi_id)
         fixation_count = _number(node.get("fixation_count"))
         dwell = _number(node.get("dwell_time_ms"))
         details = []
@@ -205,18 +232,38 @@ def draw_rtgct_figure(figure: Figure, graph_spec: Mapping[str, Any]) -> None:
             details.append(f"n={fixation_count:g}")
         if dwell is not None:
             details.append(f"{dwell:g} ms")
-        # Keep the label/detail pair on a fixed two-line baseline. Previously
-        # the offset changed sign by hemisphere, and the 0.09-unit gap was too
-        # small at the preview size; both caused node text to collide. The
-        # symmetric 0.17-unit offsets align details below labels for positive
-        # and negative-sine sectors while staying inside the graph bounds.
-        label_y = anchor_y + 0.17 if details else anchor_y
-        detail_y = anchor_y - 0.17
-        axis.text(label_x, label_y, label, ha=horizontal, va="center", fontsize=9,
-                  fontweight="semibold", color="#1F2937", family=family)
-        if details:
-            axis.text(label_x, detail_y, " · ".join(details), ha=horizontal, va="center",
+        side = 1 if math.cos(angle) >= 0 else -1
+        blocks.append({
+            "label": str(node.get("label") or aoi_id),
+            "details": " · ".join(details),
+            "angle": angle,
+            "side": side,
+            "x": side * max(abs(1.16 * math.cos(angle)), 0.1),
+            "desired_y": 1.16 * math.sin(angle),
+        })
+    for side in (1, -1):
+        column = sorted(
+            (block for block in blocks if block["side"] == side),
+            key=lambda block: -block["desired_y"],
+        )
+        _spread_column(column, gap=_LABEL_BLOCK_GAP, top=1.58, bottom=-1.52)
+    for block in blocks:
+        x, y, angle = block["x"], block["y"], block["angle"]
+        horizontal = "left" if block["side"] > 0 else "right"
+        if abs(y - block["desired_y"]) > 0.03:
+            ring_x, ring_y = 1.03 * math.cos(angle), 1.03 * math.sin(angle)
+            axis.plot(
+                [ring_x, x - block["side"] * 0.03], [ring_y, y],
+                color="#CBD5E1", linewidth=0.7, zorder=1,
+            )
+        if block["details"]:
+            axis.text(x, y + 0.055, block["label"], ha=horizontal, va="center", fontsize=9,
+                      fontweight="semibold", color="#1F2937", family=family)
+            axis.text(x, y - 0.065, block["details"], ha=horizontal, va="center",
                       fontsize=7, color="#64748B", family=family)
+        else:
+            axis.text(x, y, block["label"], ha=horizontal, va="center", fontsize=9,
+                      fontweight="semibold", color="#1F2937", family=family)
 
     figure.text(
         0.5, 0.035,

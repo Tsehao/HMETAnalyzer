@@ -9,8 +9,9 @@ source-relative microsecond half-open intervals:
   section ID, so the assignment never depends on dict insertion order.
 - A fixation with zero overlap stays unassigned with a machine-readable
   reason; it is never force-fitted into a neighbouring section.
-- Frame rows join their section by the section's inclusive frame range
-  (Epoch V2 sections are frame-defined and mutually non-overlapping).
+- Frame rows join their section by the section's inclusive frame range.
+  Sections of one factor never overlap; callers pass one factor's sections
+  at a time, since sections of different factors may overlap.
 
 The functions are pure: they read immutable spans and return immutable
 assignments without touching the filesystem or the GUI.
@@ -149,7 +150,7 @@ def assign_fixations_to_sections(
 def resolve_frame_section(frame_index: int, sections) -> SectionSpan | None:
     """Return the section whose inclusive frame range contains the frame.
 
-    Epoch V2 sections never overlap by construction; the first matching
+    Callers pass one factor's sections, which never overlap; the first matching
     section in ``(start_frame_idx, section_id)`` order is returned so a
     malformed payload still yields a deterministic answer.
     """
@@ -190,13 +191,19 @@ def merged_section_duration_us(sections) -> int:
     return total
 
 
+def _row_factor(row) -> str:
+    assignments = tuple(row.get("section_factor_assignments") or ())
+    return str(tuple(assignments[0])[0]) if len(assignments) == 1 and tuple(assignments[0]) else ""
+
+
 def validate_join_cardinality(rows) -> tuple[str, ...]:
     """Return violation codes for composite event identity across sections.
 
     A fixation assigned to a section must never appear under a second
     section, and a composite event identity
     (``recording|source|event_run|event``) must resolve to exactly one
-    section.  Violations are reported as stable codes for the quality
+    section per Epoch factor.  Sections of different factors may overlap, so
+    rows tagged for different factors are checked separately.  Violations are reported as stable codes for the quality
     report; the aggregation layer refuses to silently merge them.
     """
 
@@ -207,7 +214,7 @@ def validate_join_cardinality(rows) -> tuple[str, ...]:
         source_id = str(row.get("analysis_source_id") or "original_scene")
         event_run_id = str(row.get("event_run_id") or "")
         for event_id, section_id, _overlap in tuple(row.get("fixation_section_pairs") or ()):
-            identity = f"{recording_id}|{source_id}|{event_run_id}|{event_id}"
+            identity = f"{recording_id}|{source_id}|{event_run_id}|{event_id}|{_row_factor(row)}"
             if not section_id:
                 continue
             previous = identity_section.get(identity)
@@ -215,12 +222,12 @@ def validate_join_cardinality(rows) -> tuple[str, ...]:
                 identity_section[identity] = str(section_id)
             elif previous != str(section_id) and "EVENT_IDENTITY_SECTION_CONFLICT" not in codes:
                 codes.append("EVENT_IDENTITY_SECTION_CONFLICT")
-    frame_section: dict[tuple[str, int], str] = {}
+    frame_section: dict[tuple[str, int, str], str] = {}
     for row in tuple(rows or ()):
         section_id = str(row.get("section_id") or "")
         if not section_id:
             continue
-        key = (str(row.get("recording_id") or ""), int(row.get("frame_idx") or 0))
+        key = (str(row.get("recording_id") or ""), int(row.get("frame_idx") or 0), _row_factor(row))
         previous = frame_section.get(key)
         if previous is None:
             frame_section[key] = section_id

@@ -21,6 +21,7 @@ Item {
     // > 0 replaces the size's label size (and grows the icon with it), for a button that
     // must read larger than its height class, e.g. the main review actions.
     property int labelPixelSize: 0
+    property int iconSpacing: 8      // gap between the icon and the label
     // Fill of the success variant; the AOI review sets the confidence green.
     property color successColor: Theme.success
 
@@ -147,7 +148,7 @@ Item {
         id: row
         anchors.centerIn: parent
         height: root.controlHeight
-        spacing: 8
+        spacing: root.iconSpacing
 
         Item {
             id: lead

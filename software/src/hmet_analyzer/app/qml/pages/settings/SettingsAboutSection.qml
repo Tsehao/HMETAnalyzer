@@ -113,7 +113,7 @@ Column {
             }
 
             Badge {
-                text: root.vm.aboutSoftware.engineVersion || "v1.1.0 · API v1"
+                text: root.vm.aboutSoftware.engineVersion || "v1.2.0 · API v1"
                 tone: "info"
             }
         }

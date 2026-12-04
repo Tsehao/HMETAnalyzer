@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from headgaze_v01.api.errors import HeadGazeError
+from headgaze_v01.application.epoch_models import condition_factor_ids, find_section_conflict
 from headgaze_v01.application.epoch_marker_rules import (
     ALGORITHM_VERSION,
     FrameBoundaryIndex,
@@ -365,6 +366,7 @@ class EpochSegmentationService:
         design_revision_id: str,
         segmentation_mode: MarkerSegmentationMode,
         existing_sections: tuple[Any, ...] = (),
+        existing_conditions: tuple[Any, ...] = (),
         excluded_marker_ids: tuple[str, ...] = (),
         base_epoch_revision_id: Optional[str] = None,
     ) -> SegmentationComputation:
@@ -481,12 +483,18 @@ class EpochSegmentationService:
                 )
                 blocked = True
 
+        # Only existing intervals of the candidate's own factor block it.
+        factor_ids_by_condition = condition_factor_ids(existing_conditions)
         overlapping = sum(
             1
             for candidate in candidates
-            for section in existing_sections
-            if int(section.start_frame_idx) <= candidate.end_frame_idx
-            and candidate.start_frame_idx <= int(section.end_frame_idx)
+            if find_section_conflict(
+                existing_sections,
+                factor_ids_by_condition,
+                candidate.start_frame_idx,
+                candidate.end_frame_idx,
+                frozenset({str(candidate.factor_id)}),
+            ) is not None
         )
         if segmentation_mode == MarkerSegmentationMode.APPEND_NON_OVERLAPPING and overlapping:
             blocked = True

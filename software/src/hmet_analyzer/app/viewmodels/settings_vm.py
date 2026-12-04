@@ -29,6 +29,7 @@ from hmet_analyzer.app.viewmodels._onboarding import onboarding_switch
 from hmet_analyzer.app.viewmodels.guide.setup import SETUP_SETTINGS_KEY, SETUP_WELCOME_KEY
 from hmet_analyzer.version import APP_RELEASE_DATE, APP_VERSION, app_version_display
 from hmet_analyzer.application.core_text import translate_core
+from hmet_analyzer.infrastructure.logging import default_log_dir
 from hmet_analyzer.application.dto.app_preferences import (
     AOI_DEFAULT_COVERAGE_MODE,
     AOI_DEFAULT_MATCHED_MARGIN_MINIMUM,
@@ -48,6 +49,8 @@ from hmet_analyzer.application.dto.app_preferences import (
 from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
 _ALLOWED_REPO_DOCS = frozenset({"THIRD_PARTY_NOTICES.md", "CITATION.cff", "LICENSE"})
+_FEEDBACK_SURVEY_URL = "https://v.wjx.cn/vm/wUtj3eo.aspx#"
+_ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
 
 _DEFAULT_MODEL_CHECKPOINTS: tuple[dict[str, Any], ...] = (
     {
@@ -484,7 +487,7 @@ _DEFAULT_THIRD_PARTY_SOURCES: tuple[dict[str, Any], ...] = (
 
 _DEFAULT_ABOUT_CORE: dict[str, Any] = {
     "engine_name": "HeadGaze Engine v01",
-    "package_version": "1.1.0",
+    "package_version": "1.2.0",
     "api_version": "v1",
     "native_available": False,
     "native_version": "NumPy reference fallback",
@@ -733,6 +736,7 @@ class SettingsViewModel(PageViewModel):
     _basemapImportProgress = Signal(str, int, int)
     modelsChanged = Signal()
     aboutChanged = Signal()
+    feedbackChanged = Signal()
     onboardingChanged = Signal()
     # Batch download dialog (all downloadDialog* properties).
     downloadDialogChanged = Signal()
@@ -753,6 +757,7 @@ class SettingsViewModel(PageViewModel):
         {"key": "aoi", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "AOI mapping defaults"), "icon": "target"},
         {"key": "hardware", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "GPU & hardware"), "icon": "cpu"},
         {"key": "models", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Model checkpoints"), "icon": "layers"},
+        {"key": "feedback", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Feedback"), "icon": "feedback"},
         {"key": "about", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "About"), "icon": "info"},
     ]
 
@@ -874,6 +879,9 @@ class SettingsViewModel(PageViewModel):
         self._notice_document_title = ""
         self._notice_document_text = ""
         self._notice_document_path = ""
+
+        # Feedback
+        self._feedback_link_copied = False
 
         self._qml_engine: Any = None
 
@@ -2137,12 +2145,41 @@ class SettingsViewModel(PageViewModel):
         return self._notice_document_text
 
     # ------------------------------------------------------------------
+    # QML properties — Feedback Sub-Page
+    # ------------------------------------------------------------------
+    def _resolved_log_dir(self) -> Path:
+        custom = str(self._log_location or "").strip()
+        if custom:
+            return Path(custom).expanduser()
+        return default_log_dir()
+
+    @Property(str, constant=True)
+    def feedbackUrl(self) -> str:
+        return _FEEDBACK_SURVEY_URL
+
+    @Property(str, constant=True)
+    def feedbackQrUrl(self) -> str:
+        qr_path = _ASSETS_DIR / "feedback_qr.png"
+        return QUrl.fromLocalFile(str(qr_path)).toString() if qr_path.is_file() else ""
+
+    @Property(bool, notify=feedbackChanged)
+    def feedbackLinkCopied(self) -> bool:
+        return self._feedback_link_copied
+
+    @Property(str, notify=settingsChanged)
+    def resolvedLogFolder(self) -> str:
+        return str(self._resolved_log_dir())
+
+    # ------------------------------------------------------------------
     # Slots called from QML
     # ------------------------------------------------------------------
     @Slot(str)
     def selectSection(self, key: str) -> None:
         if self._active_section != key:
             self._active_section = key
+            if self._feedback_link_copied:
+                self._feedback_link_copied = False
+                self.feedbackChanged.emit()
             self.sectionChanged.emit()
 
     @Slot()
@@ -2742,6 +2779,21 @@ class SettingsViewModel(PageViewModel):
         clean = str(url or "").strip()
         if clean.startswith("https://"):
             QDesktopServices.openUrl(QUrl(clean))
+
+    @Slot()
+    def copyFeedbackUrl(self) -> None:
+        clipboard = QGuiApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(_FEEDBACK_SURVEY_URL)
+        self._feedback_link_copied = True
+        self.feedbackChanged.emit()
+        self.set_notice(self.tr("Feedback link copied to clipboard"))
+
+    @Slot()
+    def openLogFolder(self) -> None:
+        folder = self._resolved_log_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     @Slot(str)
     def resetSectionDefaults(self, group: str) -> None:
