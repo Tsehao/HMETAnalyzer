@@ -121,6 +121,10 @@ software\run_hmet.bat
 
 **可选 Rust 加速扩展（`hmet_native`）。** 用于 AOI 掩码计算，事件检测和预处理不使用它。从源码运行时如需编译，可参考 [software/native/hmet_native/README.zh-CN.md](software/native/hmet_native/README.zh-CN.md)；未构建时程序自动使用 NumPy 实现。
 
+### 演示数据
+
+[`data/recordings/AIS_Demo_Data_60s`](data/recordings/AIS_Demo_Data_60s) 是一段 60 秒、已脱敏的 AIS 眼镜驾驶录制，附带外部摄像机视频（约 95 MB），可以用来试一遍完整流程。克隆仓库时会一起下载，导入时在欢迎页选择这个文件夹。这份数据只能用于试用和学习 HMET Analyzer，使用条件见它的 [README](data/recordings/AIS_Demo_Data_60s/README.md)。
+
 ## 文档索引
 
 所有用户文档均已提供英文与简体中文双语版本：

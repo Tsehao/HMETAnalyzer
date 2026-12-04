@@ -101,6 +101,11 @@ software/scripts/dev_env.local.bat
 # Persistent local recordings, projects and exact machine path migration map.
 /data/*
 !/data/README.md
+# Public demo recording (desensitised, published with the participant's consent).
+!/data/recordings/
+/data/recordings/*
+!/data/recordings/AIS_Demo_Data_60s/
+!/data/recordings/AIS_Demo_Data_60s/*.mp4
 
 # AI development workflow configuration: internal prompts, agent skills and
 # machine preferences carry no license risk but are not part of the public

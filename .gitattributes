@@ -2,3 +2,5 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+# Demo recording: keep every file byte-for-byte (no line-ending conversion).
+data/recordings/AIS_Demo_Data_60s/** -text

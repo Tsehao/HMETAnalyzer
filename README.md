@@ -121,6 +121,10 @@ Neither the repository nor the Windows installer bundles model weights, `ffmpeg`
 
 **Optional Rust kernels (`hmet_native`).** Building the Rust extension enables Rust versions of AOI mask operations; NumPy is used if it is not built. Event detection and preprocessing do not use it. See [software/native/hmet_native/README.md](software/native/hmet_native/README.md).
 
+### Demo data
+
+[`data/recordings/AIS_Demo_Data_60s`](data/recordings/AIS_Demo_Data_60s) is a 60-second desensitised driving recording from AIS Glasses with an external camera video (about 95 MB), for trying the whole workflow. Download it with the repository, or as a folder from GitHub, and import it on the Welcome page. It may only be used to try and learn HMET Analyzer; see its [README](data/recordings/AIS_Demo_Data_60s/README.md) for the terms.
+
 ## Documentation
 
 All documentation is available in both English and Simplified Chinese:

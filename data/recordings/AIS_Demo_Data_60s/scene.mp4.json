@@ -1,0 +1,21 @@
+{
+  "state": "complete",
+  "file": "scene.mp4",
+  "frame_count": 1801,
+  "first_capture_pts_us": 0,
+  "last_relative_pts_us": 60054345,
+  "note": "Anonymized 60s demo export.",
+  "demo_anonymization": {
+    "anonymized": true,
+    "time_basis": "synthetic_utc_shifted_2026-01-01T00:00:00.000Z",
+    "video_redaction": [
+      "parking_permit_and_reflection",
+      "vehicle_license_plates",
+      "infotainment_screen",
+      "faces_scanned_and_blurred",
+      "audio_removed"
+    ],
+    "sync_pad_s": 3.0,
+    "duration_s": 60.0
+  }
+}

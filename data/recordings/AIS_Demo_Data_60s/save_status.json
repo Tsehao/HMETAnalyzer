@@ -1,0 +1,31 @@
+{
+  "state": "complete",
+  "storage_mode": "processed_export",
+  "export_deferred": false,
+  "record_name": "demo_001_20260101_000000_60s",
+  "errors": [],
+  "capture_completed": true,
+  "t0_monotonic_ns": 0,
+  "stop_monotonic_ns": 60000000000,
+  "unprocessed_eye_frames": 0,
+  "unprocessed_scene_frames": 0,
+  "eye_disk_buffer": {
+    "activated": false,
+    "accepted": 0,
+    "consumed": 0,
+    "pending": 0,
+    "raw_bytes": 0,
+    "max_ingress": 0
+  },
+  "external_markers_accepted": 0,
+  "external_markers_rejected": 0,
+  "external_markers_exported": 0,
+  "events_csv_published": true,
+  "metadata_enqueued": 9077,
+  "metadata_committed": 9077,
+  "metadata_not_committed": 0,
+  "metadata_rejected": 0,
+  "metadata_saved_through_host_ns": 60000000000,
+  "source": "capture.sqlite and video segments; CSV can be regenerated",
+  "source_state": "source_saved"
+}

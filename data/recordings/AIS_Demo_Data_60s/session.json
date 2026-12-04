@@ -1,0 +1,92 @@
+{
+  "schema_version": "2.1.0",
+  "events_csv_schema_version": "2.1.0",
+  "clock_sync_csv_schema_version": "2.1.0",
+  "lsl_event_timing": {
+    "event_id": "session-local ordinal in SQLite event insertion order; stable on repeat export",
+    "external_event_id": "sender-provided correlation ID; use with run_id",
+    "lsl_time_s": "phone receive LSL local clock for external markers; blank for app events without a clock sample",
+    "remote_lsl_time_s": "original remote inlet timestamp without automatic clock synchronization",
+    "latency_ms": "(receive_phone_lsl_time_s - (remote_lsl_time_s + time_correction_s)) * 1000, only when correction_valid",
+    "clock_sync_csv": "actual paired clock anchors have lsl_time_s; app start/stop boundary rows leave it blank"
+  },
+  "session_id": "00000000-0000-4000-8000-000000000060",
+  "record_name": "demo_001_20260101_000000_60s",
+  "participant_id": "demo_001",
+  "t0_monotonic_ns": 0,
+  "t0_utc_ns": 1767225600000000000,
+  "t0_elapsed_realtime_ns": 1000000000000,
+  "gps_clock": "GPS raw timestamp is elapsedRealtimeNanos; GPS t_rel_sec uses t0_elapsed_realtime_ns; journal index maps to session monotonic clock",
+  "duration_ns": 60000000000,
+  "duration_basis": "application start/stop clock",
+  "storage_mode": "processed_export",
+  "metadata_source": "Processed CSV results; canonical database retained on device, excluded from ZIP",
+  "calibration": {
+    "calibrated": true,
+    "snapshot_origin": "Participant seven-point baseline; rewear correction is session-only",
+    "rewear_session_applied": false,
+    "error_deg": null,
+    "sha256": null,
+    "source_snapshot_file": "calibration.bin",
+    "snapshot_in_archive": false
+  },
+  "counts": {
+    "gaze_samples": 7191,
+    "eye_frames": 7208,
+    "scene_frames": 1801,
+    "gps_samples": 60,
+    "eye_dropped": 0,
+    "scene_dropped": 0
+  },
+  "stream_info": {
+    "eye_fps_target": 120,
+    "eye_fps_capture": 120.11584730731735,
+    "scene_fps_target": 30,
+    "scene_fps_capture": 29.97088921536334,
+    "video_timing": "vfr",
+    "layout": "_capture/video/{scene,left_eye,right_eye}_NNNNNN.mp4; per-segment .json stores first global index and capture PTS offset",
+    "primary_video_outputs": "scene.mp4, left_eye.mp4, right_eye.mp4; canonical source segments retained on device, excluded from ZIP",
+    "scene_first_capture_pts_us": 0,
+    "left_eye_first_capture_pts_us": 0,
+    "right_eye_first_capture_pts_us": 0,
+    "active_segment_warning": "A process kill can lose the active .mp4.part; finalized .mp4 segments are independent",
+    "video_pts_source": "sdk_frame_timestamp_ns",
+    "video_pts_unit": "us",
+    "video_pts_formula": "max(previous_pts_us + 1, max(0, timestamp_ns - t0_monotonic_ns) / 1000)",
+    "video_container_timing_note": "Android MP4 may normalize each track to its first frame and quantize to its timescale; use first_capture_pts_us offsets and frame CSV timestamps for cross-stream alignment",
+    "scene_full_video": {
+      "state": "complete",
+      "file": "scene.mp4",
+      "frame_count": 1801,
+      "first_capture_pts_us": 0
+    },
+    "left_eye_full_video": {
+      "state": "complete",
+      "file": "left_eye.mp4",
+      "frame_count": 7208,
+      "first_capture_pts_us": 0
+    },
+    "right_eye_full_video": {
+      "state": "complete",
+      "file": "right_eye.mp4",
+      "frame_count": 7208,
+      "first_capture_pts_us": 0
+    }
+  },
+  "source_storage_mode": "segmented_deferred_export",
+  "synchronization_index": "index.csv",
+  "synchronization_schema": "index_schema.json",
+  "demo_anonymization": {
+    "anonymized": true,
+    "time_basis": "synthetic_utc_shifted_2026-01-01T00:00:00.000Z",
+    "video_redaction": [
+      "parking_permit_and_reflection",
+      "vehicle_license_plates",
+      "infotainment_screen",
+      "faces_scanned_and_blurred",
+      "audio_removed"
+    ],
+    "sync_pad_s": 3.0,
+    "duration_s": 60.0
+  }
+}

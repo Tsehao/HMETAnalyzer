@@ -1,0 +1,3 @@
+sync_id,record_name,host_monotonic_ns,utc_time_ns,utc_iso8601,lsl_time_s,reason,host_elapsed_realtime_ns,source_stream_name,source_stream_type,source_stream_id,time_correction_s,correction_valid,correction_updated_host_ns,uncertainty_s
+1,demo_001_20260101_000000_60s,0,1767225600000000000,2026-01-01T00:00:00.000Z,,recording_start,1000000000000,,,,,,,
+2,demo_001_20260101_000000_60s,60000000000,1767225660000000000,2026-01-01T00:01:00.000Z,,recording_stop,,,,,,,,

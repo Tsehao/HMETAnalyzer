@@ -1,0 +1,3 @@
+event_id,record_name,event_name,event_value,nearest_sample_id,nearest_eye_frame_id,nearest_scene_frame_id,host_monotonic_ns,utc_time_ns,utc_iso8601,lsl_time_s,source,run_id,external_event_id,seq,raw_payload,source_stream_name,source_stream_type,source_stream_id,remote_lsl_time_s,receive_phone_lsl_time_s,time_correction_s,correction_valid,correction_updated_host_ns,uncertainty_s,latency_ms
+1,,recording_start,,,,,0,1767225600000000000,2026-01-01T00:00:00.000Z,,app,,,,,,,,,,,,,,
+2,,recording_stop,,,,,60000000000,1767225660000000000,2026-01-01T00:01:00.000Z,,app,,,,,,,,,,,,,,

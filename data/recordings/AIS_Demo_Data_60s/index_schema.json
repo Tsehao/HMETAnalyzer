@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "index_rows": 9077,
+  "record_name": "demo_001_20260101_000000_60s",
+  "t0_monotonic_ns": 0,
+  "timeline": "Sorted union of actual sample timestamps; equal timestamps share a row; duplicate samples at one timestamp occupy additional rows. No synthetic fixed-FPS samples.",
+  "csv_index": "Zero-based data record index, excluding header; quoted multiline CSV record counts as one record",
+  "video_index": "Zero-based frame in final exported MP4, mapped using verified merge manifests, not nominal FPS",
+  "timestamp_ns": "Session monotonic capture time; event/clock rows use host monotonic time; GPS uses t0_monotonic_ns + raw elapsedRealtimeNanos - t0_elapsed_realtime_ns",
+  "t_rel_ns": "timestamp_ns - t0_monotonic_ns; signed 64-bit integers, never floating-point timestamps",
+  "delta_ns": "Referenced record timestamp minus index timestamp; repeated references are intentional",
+  "nearest_tolerance_ns": 20000000,
+  "scene_hold_max_ns": 100000000,
+  "gps_hold_max_ns": 2000000000,
+  "matching": "gaze/eye/imu nearest within tolerance, ties prefer earlier; scene/GPS latest at or before time within hold limit; samples/blink/movement exact gaze timestamp+sample_id; pupil exact eye timestamp+eye_frame_id; events/clock exact only",
+  "missing": "Empty means no valid reference (absent result, outside tolerance, missing video); zero is a valid index. Detection validity remains in referenced CSV.",
+  "coverage": "Every CSV record is visited at its own timestamp; export fails on inconsistent same-sample references. No interpolation or resampling of measurements.",
+  "tables": {
+    "gaze.csv": {
+      "present": true,
+      "rows": 7191,
+      "time_column": "gaze_timestamp_ns"
+    },
+    "samples.csv": {
+      "present": true,
+      "rows": 7191,
+      "time_column": "gaze_timestamp_ns"
+    },
+    "blink.csv": {
+      "present": true,
+      "rows": 7191,
+      "time_column": "blink_timestamp_ns"
+    },
+    "eye_movement.csv": {
+      "present": true,
+      "rows": 7191,
+      "time_column": "eye_timestamp_ns"
+    },
+    "eye_frames.csv": {
+      "present": true,
+      "rows": 7208,
+      "time_column": "eye_timestamp_ns"
+    },
+    "pupil.csv": {
+      "present": true,
+      "rows": 7208,
+      "time_column": "eye_timestamp_ns"
+    },
+    "scene_frames.csv": {
+      "present": true,
+      "rows": 1801,
+      "time_column": "scene_timestamp_ns"
+    },
+    "gps.csv": {
+      "present": true,
+      "rows": 60,
+      "time_column": "timestamp_monotonic_ns"
+    },
+    "imu.csv": {
+      "present": true,
+      "rows": 0,
+      "time_column": "imu_timestamp_ns"
+    },
+    "events.csv": {
+      "present": true,
+      "rows": 2,
+      "time_column": "host_monotonic_ns"
+    },
+    "clock_sync.csv": {
+      "present": true,
+      "rows": 2,
+      "time_column": "host_monotonic_ns"
+    }
+  },
+  "videos": {
+    "left_eye.mp4": {
+      "present": true,
+      "frame_count": 7208
+    },
+    "right_eye.mp4": {
+      "present": true,
+      "frame_count": 7208
+    },
+    "scene.mp4": {
+      "present": true,
+      "frame_count": 1801
+    }
+  },
+  "demo_anonymization": {
+    "anonymized": true,
+    "time_basis": "synthetic_utc_shifted_2026-01-01T00:00:00.000Z",
+    "video_redaction": [
+      "parking_permit_and_reflection",
+      "vehicle_license_plates",
+      "infotainment_screen",
+      "faces_scanned_and_blurred",
+      "audio_removed"
+    ],
+    "sync_pad_s": 3.0,
+    "duration_s": 60.0
+  }
+}

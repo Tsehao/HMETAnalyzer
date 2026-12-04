@@ -1,0 +1,1 @@
+record_name,segment_id,source_sample_id,imu_timestamp_ns,host_monotonic_ns,utc_time_ns,utc_iso8601,lsl_time_s,accel_x_mg,accel_y_mg,accel_z_mg,gyro_x_deg_s,gyro_y_deg_s,gyro_z_deg_s

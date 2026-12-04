@@ -1,6 +1,8 @@
 # data/
 
-Optional workspace for your own recordings and projects. Its contents are not part of the repository (everything except this file is ignored by Git).
+Optional workspace for your own recordings and projects. Its contents are not part of the repository (Git ignores everything here except this file and the demo recording).
+
+`recordings/AIS_Demo_Data_60s` is a 60-second desensitised AIS Glasses recording for trying HMET Analyzer. It may only be used to try and learn the software; see its README for the terms.
 
 When this folder exists, the source launcher (`software\run_hmet.bat`) uses it as the workspace; otherwise it uses `software/workspace/`. Original recordings are only read, never modified.
 
