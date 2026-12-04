@@ -36,6 +36,7 @@
 | --- | --- | --- |
 | AIS Glasses（Class 4，万有引力电子科技） | `ais_class4` | `gaze.csv`、`scene_frames.csv`、`scene.mp4`；可选的瞳孔、眨眼、IMU、事件标记与 GPS 文件会自动识别保留。 |
 | Sol Glasses（见臻科技） | `sol_glasses` | `gaze_data.csv`、`video_timestamp.csv`、`sceneview.mp4`。 |
+| MindLink（AdHawk Microsystems） | `mindlink` | `meta_data.json`，以及每个分段的 `session-N.mp4` 和 `gaze_data-N.csv`。导入时合并各分段；有瞳孔、眨眼和 `gps.csv` 文件时会一并读取。`meta_data.json` 中的姓名、年龄、性别、民族等个人信息不会导入。 |
 
 **外部视频同步**支持常见头戴运动相机或行车记录仪录制的 `.mp4` 视频文件。
 

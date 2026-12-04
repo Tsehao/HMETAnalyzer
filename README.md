@@ -142,7 +142,11 @@ All documentation is available in both English and Simplified Chinese:
 
 ## Other eye trackers
 
-Two devices are supported out of the box: **AIS Glasses (GravityXR Electronics and Technology Co., Ltd)** and **Sol Glasses (Ganzin Technology)**. Because every analysis step operates on the HMET canonical format, adding another tracker only requires an import adapter mapping gaze samples, scene video, and frame timestamps. To request support for another device, please [open an issue](../../issues) with the device model and a small sample export.
+Three devices are supported out of the box: **AIS Glasses (GravityXR Electronics and Technology Co., Ltd)**, **Sol Glasses (Ganzin Technology)** and **MindLink (AdHawk Microsystems)**. MindLink recordings split into several segments are joined on import, and their GPS track can be used on GPS Epoch. Because every analysis step operates on the HMET canonical format, adding another tracker only requires an import adapter mapping gaze samples, scene video, and frame timestamps. To request support for another device, please [open an issue](../../issues) with the device model and a small sample export.
+
+## Development tools
+
+AI assistants (Claude, ChatGPT and Antigravity) helped write code, tests and documentation for HMET Analyzer. The author directs the design, checks the results and maintains the software.
 
 ## Citation
 

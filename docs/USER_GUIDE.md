@@ -36,6 +36,7 @@ Every major page ships with an interactive spotlight walkthrough on first visit:
 | --- | --- | --- |
 | AIS Glasses (Class 4), Ningbo GravityXR | `ais_class4` | `gaze.csv`, `scene_frames.csv`, `scene.mp4`. Optional files (pupil, blink, IMU, events, GPS) are preserved automatically. |
 | Sol Glasses, Ganzin (Taiwan) | `sol_glasses` | `gaze_data.csv`, `video_timestamp.csv`, `sceneview.mp4`. |
+| MindLink, AdHawk Microsystems | `mindlink` | `meta_data.json`, plus `session-N.mp4` and `gaze_data-N.csv` for each segment. Segments are joined on import; pupil, blink and `gps.csv` files are read when present. Personal fields in `meta_data.json` (name, age, gender, ethnicity) are not imported. |
 
 Any `.mp4` camera recording (head-mounted action camera or dash cam) can serve as the **external camera** for video synchronisation.
 
