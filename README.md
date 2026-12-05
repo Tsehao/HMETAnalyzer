@@ -125,6 +125,8 @@ Neither the repository nor the Windows installer bundles model weights, `ffmpeg`
 
 [`data/recordings/AIS_Demo_Data_60s`](data/recordings/AIS_Demo_Data_60s) is a 60-second desensitised driving recording from AIS Glasses with an external camera video (about 95 MB), for trying the whole workflow. Download it with the repository, or as a folder from GitHub, and import it on the Welcome page. It may only be used to try and learn HMET Analyzer; see its [README](data/recordings/AIS_Demo_Data_60s/README.md) for the terms.
 
+[`data/recordings/AOI-Demo_Photo_Lib`](data/recordings/AOI-Demo_Photo_Lib) has 22 example photos for trying **Photo** AOIs (about 45 MB), under the same kind of terms; see its [README](data/recordings/AOI-Demo_Photo_Lib/README.md).
+
 ## Documentation
 
 All documentation is available in both English and Simplified Chinese:

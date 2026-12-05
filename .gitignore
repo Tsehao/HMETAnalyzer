@@ -106,6 +106,8 @@ software/scripts/dev_env.local.bat
 /data/recordings/*
 !/data/recordings/AIS_Demo_Data_60s/
 !/data/recordings/AIS_Demo_Data_60s/*.mp4
+# Public Photo AOI demo photos (plates, people and parking permit blurred).
+!/data/recordings/AOI-Demo_Photo_Lib/
 
 # AI development workflow configuration: internal prompts, agent skills and
 # machine preferences carry no license risk but are not part of the public

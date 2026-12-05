@@ -125,6 +125,8 @@ software\run_hmet.bat
 
 [`data/recordings/AIS_Demo_Data_60s`](data/recordings/AIS_Demo_Data_60s) 是一段 60 秒、已脱敏的 AIS 眼镜驾驶录制，附带外部摄像机视频（约 95 MB），可以用来试一遍完整流程。克隆仓库时会一起下载，导入时在欢迎页选择这个文件夹。这份数据只能用于试用和学习 HMET Analyzer，使用条件见它的 [README](data/recordings/AIS_Demo_Data_60s/README.md)。
 
+[`data/recordings/AOI-Demo_Photo_Lib`](data/recordings/AOI-Demo_Photo_Lib) 有 22 张示例照片（约 45 MB），用来试用 **照片** AOI，使用条件与上面类似，见它的 [README](data/recordings/AOI-Demo_Photo_Lib/README.md)。
+
 ## 文档索引
 
 所有用户文档均已提供英文与简体中文双语版本：
