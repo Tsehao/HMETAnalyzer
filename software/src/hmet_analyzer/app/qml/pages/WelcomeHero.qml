@@ -552,19 +552,19 @@ Item {
         }
 
         _rounded(ctx, pillX, pillY, pillW, pillH, 12)
-        ctx.fillStyle = locked ? "#F0FDF4" : "#F8FAFC"
+        ctx.fillStyle = "#F8FAFC"
         ctx.fill()
-        ctx.strokeStyle = locked ? "#BBF7D0" : "#E2E8F0"
+        ctx.strokeStyle = "#E2E8F0"
         ctx.lineWidth = 1
         ctx.stroke()
 
-        ctx.fillStyle = locked ? "#16A34A" : "#1F2937"
+        ctx.fillStyle = locked ? "#107C10" : "#1F2937"
         ctx.beginPath()
         ctx.arc(pillX + 12, pillY + 12, 3, 0, Math.PI * 2)
         ctx.fill()
 
         ctx.font = _font(600, 10)
-        ctx.fillStyle = locked ? "#15803D" : "#475569"
+        ctx.fillStyle = locked ? "#1F2937" : "#475569"
         ctx.textBaseline = "middle"
         ctx.fillText(statusText, pillX + 20, pillY + 12.5)
 

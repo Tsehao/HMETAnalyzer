@@ -16,7 +16,7 @@ Rectangle {
     z: 50
     opacity: active ? 1 : 0
     visible: opacity > 0
-    Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.base) } }
+    Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.base) } }
 
     MouseArea {
         anchors.fill: parent

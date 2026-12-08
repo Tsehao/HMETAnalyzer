@@ -19,27 +19,15 @@ Item {
             if (shell.alertOpen) {
                 root._openShown = true
                 closeAnim.stop()
-                if (Theme.reduceMotion) {
-                    scrim.opacity = 1
-                    panelGroup.opacity = 1
-                    panelGroup.scale = 1
-                } else {
-                    scrim.opacity = 0
-                    panelGroup.opacity = 0
-                    panelGroup.scale = 0.96
-                    openAnim.restart()
-                }
+                // Reduced motion: no scale, only the short fade.
+                scrim.opacity = 0
+                panelGroup.opacity = 0
+                panelGroup.scale = Theme.reduceMotion ? 1 : 0.96
+                openAnim.restart()
             } else if (root._openShown) {
                 root._openShown = false
                 openAnim.stop()
-                if (Theme.reduceMotion) {
-                    scrim.opacity = 0
-                    panelGroup.opacity = 0
-                    panelGroup.scale = 0.96
-                    root.closeFinished()
-                } else {
-                    closeAnim.restart()
-                }
+                closeAnim.restart()
             }
         }
     }
@@ -48,17 +36,17 @@ Item {
         id: openAnim
         NumberAnimation {
             target: scrim; property: "opacity"; to: 1
-            duration: Theme.dur(Theme.motion.page)
+            duration: Theme.fade(Theme.motion.page)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.decelerate
         }
         NumberAnimation {
             target: panelGroup; property: "opacity"; to: 1
-            duration: Theme.dur(Theme.motion.page)
+            duration: Theme.fade(Theme.motion.page)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.decelerate
         }
         NumberAnimation {
             target: panelGroup; property: "scale"; to: 1
-            duration: Theme.dur(Theme.motion.page)
+            duration: Theme.move(Theme.motion.page)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.decelerate
         }
     }
@@ -67,12 +55,12 @@ Item {
         id: closeAnim
         NumberAnimation {
             target: scrim; property: "opacity"; to: 0
-            duration: Theme.dur(Theme.motion.fast)
+            duration: Theme.fade(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
         NumberAnimation {
             target: panelGroup; property: "opacity"; to: 0
-            duration: Theme.dur(Theme.motion.fast)
+            duration: Theme.fade(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
         onFinished: {
@@ -145,16 +133,16 @@ Item {
                         Rectangle {
                             width: 34
                             height: 34
-                            radius: 17
-                            color: "#FEF3C7"
+                            radius: height / 2
+                            color: Qt.alpha(Theme.warning, 0.15)
                             border.width: 1
-                            border.color: "#FCD34D"
+                            border.color: Qt.alpha(Theme.warning, 0.35)
 
                             Icon {
                                 anchors.centerIn: parent
                                 name: "alert"
                                 size: 18
-                                color: "#D97706"
+                                color: Theme.warning
                             }
                         }
 

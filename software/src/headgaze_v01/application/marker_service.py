@@ -26,6 +26,11 @@ from headgaze_v01.conversion.marker_converter import (
     discover_marker_candidates,
     parse_marker_file,
 )
+from headgaze_v01.application.stream_bindings import (
+    STREAM_MARKERS,
+    load_stream_bindings,
+    resolve_stream,
+)
 from headgaze_v01.domain.ids import new_ulid
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.hashing import sha256_file
@@ -62,7 +67,16 @@ class MarkerService:
         recording_dir = self._filesystem_store.recording_path(project_id, recording_id)
         source_dir = recording_dir / "source"
         candidates: list[dict[str, Any]] = []
-        for path in discover_marker_candidates(source_dir):
+        # A bound file is the only candidate; an unbound or broken stream has none.
+        bindings = load_stream_bindings(recording_dir)
+        if STREAM_MARKERS in bindings.bindings:
+            stream = resolve_stream(recording_dir, STREAM_MARKERS, bindings=bindings)
+            paths: tuple[Path, ...] = (stream.path,) if stream.usable and stream.path else ()
+            relative = bindings.bindings[STREAM_MARKERS].relative_path or ""
+        else:
+            paths = discover_marker_candidates(source_dir)
+            relative = ""
+        for path in paths:
             try:
                 size = int(path.stat().st_size)
                 digest = sha256_file(path)
@@ -70,7 +84,7 @@ class MarkerService:
                 continue
             candidates.append({
                 "file_name": path.name,
-                "relative_path": f"source/{path.name}",
+                "relative_path": relative or f"source/{path.name}",
                 "size_bytes": size,
                 "sha256": digest,
             })
@@ -179,6 +193,33 @@ class MarkerService:
     # ------------------------------------------------------------------
     # Manual marker lifecycle (each operation = one child revision)
     # ------------------------------------------------------------------
+    def clear_markers(
+        self,
+        project_id: str,
+        recording_id: str,
+        analysis_source_id: str,
+    ) -> MarkerRevision:
+        """Publish an ABSENT child revision, e.g. when a marker file is unbound.
+
+        Earlier revisions stay in the chain; nothing is deleted.
+        """
+
+        active = self._store.load_active_revision(project_id, recording_id, analysis_source_id)
+        if active is None:
+            return self.virtual_absent_revision(project_id, recording_id, analysis_source_id)
+        if active.availability == MarkerAvailability.ABSENT and not active.markers:
+            return active
+        return self._store.commit_revision(MarkerRevision(
+            marker_revision_id=f"mk_{new_ulid()[:12]}",
+            project_id=project_id,
+            recording_id=recording_id,
+            parent_revision_id=active.marker_revision_id,
+            reference_analysis_source_id=analysis_source_id,
+            reference_video_sha256=active.reference_video_sha256,
+            availability=MarkerAvailability.ABSENT,
+            created_at_utc=_utc_now(),
+        ))
+
     def initialize_markers(
         self,
         project_id: str,

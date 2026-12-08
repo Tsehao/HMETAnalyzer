@@ -50,7 +50,7 @@ Item {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         height: 4
-        radius: 2
+        radius: height / 2
         color: Theme.bgSubtle
     }
 
@@ -60,8 +60,8 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: root.frac * root.width
         height: 4
-        radius: 2
-        color: root.enabled ? Theme.primary : Theme.textMuted
+        radius: height / 2
+        color: root.enabled ? Theme.primary : Theme.textDisabled
     }
 
     Rectangle {
@@ -74,7 +74,7 @@ Item {
         x: root.frac * root.width - width / 2
         color: Theme.bgSurface
         border.width: 2
-        border.color: root.enabled ? Theme.primary : Theme.textMuted
+        border.color: root.enabled ? Theme.primary : Theme.textDisabled
         Behavior on width { NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
     }
 

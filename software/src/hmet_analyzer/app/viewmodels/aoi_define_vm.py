@@ -119,6 +119,8 @@ _PHOTO_AOI_AVAILABLE = True
 class AoiDefineViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``AOIPage``'s contract."""
 
+    hold_notifies_when_hidden = True
+
     # --- Original AOIPage signals (36) ---
     save_requested = Signal(object)
     vision_save_requested = Signal(object)
@@ -1254,6 +1256,8 @@ class AoiDefineViewModel(PageViewModel):
         self._selected_recording_index = idx
 
     def _rebuild_timeline(self) -> None:
+        if self._defer_until_shown("timeline", self._rebuild_timeline):
+            return
         lanes = build_event_lanes(self._timeline_events)
         if self._review_blocks and self._overlay_source_id == self._review_blocks_source:
             lanes.append({"name": self.tr("Needs review"), "color": COLORS["light"]["data-5"], "blocks": self._review_blocks})

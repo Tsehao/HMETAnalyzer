@@ -166,7 +166,7 @@ Item {
                                     required property var modelData
                                     readonly property bool act: root.vm.reviewFilter === modelData.key
                                     height: 24
-                                    radius: 4
+                                    radius: Theme.rSm
                                     implicitWidth: fltTxt.implicitWidth + 12
                                     color: act ? Theme.primarySubtle : (fltHover.hovered ? Theme.bgSubtle : "transparent")
                                     border.width: 1
@@ -233,16 +233,16 @@ Item {
                         radius: Theme.rLg
                         color: Theme.bgSurface
                         border.width: 1
-                        border.color: "#FCD34D"
+                        border.color: Theme.borderDefault
 
                         Rectangle {
                             anchors.centerIn: parent
                             width: Math.min(parent.width - 48, 520)
                             height: emptyCol.implicitHeight + 48
                             radius: Theme.rLg
-                            color: "#FFFBEB"
+                            color: Theme.bgSurface
                             border.width: 1
-                            border.color: "#F59E0B"
+                            border.color: Theme.borderDefault
 
                             Column {
                                 id: emptyCol
@@ -253,14 +253,14 @@ Item {
                                 Row {
                                     spacing: Theme.sp2
                                     Rectangle {
-                                        width: 32; height: 32; radius: 16
-                                        color: "#FEF3C7"; border.width: 1; border.color: "#F59E0B"
-                                        Icon { anchors.centerIn: parent; name: "alert"; size: 16; color: "#D97706" }
+                                        width: 32; height: 32; radius: height / 2
+                                        color: Theme.bgSubtle; border.width: 1; border.color: Theme.borderDefault
+                                        Icon { anchors.centerIn: parent; name: "alert"; size: 16; color: Theme.warning }
                                     }
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: qsTr("No Epoch Intervals to Review Yet")
-                                        color: "#92400E"
+                                        color: Theme.textPrimary
                                         font.family: Theme.fontFamily
                                         font.pixelSize: Theme.fsCardTitle
                                         font.weight: Font.DemiBold
@@ -272,7 +272,7 @@ Item {
                                     wrapMode: Text.WordWrap
                                     lineHeight: 1.45
                                     text: qsTr("The selected recording has no saved or GPS-computed epoch intervals yet. Compute epochs from your geofences in GPS Epoch (or add manual labels in Labels) before reviewing here, or pick another recording on the left.")
-                                    color: "#78350F"
+                                    color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: Theme.fsLabel
                                 }
@@ -342,7 +342,7 @@ Item {
                                 anchors.centerIn: parent
                                 spacing: 6
                                 Rectangle {
-                                    width: 8; height: 8; radius: 4
+                                    width: 8; height: 8; radius: height / 2
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: root.vm.selectedInterval.colorHex || "#5E9BB8"
                                 }
@@ -393,7 +393,7 @@ Item {
                                         required property var modelData
                                         readonly property bool act: root.vm.activeBoundary === modelData.key
                                         height: 24
-                                        radius: 4
+                                        radius: Theme.rSm
                                         implicitWidth: jmpTxt.implicitWidth + 14
                                         color: act ? "#E7EBF1" : (jmpHover.hovered ? "#3DFFFFFF" : "#26FFFFFF")
                                         border.width: 1
@@ -417,7 +417,7 @@ Item {
 
                                 Rectangle {
                                     height: 24
-                                    radius: 12
+                                    radius: height / 2
                                     implicitWidth: loopRow.implicitWidth + 14
                                     color: root.vm.loopInterval ? "#33E7EBF1" : "#22FFFFFF"
                                     border.width: 1
@@ -427,7 +427,7 @@ Item {
                                         anchors.centerIn: parent
                                         spacing: 5
                                         Rectangle {
-                                            width: 6; height: 6; radius: 3
+                                            width: 6; height: 6; radius: height / 2
                                             anchors.verticalCenter: parent.verticalCenter
                                             color: root.vm.loopInterval ? "#E7EBF1" : "#94A3B8"
                                         }
@@ -575,22 +575,33 @@ Item {
                     width: parent.width
                     implicitHeight: emptyQueueCol.implicitHeight + 18
                     radius: Theme.rMd
-                    color: "#FFFBEB"
+                    color: Theme.bgSubtle
                     border.width: 1
-                    border.color: "#F59E0B"
+                    border.color: Theme.borderDefault
 
                     Column {
                         id: emptyQueueCol
                         anchors.fill: parent
                         anchors.margins: 9
                         spacing: 6
-                        Text {
+                        RowLayout {
                             width: parent.width
-                            wrapMode: Text.WordWrap
-                            text: qsTr("No epochs computed yet for this recording. Run Compute Epochs in GPS Epoch or label intervals in Frame Epoch first.")
-                            color: "#78350F"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
+                            spacing: 6
+                            Icon {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                name: "alert"
+                                size: 13
+                                color: Theme.warning
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: qsTr("No epochs computed yet for this recording. Run Compute Epochs in GPS Epoch or label intervals in Frame Epoch first.")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                            }
                         }
                         Button {
                             text: qsTr("Go to GPS Epoch")
@@ -647,58 +658,59 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
-                    Column {
+                    KeyedColumn {
                         id: intervalListCol
                         width: parent.width
-                        spacing: 5
-                        Repeater {
-                            model: root.vm.reviewIntervals
-                            delegate: Rectangle {
-                                required property var modelData
-                                readonly property bool sel: String(modelData.id || "") === root.vm.selectedIntervalId
-                                width: parent.width
-                                height: 46
-                                radius: Theme.rMd
-                                color: sel ? Theme.primarySubtle : (rowHover.hovered ? Theme.bgSubtle : Theme.bgSurface)
-                                border.width: 1
-                                border.color: sel ? Theme.primaryBorder : Theme.borderDefault
+                        rowSpacing: 5
+                        rows: root.vm.reviewIntervals
+                        // Another filter shows another list: it applies at once. Confirming an
+                        // interval under the unreviewed filter removes just that row, which closes up.
+                        resetToken: root.vm.reviewFilter
+                        delegate: Rectangle {
+                            required property var modelData
+                            readonly property bool sel: String(modelData.id || "") === root.vm.selectedIntervalId
+                            width: intervalListCol.width
+                            height: 46
+                            radius: Theme.rMd
+                            color: sel ? Theme.primarySubtle : (rowHover.hovered ? Theme.bgSubtle : Theme.bgSurface)
+                            border.width: 1
+                            border.color: sel ? Theme.primaryBorder : Theme.borderDefault
 
-                                HoverHandler { id: rowHover }
-                                TapHandler { onTapped: root.vm.selectInterval(modelData.id) }
+                            HoverHandler { id: rowHover }
+                            TapHandler { onTapped: root.vm.selectInterval(modelData.id) }
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: Theme.sp2
-                                    anchors.rightMargin: Theme.sp2
-                                    spacing: 6
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.sp2
+                                anchors.rightMargin: Theme.sp2
+                                spacing: 6
 
-                                    Rectangle { width: 8; height: 8; radius: 4; color: modelData.colorHex || "#5E9BB8" }
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-                                        RowLayout {
-                                            width: parent.width
-                                            spacing: 4
-                                            Text {
-                                                text: (modelData.indexLabel || "") + " · " + (modelData.conditionCode || modelData.conditionName || "")
-                                                elide: Text.ElideRight
-                                                color: sel ? Theme.primary : Theme.textPrimary
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsLabel
-                                                font.weight: Font.DemiBold
-                                            }
-                                            Badge { text: modelData.origin || "Manual"; tone: modelData.originTone || "neutral" }
-                                        }
+                                Rectangle { width: 8; height: 8; radius: height / 2; color: modelData.colorHex || "#5E9BB8" }
+                                Column {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: 4
                                         Text {
-                                            text: modelData.rangeText || ""
-                                            color: Theme.textSecondary
+                                            text: (modelData.indexLabel || "") + " · " + (modelData.conditionCode || modelData.conditionName || "")
+                                            elide: Text.ElideRight
+                                            color: sel ? Theme.primary : Theme.textPrimary
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: 11
-                                            font.features: { "tnum": 1 }
+                                            font.pixelSize: Theme.fsLabel
+                                            font.weight: Font.DemiBold
                                         }
+                                        Badge { text: modelData.origin || "Manual"; tone: modelData.originTone || "neutral" }
                                     }
-                                    Badge { text: modelData.stateLabel || "Pending"; tone: modelData.stateTone || "neutral" }
+                                    Text {
+                                        text: modelData.rangeText || ""
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        font.features: { "tnum": 1 }
+                                    }
                                 }
+                                Badge { text: modelData.stateLabel || "Pending"; tone: modelData.stateTone || "neutral" }
                             }
                         }
                     }
@@ -761,15 +773,24 @@ Item {
                         RowLayout {
                             width: parent.width
                             Text { text: qsTr("Boundary state"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 11 }
-                            Text {
+                            RowLayout {
                                 Layout.fillWidth: true
-                                horizontalAlignment: Text.AlignRight
-                                text: root.vm.selectedInterval.overlapTrimmed
-                                      ? qsTr("Overlap trimmed (flagged)")
-                                      : (root.vm.draftDirty ? qsTr("Modified (unsaved)") : qsTr("Matched cleanly"))
-                                color: root.vm.selectedInterval.overlapTrimmed ? Theme.warning : (root.vm.draftDirty ? Theme.primary : Theme.textSecondary)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
+                                spacing: 4
+                                Item { Layout.fillWidth: true }
+                                Icon {
+                                    visible: root.vm.selectedInterval.overlapTrimmed
+                                    name: "alert"
+                                    size: 12
+                                    color: Theme.warning
+                                }
+                                Text {
+                                    text: root.vm.selectedInterval.overlapTrimmed
+                                          ? qsTr("Overlap trimmed (flagged)")
+                                          : (root.vm.draftDirty ? qsTr("Modified (unsaved)") : qsTr("Matched cleanly"))
+                                    color: root.vm.selectedInterval.overlapTrimmed ? Theme.textPrimary : (root.vm.draftDirty ? Theme.primary : Theme.textSecondary)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                }
                             }
                         }
                     }
@@ -785,6 +806,7 @@ Item {
                         spacing: 3
                         Text { text: qsTr("Factor"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
+                            id: factorSelect
                             width: parent.width
                             enabled: !root.vm.isFinalized
                             model: root.vm.factorOptions
@@ -796,7 +818,10 @@ Item {
                             addPlaceholder: qsTr("Factor name, e.g. Road type")
                             removeTooltip: qsTr("Remove factor")
                             onAddRequested: (name) => root.vm.addFactor(name, "review")
-                            onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(factorSelect)
+                                root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            }
                             onActivated: (idx) => {
                                 const opts = root.vm.factorOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -810,6 +835,7 @@ Item {
                         spacing: 3
                         Text { text: qsTr("Level"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
+                            id: levelSelect
                             width: parent.width
                             enabled: !root.vm.isFinalized && root.vm.draftFactorId !== ""
                             model: root.vm.draftLevelOptions
@@ -822,7 +848,10 @@ Item {
                             addPlaceholder: qsTr("Level name, e.g. Highway")
                             removeTooltip: qsTr("Remove level")
                             onAddRequested: (name) => root.vm.addLevel(root.vm.draftFactorId, name, "review")
-                            onRemoveRequested: (idx) => root.vm.removeLevel(root.vm.draftFactorId, root.vm.draftLevelOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(levelSelect)
+                                root.vm.removeLevel(root.vm.draftFactorId, root.vm.draftLevelOptions[idx].value)
+                            }
                             onActivated: (idx) => {
                                 const opts = root.vm.draftLevelOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -861,7 +890,7 @@ Item {
                                     required property int modelData
                                     width: nudgeText.implicitWidth + 8
                                     height: 16
-                                    radius: 3
+                                    radius: Theme.rXs
                                     opacity: root.vm.isFinalized ? 0.45 : 1.0
                                     color: nudgeHover.hovered && !root.vm.isFinalized ? Theme.bgHover : Theme.bgSurface
                                     border.width: 1
@@ -910,7 +939,7 @@ Item {
                                     required property int modelData
                                     width: nudgeText.implicitWidth + 8
                                     height: 16
-                                    radius: 3
+                                    radius: Theme.rXs
                                     opacity: root.vm.isFinalized ? 0.45 : 1.0
                                     color: nudgeHover.hovered && !root.vm.isFinalized ? Theme.bgHover : Theme.bgSurface
                                     border.width: 1
@@ -965,7 +994,7 @@ Item {
                         Layout.fillWidth: true; Layout.preferredWidth: 1
                         text: qsTr("Delete")
                         size: "sm"
-                        variant: "danger"
+                        variant: "danger-outline"
                         enabled: root.vm.hasSelectedInterval
                         blocked: root.vm.isFinalized
                         onClicked: root.vm.deleteSelectedInterval()
@@ -1064,6 +1093,7 @@ Item {
 
     // A factor or level that saved work uses: list what its removal releases.
     DesignRemovalDialog {
+        id: designRemovalDialog
         prompt: root.vm.removalPrompt
         onConfirmed: root.vm.confirmDesignRemoval()
         onCancelled: root.vm.cancelDesignRemoval()

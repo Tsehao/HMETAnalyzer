@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import Theme
 
 // Button (components.css .btn, sheet section 1).
-// variant: primary | secondary | muted | ghost | danger | success (the "confirmed" colour, for accepting a result) | inverse (light fill for dark surfaces, e.g. the tour dim). size: sm (30 px) | md (36 px) | lg (44 px).
+// variant: primary | secondary | muted | ghost | danger | danger-outline (destructive but not the main action: red text and outline on white) | success (the "confirmed" colour, for accepting a result) | inverse (light fill for dark surfaces, e.g. the tour dim). size: sm (30 px) | md (36 px) | lg (44 px).
 // `loading` swaps the icon for a spinner and keeps the label; clicks are ignored while loading.
 // `blocked`: the workflow is not ready for this action yet. The button looks muted with a lock
 // icon but stays clickable, so the click can explain what to do first (GuardHint).
@@ -48,19 +48,20 @@ Item {
     // secondary and inverse press crisply to 0.98; danger presses to 0.97; ghost and muted change colour only.
     readonly property bool lifted: look === "primary" && hot && !down
     readonly property real pressScale: (look === "primary" || look === "danger" || look === "success") ? 0.97
-        : (look === "secondary" || look === "inverse") ? 0.98 : 1
+        : (look === "secondary" || look === "inverse" || look === "danger-outline") ? 0.98 : 1
 
     readonly property color bgRest: look === "primary" ? Theme.primary
         : look === "danger" ? Theme.danger
         : look === "success" ? root.successColor
         : look === "muted" ? Theme.bgSubtle
         : look === "inverse" ? "#E7EBF1"
-        : look === "secondary" ? Theme.bgSurface : "transparent"
+        : (look === "secondary" || look === "danger-outline") ? Theme.bgSurface : "transparent"
     readonly property color bgHot: look === "primary" ? Theme.primaryHover
         : look === "danger" ? Qt.darker(Theme.danger, 1.1)
         : look === "success" ? Qt.darker(root.successColor, 1.12)
         : look === "muted" ? Theme.borderDefault
         : look === "inverse" ? "#FFFFFF"
+        : look === "danger-outline" ? Theme.danger
         : Theme.bgHover
     // Pressed primary goes darker than rest (graphite ink), hover goes lighter.
     readonly property color bgDown: look === "primary" ? "#111827"
@@ -68,14 +69,20 @@ Item {
         : look === "success" ? Qt.darker(root.successColor, 1.3)
         : look === "muted" ? Theme.borderDefault
         : look === "inverse" ? "#D5DBE4"
+        : look === "danger-outline" ? Qt.darker(Theme.danger, 1.18)
         : Theme.bgSubtle
     readonly property color bgColor: down ? bgDown : (hot ? bgHot : bgRest)
     readonly property color borderColor: (look === "secondary" || look === "muted")
-        ? ((hot || down) ? Theme.borderStrong : Theme.borderDefault) : "transparent"
+        ? ((hot || down) ? Theme.borderStrong : Theme.borderDefault)
+        : look === "danger-outline"
+            ? (down ? Qt.darker(Theme.danger, 1.25) : hot ? Qt.darker(Theme.danger, 1.12) : Theme.borderDefault)
+            : "transparent"
     readonly property color fgColor: look === "inverse" ? Theme.textPrimary
+        : look === "danger-outline" ? ((hot || down) ? Theme.textOnPrimary : Theme.textPrimary)
         : solid ? Theme.textOnPrimary
         : look === "muted" ? Theme.textSecondary
         : (look === "ghost" && !(hot || down)) ? Theme.textSecondary : Theme.textPrimary
+    readonly property color iconColor: look === "danger-outline" ? ((hot || down) ? Theme.textOnPrimary : Theme.danger) : fgColor
 
     implicitWidth: row.implicitWidth + 2 * padX
     width: block && parent ? parent.width : implicitWidth
@@ -124,6 +131,18 @@ Item {
         Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
     }
 
+    // Subtle tactile grounding shadow for outlined desktop buttons.
+    Rectangle {
+        x: 0
+        y: 1
+        width: root.width
+        height: root.height
+        radius: root.radius
+        color: Theme.textPrimary
+        opacity: (!root.down && root.enabled && (root.look === "secondary" || root.look === "danger-outline")) ? 0.05 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.instant) } }
+    }
+
     // B1 background tint on hover (fast); press uses instant.
     Rectangle {
         id: bg
@@ -161,7 +180,7 @@ Item {
                 visible: !root.loading
                 name: root.blocked ? "lock" : root.icon
                 size: root.iconSize
-                color: root.fgColor
+                color: root.iconColor
             }
 
             // Spinner (loading replaces the icon). Stops when reduce-motion or the window is minimised.
@@ -172,7 +191,7 @@ Item {
                 height: 14
                 visible: root.loading
                 ShapePath {
-                    strokeColor: root.fgColor
+                    strokeColor: root.iconColor
                     strokeWidth: 2
                     fillColor: "transparent"
                     capStyle: ShapePath.RoundCap

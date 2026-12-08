@@ -6,18 +6,22 @@
 
 # HMET Analyzer
 
-HMET Analyzer (`v0.1.7-beta`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
+HMET Analyzer (`v0.2.0-beta`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
 
 <p align="center">
   <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta welcome screen" width="860">
 </p>
 
 > [!NOTE]
-> **Beta release (`v0.1.7-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
+> **Beta release (`v0.2.0-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
 >
 > Windows 10/11 (64-bit) only.
 
 > **License:** Non-commercial research use only ([PolyForm Noncommercial 1.0.0](LICENSE)). Bundled third-party components have their own licenses, several of them non-commercial; see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
+
+## What's new in v0.2.0-beta
+
+`v0.2.0-beta` adds an optional **local AI assistant**. With it switched on in Settings, the search field becomes **Ask HMET**: a model running on your own computer (llama.cpp with Granite, Gemma, Qwen or Nemotron) answers questions about the software and eye-tracking methods from the bundled English and Chinese documents, with numbered sources, and reads counts and statistics from the open project without changing it. It can open pages and propose event detection, which runs only after you confirm. Outside tools such as Claude Code or Codex can read the open project through a local, read-only MCP connection. Trackers without a built-in adapter (for example Pupil Labs or Tobii) can be imported with the new **custom import wizard**, and GPS, IMU, external events and external videos can be bound to recordings after import. The pupil change measure is now a rate in mm/s (`pupil_change_rate_mean_mm_s`), so datasets made with earlier versions should be rebuilt. The release also includes the unpublished 0.1.8/0.1.9 interface work. See the [changelog](docs/CHANGELOG.md).
 
 ## What's new in v0.1.7-beta
 
@@ -99,7 +103,7 @@ A GPU with 4 GB VRAM runs YOLO and Photo AOI (training used about 3.1 GB in our 
 
 ### Option A: Windows installer (`.exe`)
 
-1. Download the `HMETAnalyzer-Setup-0.1.7-beta` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
+1. Download the `HMETAnalyzer-Setup-0.2.0-beta` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
 2. Launch **HMET Analyzer**.
 3. Open **Settings → Model checkpoints** to download required model weights and third-party runtime dependencies inside the app (internet connection required only for this one-time download; offline linking via **Scan folder…** is also supported).
 
@@ -133,9 +137,9 @@ All documentation is available in both English and Simplified Chinese:
 
 | Document | Contents | 中文版 |
 | --- | --- | --- |
-| [Changelog](docs/CHANGELOG.md) | Release notes for `v0.1.7-beta`, `v0.1.6-beta`, `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](docs/CHANGELOG.zh-CN.md) |
-| [Installation guide](docs/INSTALL.md) | Installer, source setup, PyTorch/CUDA, ffmpeg, in-app weight downloads, offline maps, hardware tiers | [安装指南](docs/INSTALL.zh-CN.md) |
-| [User guide](docs/USER_GUIDE.md) | Workflow, onboarding guide, data lineage management, supported devices, page-by-page tour | [使用指南](docs/USER_GUIDE.zh-CN.md) |
+| [Changelog](docs/CHANGELOG.md) | Release notes for `v0.2.0-beta`, `v0.1.7-beta`, `v0.1.6-beta`, `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](docs/CHANGELOG.zh-CN.md) |
+| [Installation guide](docs/INSTALL.md) | Installer, source setup, PyTorch/CUDA, ffmpeg, in-app weight downloads, offline maps, local AI assistant, hardware tiers | [安装指南](docs/INSTALL.zh-CN.md) |
+| [User guide](docs/USER_GUIDE.md) | Workflow, onboarding guide, data lineage management, supported devices and custom import, page-by-page tour, local AI assistant | [使用指南](docs/USER_GUIDE.zh-CN.md) |
 | [Data format](docs/DATA_FORMAT.md) | HMET canonical format (`gaze_samples`, `events`, `markers`, lineage metadata) | [数据格式](docs/DATA_FORMAT.zh-CN.md) |
 | [Rust native kernels](software/native/hmet_native/README.md) | Building and packaging the `hmet_native` acceleration module | [Rust 原生内核](software/native/hmet_native/README.zh-CN.md) |
 | [Offline basemaps](software/basemaps/README.md) | Preparing `.mbtiles` offline maps for GPS Epoch | [离线底图指南](software/basemaps/README.zh-CN.md) |

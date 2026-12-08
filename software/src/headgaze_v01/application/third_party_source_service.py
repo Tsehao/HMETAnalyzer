@@ -58,6 +58,7 @@ _LABEL_CROCO = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "CroCo license"))
 _LABEL_CCTORCH = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "cctorch license"))
 _LABEL_PYTORCH = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "PyTorch license"))
 _LABEL_TORCHVISION = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "torchvision license"))
+_LABEL_LLAMA = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "llama.cpp license"))
 _LABEL_NVIDIA = CoreText(QT_TRANSLATE_NOOP("HeadGazeCore", "NVIDIA CUDA terms"))
 
 _CORE_FILE = "cutie/inference/inference_core.py"
@@ -627,6 +628,90 @@ def _pytorch_entry(variant: str) -> ThirdPartySourceEntry:
     )
 
 
+LLAMA_CPP_COMPONENT_ID = "llama_cpp"
+_LLAMA_CPP_REV = "b13024"
+_LLAMA_CPP_BASE = f"https://github.com/ggml-org/llama.cpp/releases/download/{_LLAMA_CPP_REV}"
+# Windows x64 release zips. Vulkan also runs on NVIDIA cards without a CUDA runtime.
+_LLAMA_CPP_BUILDS: dict[str, dict[str, object]] = {
+    "vulkan": {
+        "label": "Vulkan",
+        "url": f"{_LLAMA_CPP_BASE}/llama-{_LLAMA_CPP_REV}-bin-win-vulkan-x64.zip",
+        "sha256": "7eca536aa65ffae82f83f9a5880ba1d72366c239e43fb3a99be3938e3adf591f",
+        "size": 38680276,
+    },
+    "cpu": {
+        "label": "CPU",
+        "url": f"{_LLAMA_CPP_BASE}/llama-{_LLAMA_CPP_REV}-bin-win-cpu-x64.zip",
+        "sha256": "d081e58e8c7428774e6bb512cc0c68f35bb274c145e49186369edb1ddba7364a",
+        "size": 25631335,
+    },
+}
+# Only the server and the DLLs it needs. Benchmarks, the CLI and the
+# multi-tool binaries are left out.
+_LLAMA_CPP_EXCLUDE = (
+    "llama.exe",
+    "llama-[!cs]*",
+    "llama-cli*",
+    "llama-completion*",
+    "llama-connect*",
+    "ggml-rpc-server.exe",
+)
+
+
+_llama_variant_cache: str | None = None
+
+
+def llama_cpp_variant() -> str:
+    """Return ``vulkan`` or ``cpu`` for the llama.cpp build to download.
+
+    ``HMET_LLAMA_VARIANT`` overrides the choice. Otherwise an NVIDIA GPU gets
+    the Vulkan build and anything else gets the CPU build.
+    """
+    global _llama_variant_cache
+    override = os.environ.get("HMET_LLAMA_VARIANT", "").strip().lower()
+    if override in _LLAMA_CPP_BUILDS:
+        return override
+    # The GPU check starts nvidia-smi, so it runs once per session.
+    if _llama_variant_cache is None:
+        _llama_variant_cache = "vulkan" if detect_nvidia_gpu().present else "cpu"
+    return _llama_variant_cache
+
+
+def _llama_cpp_entry(variant: str) -> ThirdPartySourceEntry:
+    build = _LLAMA_CPP_BUILDS[variant]
+    part = ThirdPartySourcePart(
+        repo="ggml-org/llama.cpp",
+        rev=f"{_LLAMA_CPP_REV}-{variant}",
+        relative_dest="tools/llama.cpp",
+        include=("*",),
+        exclude=_LLAMA_CPP_EXCLUDE,
+        url=str(build["url"]),
+        strip_top_dir=False,
+        sha256=str(build["sha256"]),
+        size_bytes=int(build["size"]),
+    )
+    return ThirdPartySourceEntry(
+        component_id=LLAMA_CPP_COMPONENT_ID,
+        name=f"llama.cpp {_LLAMA_CPP_REV} ({build['label']})",
+        parts=(part,),
+        relative_root="tools/llama.cpp",
+        check_files=("llama-server.exe",),
+        license="MIT",
+        upstream_repo_url="https://github.com/ggml-org/llama.cpp",
+        license_summary=CoreText(QT_TRANSLATE_NOOP(
+            "HeadGazeCore",
+            "llama.cpp build b13024 by ggml-org, licensed under MIT. HMET runs it "
+            "as a separate program for local AI models and does not ship it.",
+        )),
+        commercial_use_allowed=True,
+        redistribution_allowed=True,
+        require_explicit_consent=True,
+        note="Runs local AI models (llama-server).",
+        license_links=((_LABEL_LLAMA, f"https://github.com/ggml-org/llama.cpp/blob/{_LLAMA_CPP_REV}/LICENSE"),),
+        delivery="release_build",
+    )
+
+
 def list_third_party_sources() -> list[ThirdPartySourceEntry]:
     """Return the fixed list of upstream GitHub source dependencies.
 
@@ -661,6 +746,15 @@ def get_third_party_source(
             if entry.revision == wanted:
                 return entry
         raise KeyError(f"Unknown PyTorch build: {wanted}")
+    if component_id == LLAMA_CPP_COMPONENT_ID:
+        # Not listed in list_third_party_sources(): only reached by the AI
+        # assistant. An unknown revision falls back to the variant for this PC.
+        wanted = str(revision or "").strip()
+        for variant in _LLAMA_CPP_BUILDS:
+            entry = _llama_cpp_entry(variant)
+            if wanted and entry.revision == wanted:
+                return entry
+        return _llama_cpp_entry(llama_cpp_variant())
     for entry in _THIRD_PARTY_ENTRIES:
         if entry.component_id == component_id:
             return entry

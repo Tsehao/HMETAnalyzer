@@ -16,18 +16,21 @@ QtObject {
         readonly property color borderStrong: "#CDD1D6"
         readonly property color textPrimary: "#111827"
         readonly property color textSecondary: "#4B5563"
-        readonly property color textMuted: "#9CA3AF"
+        readonly property color textMuted: "#6B7280"
+        readonly property color textDisabled: "#9CA3AF"
         readonly property color textOnPrimary: "#FFFFFF"
         readonly property color primary: "#1F2937"
         readonly property color primaryHover: "#374151"
         readonly property color primarySubtle: "#EEF0F3"
         readonly property color primaryBorder: "#CBD2DA"
-        readonly property color success: "#3D6A8C"
-        readonly property color successSubtle: "#EDF3F8"
-        readonly property color warning: "#D97706"
-        readonly property color warningSubtle: "#FFFBEB"
-        readonly property color danger: "#DC2626"
-        readonly property color dangerSubtle: "#FEF2F2"
+        readonly property color success: "#107C10"
+        readonly property color successSubtle: "#F1F8F1"
+        readonly property color warning: "#BC4B09"
+        readonly property color warningSubtle: "#FDF6F0"
+        readonly property color warningText: "#BC4B09"
+        readonly property color textOnWarning: "#242424"
+        readonly property color danger: "#C50F1F"
+        readonly property color dangerSubtle: "#FDF3F4"
         readonly property color stageBg: "#0B0F14"
         readonly property color dataFixation: "#1F7A63"
         readonly property color dataSaccade: "#F59E0B"
@@ -56,6 +59,7 @@ QtObject {
     readonly property color textPrimary: _palette.textPrimary
     readonly property color textSecondary: _palette.textSecondary
     readonly property color textMuted: _palette.textMuted
+    readonly property color textDisabled: _palette.textDisabled
     readonly property color textOnPrimary: _palette.textOnPrimary
     readonly property color primary: _palette.primary
     readonly property color primaryHover: _palette.primaryHover
@@ -65,6 +69,8 @@ QtObject {
     readonly property color successSubtle: _palette.successSubtle
     readonly property color warning: _palette.warning
     readonly property color warningSubtle: _palette.warningSubtle
+    readonly property color warningText: _palette.warningText
+    readonly property color textOnWarning: _palette.textOnWarning
     readonly property color danger: _palette.danger
     readonly property color dangerSubtle: _palette.dangerSubtle
     readonly property color stageBg: _palette.stageBg
@@ -127,15 +133,17 @@ QtObject {
     readonly property int sp8: 32
 
     // Radius
+    readonly property int rXs: 4
     readonly property int rSm: 6
     readonly property int rMd: 8
     readonly property int rLg: 12
+    readonly property int rPill: 999
 
     // Shell sizes
     readonly property int sidebarW: 176
     readonly property int sidebarWCollapsed: 64
     readonly property int topbarH: 52
-    readonly property int recordsW: 176
+    readonly property int recordsW: 200
     readonly property int inspectorW: 320
 
     // Elevation (floating layers only) and focus ring
@@ -178,6 +186,8 @@ QtObject {
         readonly property int staggerMax: 8
         readonly property int toastHide: 4000
         readonly property int doneReset: 1500
+        readonly property int fadeReduced: 150
+        readonly property int trail: 280
     }
 
     readonly property QtObject easing: QtObject {
@@ -186,9 +196,16 @@ QtObject {
         readonly property var accelerate: [0.4, 0, 1, 1, 1, 1]
         readonly property var emphasized: [0.3, 0, 0, 1, 1, 1]
         readonly property var spring: [0.34, 1.35, 0.64, 1, 1, 1]
+        readonly property var expand: [0.32, 0.72, 0, 1, 1, 1]
     }
 
-    // Use for optional animations only. Essential feedback (colour changes,
-    // progress values) must use the raw motion values instead.
+    // Reduced motion keeps state changes and short fades but drops movement.
+    // move(): position and scale; 0 when reduceMotion is on.
+    function move(ms) { return reduceMotion ? 0 : ms }
+    // fade(): opacity; at most motion.fadeReduced when reduceMotion is on.
+    function fade(ms) { return reduceMotion ? Math.min(ms, motion.fadeReduced) : ms }
+    // dur(): decorative animations that are simply switched off (same as
+    // move()). Essential feedback (colour changes, progress values) must use
+    // the raw motion values instead.
     function dur(ms) { return reduceMotion ? 0 : ms }
 }

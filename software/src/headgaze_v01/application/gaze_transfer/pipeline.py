@@ -563,6 +563,8 @@ def run_pipeline(
             config.input_dir,
             sd_threshold=float(getattr(config, "cross_fixation_imu_threshold_sd", 3.0)),
             scene_start_ns=getattr(scene_meta, "start_timestamp_ns", None),
+            imu_path=getattr(config, "imu_path", None),
+            imu_path_explicit=bool(getattr(config, "imu_path_explicit", False)),
         )
         if imu_motion_intervals:
             run_stats["imu_high_motion_intervals_count"] = len(imu_motion_intervals)

@@ -163,6 +163,8 @@ software/tests/
 software/assets/third_party/*/*
 !software/assets/third_party/*/README.md
 !software/assets/third_party/cutie/local-changes.diff
+# Downloaded GGUF LLM models stay local (catalogue: LLM_MODEL_CATALOG.json).
+software/assets/llm/
 software/materials/sync_mapping/mast3r/*
 software/materials/sync_mapping/co-tracker/*
 !software/materials/sync_mapping/mast3r/README.md

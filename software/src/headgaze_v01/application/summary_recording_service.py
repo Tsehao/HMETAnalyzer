@@ -157,6 +157,7 @@ class SummaryRecordingService:
                     external_video_status=video["status"],
                     external_video_file_name=video.get("file_name"),
                     external_video_reason=video.get("reason"),
+                    **self._stream_fields(request.project_id, recording_id),
                 )
             )
         return SummaryRecordingListResponse(
@@ -180,6 +181,26 @@ class SummaryRecordingService:
             return Path(store.recording_path(project_id, recording_id))
         except (OSError, ValueError):
             return None
+
+    def _stream_fields(self, project_id: str, recording_id: str) -> dict[str, Any]:
+        """Optional stream states: file checks and one small JSON, no data parsing."""
+        from headgaze_v01.application.media_resolver import stems_from_provider
+        from headgaze_v01.application.stream_bindings import load_stream_bindings, resolve_streams
+
+        recording_dir = self._recording_dir(project_id, recording_id)
+        if recording_dir is None:
+            return {}
+        stems = stems_from_provider(getattr(self._sources, "external_video_stems_provider", None))
+        try:
+            streams = resolve_streams(recording_dir, external_video_stems=stems)
+            stale = load_stream_bindings(recording_dir).stale
+        except OSError:
+            return {}
+        return {
+            "streams": {role: source.status for role, source in streams.items()},
+            "stream_files": {role: source.file_name for role, source in streams.items() if source.file_name},
+            "stale_streams": sorted(stale),
+        }
 
     def _gaze_stats(self, project_id: str, recording_id: str) -> tuple[float | None, bool]:
         """Read validity and native-event presence once per parquet version."""

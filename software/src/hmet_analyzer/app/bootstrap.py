@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 import sys
+import threading
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -22,9 +23,13 @@ from hmet_analyzer.app.i18n import LanguageManager
 from hmet_analyzer.app.navigation.router import Router
 from hmet_analyzer.app.pages.analysis.analysis_workspace import AnalysisWorkspace
 from hmet_analyzer.app.pages.project.project_workspace import ProjectWorkspace
+from hmet_analyzer.app.qml import motion_preference
 from hmet_analyzer.app.qml.page_host import QML_PAGES_DIR, QmlPageHost
+from hmet_analyzer.app.viewmodels._device_names import set_custom_device_names
+from hmet_analyzer.app.viewmodels.custom_import_vm import CustomImportViewModel
 from hmet_analyzer.app.viewmodels.settings_vm import SettingsViewModel
 from hmet_analyzer.app.viewmodels.statistics_vm import StatisticsViewModel
+from hmet_analyzer.app.viewmodels.stream_binding_vm import StreamBindingViewModel
 from hmet_analyzer.app.viewmodels.welcome_vm import WelcomeViewModel
 from hmet_analyzer.app.state.app_state import AppSessionState
 from hmet_analyzer.app.state.project_context import ProjectContextManager
@@ -41,7 +46,12 @@ from hmet_analyzer.infrastructure.v01.model_import_adapter import V01ModelImport
 from hmet_analyzer.application.services.app_settings_service import AppSettingsService
 from headgaze_v01 import HeadGazeEngine
 from headgaze_v01.api.errors import HeadGazeError
-from headgaze_v01.api.model_assets import apply_pending_pytorch
+from headgaze_v01.api.model_assets import (
+    apply_pending_pytorch,
+    llm_asset_entry,
+    load_llm_catalog,
+    resolve_default_download_root,
+)
 from headgaze_v01.api.runtime import collect_core_about_metadata
 from hmet_analyzer.application.services.hardware_info_service import probe_hardware
 from hmet_analyzer.application.services.hardware_profile_service import (
@@ -56,6 +66,7 @@ from hmet_analyzer.infrastructure.v01.cancellation_adapter import V01Cancellatio
 from hmet_analyzer.infrastructure.v01.data_adapter import V01DataAdapter
 from hmet_analyzer.infrastructure.v01.engine_factory import create_engine
 from hmet_analyzer.infrastructure.v01.import_adapter import V01ImportAdapter
+from hmet_analyzer.infrastructure.v01.stream_binding_adapter import V01StreamBindingAdapter
 from hmet_analyzer.infrastructure.v01.project_adapter import V01ProjectAdapter
 from hmet_analyzer.infrastructure.v01.event_adapter import V01EventAdapter
 from hmet_analyzer.infrastructure.v01.event_export_adapter import V01EventExportAdapter
@@ -104,7 +115,27 @@ from hmet_analyzer.app.controllers.review_controller import ReviewController
 from hmet_analyzer.app.controllers.statistics_controller import StatisticsController
 from hmet_analyzer.app.controllers.summary_recording_controller import SummaryRecordingController
 from hmet_analyzer.infrastructure.v01.workspace_locator import locate_v01_project
-from hmet_analyzer.infrastructure.logging.logger import log_event
+from hmet_analyzer.infrastructure.logging.logger import default_log_dir, log_event
+from hmet_analyzer.agent.knowledge import (
+    EMBEDDING_MODEL_KEY,
+    KNOWLEDGE_INDEX_FOLDER,
+    KnowledgeService,
+    default_doc_dir,
+    default_knowledge_dir,
+    default_notes_dir,
+)
+from hmet_analyzer.agent.runtime import LocalModelManager
+from hmet_analyzer.agent.flows import CustomImportFlow
+from hmet_analyzer.agent.assist import AiAssistServices
+from hmet_analyzer.agent.assistant import AssistantChatBackend
+from hmet_analyzer.agent.chat import EchoChatBackend
+from hmet_analyzer.agent.context import ToolContext
+from hmet_analyzer.app.controllers.external_mcp_controller import ExternalMcpController
+from hmet_analyzer.app.viewmodels.external_mcp_vm import ExternalMcpViewModel
+from hmet_analyzer.mcp.server import APP_INSTRUCTIONS, McpServer
+from hmet_analyzer.agent.tools import build_default_registry
+from hmet_analyzer.app.controllers.ai_assist_controller import AiAssistController
+from hmet_analyzer.app.bootstrap_flows.custom_import_frames import make_spot_frame_grabber
 from hmet_analyzer.infrastructure.observability.review_playback_perf import ReviewPlaybackMetrics
 from hmet_analyzer.infrastructure.logging.qt import install_signal_audit
 
@@ -183,6 +214,8 @@ class ApplicationBootstrap(
         self.language_manager.set_language(
             self.app_preferences.general.ui_language or self.language_manager.language
         )
+        # Before any page engine exists, so every page starts with the saved choice.
+        motion_preference.set_motion_mode(self.app_preferences.general.motion_mode)
         self.video_decoder_config = VideoDecoderConfig(
             self.app_preferences.video.decode_mode
         )
@@ -201,6 +234,7 @@ class ApplicationBootstrap(
         apply_pending_pytorch()
         self.project_port = V01ProjectAdapter(self.engine)
         self.import_port = V01ImportAdapter(self.engine)
+        self.stream_binding_port = V01StreamBindingAdapter(self.engine)
         self.data_port = V01DataAdapter(self.engine)
         self.summary_recording_port = V01SummaryRecordingAdapter(self.engine)
         self.recording_management_port = V01RecordingManagementAdapter(self.engine)
@@ -540,6 +574,17 @@ class ApplicationBootstrap(
         self.settings_controller.asset_download_bytes.connect(self.download_queue.on_bytes)
         self.settings_controller.asset_download_result.connect(self.download_queue.on_result)
         self.download_consent_log = DownloadConsentLog()
+        # AI assist (top-bar chat, assisted custom import, local model, docs search). Nothing
+        # AI-related is created until the switch is on: see hmet_analyzer.agent.assist.
+        # The saved switch is applied once the Settings view model exists.
+        self.custom_import_vm: CustomImportViewModel | None = None
+        self.ai_assist = AiAssistController(self._build_ai_services)
+        self.ai_assist.enabledChanged.connect(self._on_ai_assist_changed)
+        self._on_custom_devices_updated()
+        # Bind, change and unbind GPS / IMU / external events / external video (U2).
+        self.stream_binding_vm = StreamBindingViewModel(self.stream_binding_port)
+        self.stream_binding_vm.streamsChanged.connect(self._on_streams_changed)
+        self.project_workspace.summary_overview_page.vm.set_stream_binding(self.stream_binding_vm)
         settings_vm = SettingsViewModel(
             self.language_manager,
             controller=self.settings_controller,
@@ -553,8 +598,24 @@ class ApplicationBootstrap(
             about_info_provider=collect_core_about_metadata,
             download_queue=self.download_queue,
             consent_recorder=self.download_consent_log.append,
+            local_model_manager_provider=lambda: self.local_model_manager,
+            ai_assist_switch=self.set_ai_assist_enabled,
+            ai_assist_running_work=self.ai_assist.running_work,
         )
         self.settings_vm = settings_vm
+        self.ai_assist.set_enabled(bool(self.app_preferences.general.ai_assist_enabled))
+        settings_vm.set_ai_assist_state(self.ai_assist.enabled)
+        # Outside AI tools (Claude Code, Codex, ...) over local HTTP MCP; only with AI assist on.
+        self.external_mcp = ExternalMcpController(
+            settings_loader=self.settings_controller.external_mcp_settings,
+            settings_saver=self.settings_controller.set_external_mcp,
+            mcp_factory=self._external_mcp_server,
+        )
+        settings_vm.set_external_mcp(ExternalMcpViewModel(self.external_mcp, settings_vm))
+        self.external_mcp.set_ai_enabled(self.ai_assist.enabled)
+        # The bubble's footer and no-model reply follow Settings > AI assistant > Start/Stop.
+        settings_vm.assistantRunChanged.connect(self.ai_assist.ask_vm.refresh_model_running)
+        settings_vm.assistantRunChanged.connect(self._prepare_assistant_index)
         settings_vm.hardwareSnapshotReady.connect(self._refresh_adaptive_profile)
         self.settings_workspace = QmlPageHost(
             None,
@@ -562,6 +623,7 @@ class ApplicationBootstrap(
             settings_vm,
         )
         settings_vm.bind_engine(self.settings_workspace.engine())
+        self._wire_system_motion_refresh(settings_vm)
         self._wire_resolver_stem_provider()
         self._wire_hardware_cache()
         self.language_manager.language_changed.connect(
@@ -782,6 +844,21 @@ class ApplicationBootstrap(
             return
         self.settings_workspace.auto_refresh_hardware_when_unprobed()
 
+    def _wire_system_motion_refresh(self, settings_vm: SettingsViewModel) -> None:
+        """Re-read the Windows animation setting whenever HMET becomes active."""
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+
+        app = QGuiApplication.instance()
+        if app is None:
+            return
+
+        def _on_state(state) -> None:
+            if state == Qt.ApplicationState.ApplicationActive:
+                settings_vm.refreshSystemMotion()
+
+        app.applicationStateChanged.connect(_on_state)
+
     def _wire_resolver_stem_provider(self) -> None:
         """Point the shared media resolver at the saved search-name list.
 
@@ -964,6 +1041,279 @@ class ApplicationBootstrap(
             # An older in-memory payload without the additive group.
             return {}
         return HeadGazeEngine.verified_model_link_paths(links)
+
+    def _knowledge_index_dir(self) -> Path:
+        """Docs index folder under the same download root the LLM models use."""
+        custom = str(getattr(self.app_preferences.model_import, "download_root", "") or "")
+        root, _ = resolve_default_download_root(custom_root=custom or None)
+        return root / KNOWLEDGE_INDEX_FOLDER
+
+    def _knowledge_cap_mib(self) -> int:
+        """Same limit the Settings test uses: saved cap within 30% of the card.
+
+        0 (processor only) until the hardware check has reported the card.
+        """
+        settings_vm = getattr(self, "settings_vm", None)
+        if settings_vm is None:
+            return 0
+        return int(settings_vm.assistant_cap_effective_mib())
+
+    def _knowledge_embedding_model_path(self) -> Path | None:
+        """Installed embedding GGUF: the linked file, else the download folder when its size matches."""
+        port = getattr(self, "model_import_port", None)
+        if port is None:
+            return None
+        links = dict(getattr(self.app_preferences.model_import, "links", None) or {})
+        link = links.get(f"llm:{EMBEDDING_MODEL_KEY}")
+        linked = str(getattr(link, "path", "") or "").strip() if link else ""
+        if linked and Path(linked).is_file():
+            return Path(linked)
+        entry = next((e for e in load_llm_catalog() if e.key == EMBEDDING_MODEL_KEY), None)
+        if entry is None:
+            return None
+        custom = str(getattr(self.app_preferences.model_import, "download_root", "") or "")
+        try:
+            root, _ = resolve_default_download_root(custom_root=custom or None)
+            dest = Path(port.resolve_model_destination(llm_asset_entry(entry, "huggingface"), str(root)))
+        except (OSError, ValueError):
+            return None
+        if dest.is_file() and dest.stat().st_size == int(entry.size_bytes):
+            return dest
+        return None
+
+    def _on_streams_changed(self, _recording_id: str) -> None:
+        """A stream was bound, unbound or its stale note cleared: reload the overview rows."""
+        project_id = self.stream_binding_vm.project_id
+        if project_id:
+            self.summary_recording_controller.load(project_id)
+
+    def _on_custom_devices_updated(self) -> None:
+        """Saved custom devices changed: refresh the shared names and the Import page list.
+
+        With AI assist off there are none: the rules stay on disk but are not offered.
+        """
+        vm = self.custom_import_vm
+        names = vm.device_names() if vm is not None else {}
+        set_custom_device_names(names)
+        self.project_workspace.import_page.vm.set_custom_devices(names)
+
+    # -- AI assist switch ---------------------------------------------------
+    @property
+    def local_model_manager(self) -> LocalModelManager | None:
+        """The local model manager while AI assist is on, else None."""
+        services = self.ai_assist.services if hasattr(self, "ai_assist") else None
+        return services.local_models if services is not None else None
+
+    def _build_ai_services(self) -> AiAssistServices:
+        """Called by the switch only: with AI assist off none of these objects exist."""
+        manager = LocalModelManager(
+            server_exe_provider=self._llama_server_exe,
+            log_dir=default_log_dir(),
+        )
+        settings_vm = getattr(self, "settings_vm", None)
+        if settings_vm is not None:
+            manager.set_chat_ctx_tokens(settings_vm.assistant_ctx_tokens())
+        # Docs index for the assistant's docs_search tool; shares the model manager and cap.
+        knowledge = KnowledgeService(
+            index_dir=self._knowledge_index_dir(),
+            doc_dir_provider=default_doc_dir,
+            notes_dir=default_notes_dir(),
+            knowledge_dir=default_knowledge_dir(),
+            embed_model_provider=self._knowledge_embedding_model_path,
+            cap_provider=self._knowledge_cap_mib,
+            manager=manager,
+            embed_model_id_provider=lambda: EMBEDDING_MODEL_KEY,
+        )
+        # Custom device import (X1): fixed steps, model optional. The gate registers saved rules.
+        flow = CustomImportFlow(
+            manager=manager,
+            knowledge=knowledge,
+            chat_model_provider=self._custom_import_chat_model_path,
+            cap_provider=self._knowledge_cap_mib,
+            rules_dir=self._custom_import_rules_dir(),
+            work_dir=self._custom_import_work_dir(),
+        )
+        return AiAssistServices(
+            local_models=manager,
+            knowledge=knowledge,
+            custom_import=flow,
+            # Answers with the model loaded by Settings > AI assistant > Start, from the docs
+            # index and the open project's read-only tools; lists passages until then.
+            chat=AssistantChatBackend(
+                manager,
+                knowledge=knowledge,
+                registry=build_default_registry(),
+                tool_context_provider=lambda project_id: ToolContext(
+                    engine=self.engine, project_id=project_id, knowledge=knowledge
+                ),
+                fallback=EchoChatBackend(),
+            ),
+        )
+
+    def _external_mcp_server(self) -> McpServer | None:
+        """MCP server for outside tools: read-only tools on the project open in the app."""
+        services = self.ai_assist.services
+        if services is None:
+            return None
+        knowledge = services.knowledge
+
+        def context() -> ToolContext | None:
+            # Read on every call, so the tools follow the project the user opens.
+            if self.ai_assist.services is None:
+                return None
+            project_id = str(getattr(self.state, "active_project_id", "") or "")
+            if not project_id:
+                return None
+            return ToolContext(engine=self.engine, project_id=project_id, knowledge=knowledge)
+
+        return McpServer(
+            build_default_registry(), context, reuse_context=False, instructions=APP_INSTRUCTIONS
+        )
+
+    def _prepare_assistant_index(self) -> None:
+        """Once the model is ready, build or open the docs index in the background.
+
+        Otherwise the first question waits for it (about 12 s with the search model).
+        """
+        services = self.ai_assist.services
+        knowledge = getattr(services, "knowledge", None) if services is not None else None
+        settings_vm = getattr(self, "settings_vm", None)
+        if knowledge is None or settings_vm is None:
+            return
+        if str(dict(settings_vm.assistantRun or {}).get("state", "")) != "ready":
+            return
+
+        def build() -> None:
+            try:
+                knowledge.ensure_index()
+            except Exception as exc:  # noqa: BLE001 - the first question retries
+                log_event("agent.index_prepare_failed", "Docs index preparation failed", level="WARNING", error=str(exc))
+
+        threading.Thread(target=build, name="knowledge-index", daemon=True).start()
+
+    def set_ai_assist_enabled(self, enabled: bool) -> None:
+        """Settings switch: takes effect at once; the choice is saved by the Settings view model."""
+        self.ai_assist.set_enabled(bool(enabled))
+
+    def _on_ai_assist_changed(self, enabled: bool) -> None:
+        services = self.ai_assist.services
+        new_project_vm = self.project_workspace.overview_page.vm
+        old_vm = self.custom_import_vm
+        if services is None:
+            new_project_vm.set_custom_import(None)
+            self.custom_import_vm = None
+            if old_vm is not None:
+                try:
+                    old_vm.devicesUpdated.disconnect(self._on_custom_devices_updated)
+                except (RuntimeError, TypeError):
+                    pass
+                old_vm.cancel()
+                old_vm.deleteLater()
+        elif old_vm is None:
+            # The wizard and the saved-device cards of the New Project form share one view model.
+            vm = CustomImportViewModel(
+                services.custom_import,
+                frame_grabber=make_spot_frame_grabber(),
+                work_dir=self._custom_import_work_dir(),
+            )
+            vm.devicesUpdated.connect(self._on_custom_devices_updated)
+            self.custom_import_vm = vm
+            new_project_vm.set_custom_import(vm)
+        self._on_custom_devices_updated()
+        settings_vm = getattr(self, "settings_vm", None)
+        if settings_vm is not None:
+            settings_vm.set_ai_assist_state(bool(enabled))
+        external_mcp = getattr(self, "external_mcp", None)
+        if external_mcp is not None:
+            external_mcp.set_ai_enabled(bool(enabled))
+
+    def _custom_import_rules_dir(self) -> Path:
+        """Saved custom device rules: a folder under the same download root as the LLM models."""
+        custom = str(getattr(self.app_preferences.model_import, "download_root", "") or "")
+        root, _ = resolve_default_download_root(custom_root=custom or None)
+        return root / "custom_adapters"
+
+    def _custom_import_work_dir(self) -> Path:
+        """Scratch folder for trial conversions. Follows the process temp policy (dev_env sets TEMP to TMP)."""
+        import tempfile
+
+        return Path(tempfile.gettempdir()) / "hmet_custom_import_work"
+
+    def _custom_import_chat_model_path(self) -> Path | None:
+        """Installed chat model: the catalogue pick for this hardware, else the first installed one."""
+        from hmet_analyzer.application.services.hardware_info_service import (
+            hardware_cache_path,
+            load_hardware_snapshot_cache,
+        )
+
+        port = getattr(self, "model_import_port", None)
+        if port is None:
+            return None
+        catalog = list(load_llm_catalog())
+        snapshot = load_hardware_snapshot_cache(hardware_cache_path(self.workspace_root))
+        keys: list[str] = []
+        settings_vm = getattr(self, "settings_vm", None)
+        chosen = settings_vm.assistant_chat_model_key() if settings_vm is not None else ""
+        if chosen:
+            keys.append(str(chosen))  # the model chosen in Settings comes first
+        try:
+            rec = port.recommend_llm(
+                catalog,
+                cuda_available=bool(getattr(snapshot, "cuda_available", False)),
+                vram_total_mib=getattr(snapshot, "gpu_vram_total_mib", None),
+                ram_total_gib=getattr(snapshot, "ram_total_gib", None),
+                free_disk_bytes=None,
+                cap_mib=int(self._knowledge_cap_mib()),
+            )
+            if getattr(rec, "chat_model_key", None):
+                keys.append(str(rec.chat_model_key))
+        except Exception as exc:  # noqa: BLE001 - a failed recommendation falls back to catalogue order
+            log_event("agent.custom_import_recommend_failed", "Chat model recommendation failed", level="WARNING", error=str(exc))
+        keys += [str(entry.key) for entry in catalog if getattr(entry, "role", "") == "chat"]
+        by_key = {str(entry.key): entry for entry in catalog}
+        for key in dict.fromkeys(keys):
+            entry = by_key.get(key)
+            if entry is None or getattr(entry, "role", "") != "chat":
+                continue
+            path = self._custom_import_llm_file(port, entry)
+            if path is not None:
+                return path
+        return None
+
+    def _custom_import_llm_file(self, port, entry) -> Path | None:
+        """Installed LLM file: the linked file, else the download folder when its size matches."""
+        links = dict(getattr(self.app_preferences.model_import, "links", None) or {})
+        link = links.get(f"llm:{entry.key}")
+        linked = str(getattr(link, "path", "") or "").strip() if link else ""
+        if linked and Path(linked).is_file():
+            return Path(linked)
+        custom = str(getattr(self.app_preferences.model_import, "download_root", "") or "")
+        try:
+            root, _ = resolve_default_download_root(custom_root=custom or None)
+            dest = Path(port.resolve_model_destination(llm_asset_entry(entry, "huggingface"), str(root)))
+        except (OSError, ValueError):
+            return None
+        if dest.is_file() and dest.stat().st_size == int(entry.size_bytes):
+            return dest
+        return None
+
+    def _llama_server_exe(self) -> Path | None:
+        """Path to llama-server.exe when the llama.cpp runtime is installed, else None."""
+        port = getattr(self, "model_import_port", None)
+        if port is None:
+            return None
+        try:
+            link = dict(self.app_preferences.model_import.third_party_links or {}).get("llama_cpp")
+            linked = str(getattr(link, "path", "") or "").strip() or None
+            revision = str(getattr(link, "revision", "") or "").strip()
+            entry = port.get_third_party_source("llama_cpp", revision=revision)
+            status = port.check_third_party_status(entry, linked_root=linked)
+        except Exception as exc:  # noqa: BLE001 - a missing runtime is a normal state here
+            log_event("agent.runtime_check_failed", "llama.cpp runtime check failed", level="WARNING", error=str(exc))
+            return None
+        if not getattr(status, "present", False) or getattr(status, "resolved_path", None) is None:
+            return None
+        return Path(status.resolved_path) / "llama-server.exe"
 
     def _third_party_link_overrides(self, prefs=None) -> dict[str, str]:
         """Project saved third-party GitHub source links to component -> dir."""
@@ -1185,6 +1535,13 @@ class ApplicationBootstrap(
         download_queue = getattr(self, "download_queue", None)
         if download_queue is not None:
             download_queue.shutdown()
+        # Stops the local model servers (if any) so no llama-server outlives the app.
+        external_mcp = getattr(self, "external_mcp", None)
+        if external_mcp is not None:
+            external_mcp.shutdown()
+        ai_assist = getattr(self, "ai_assist", None)
+        if ai_assist is not None:
+            ai_assist.shutdown()
         success = self.task_runner.shutdown(timeout_ms=timeout_ms)
         signal_audit = getattr(self, "_signal_audit", None)
         if signal_audit is not None:

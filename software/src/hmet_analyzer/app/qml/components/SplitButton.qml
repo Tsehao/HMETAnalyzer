@@ -13,6 +13,8 @@ Item {
     // Gallery hooks
     property bool forceHover: false
     property bool forceChevronHover: false
+    // Menu row under the pointer (-1: none); the MenuHighlight block follows it.
+    property int _highlighted: -1
     property bool forcePressed: false
     property bool forceFocus: false
 
@@ -155,11 +157,30 @@ Item {
         gap: 4
         width: Math.max(220, root.width)
 
+        onClosed: root._highlighted = -1
+
+        // One hover block behind the rows (M7): it slides from row to row and fades out when the
+        // pointer leaves the list or the menu closes.
+        MenuHighlight {
+            objectName: "splitMenuHighlight"
+            x: menuRows.x
+            width: menuRows.width
+            transform: Translate { y: menuRows.y }
+            target: (menu.opened && root._highlighted >= 0 && root._highlighted < menuRepeater.count)
+                    ? menuRepeater.itemAt(root._highlighted) : null
+        }
+
         Column {
+            id: menuRows
             width: parent.width
-            spacing: 0  // no gaps: the hover box must not blink between rows
+            spacing: 0  // no gaps: the hover block must not leave the list between rows
+
+            HoverHandler {
+                onHoveredChanged: if (!hovered) root._highlighted = -1
+            }
 
             Repeater {
+                id: menuRepeater
                 model: root.menuItems
                 delegate: Rectangle {
                     id: row
@@ -169,9 +190,11 @@ Item {
                     width: parent.width
                     height: 32
                     radius: Theme.rSm
-                    color: rowHover.hovered ? Theme.bgHover : "transparent"
+                    color: "transparent"
 
-                    HoverHandler { id: rowHover }
+                    HoverHandler {
+                        onHoveredChanged: if (hovered && menu.opened) root._highlighted = row.index
+                    }
                     TapHandler {
                         onTapped: {
                             menu.close()

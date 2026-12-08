@@ -1023,10 +1023,23 @@ class MindLinkFieldReader:
         )
 
 
+class CustomCanonicalFieldReader(SolGlassesFieldReader):
+    """Reader for custom-rule imports.
+
+    The staged canonical gaze file already carries only the Sol-style core
+    columns, so there is no vendor join and no vendor fields to fill.
+    """
+
+    vendor_enabled = False
+    provides_vendor_fields = False
+
+
 def get_field_reader(adapter_id: str, source_dir: Optional[Path] = None) -> GazeFieldReader:
     """Return the field reader for an adapter id; Sol Glasses is the default."""
     if adapter_id == "ais_class4":
         return AisClass4FieldReader(source_dir)
     if adapter_id == "mindlink":
         return MindLinkFieldReader(source_dir)
+    if adapter_id.startswith("custom_"):
+        return CustomCanonicalFieldReader()
     return SolGlassesFieldReader()

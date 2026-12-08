@@ -218,7 +218,7 @@ Item {
         opacity: guide.active ? 1 : 0
         visible: opacity > 0
         Behavior on opacity {
-            NumberAnimation { duration: Theme.dur(Theme.motion.page); easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.fade(Theme.motion.page); easing.type: Easing.OutCubic }
         }
 
         // Blocks the page underneath while the tour is up.
@@ -245,7 +245,7 @@ Item {
             opacity: guide.transitioning ? 0 : (root.confirmOpen ? 0.25 : 1)
             Behavior on opacity {
                 NumberAnimation {
-                    duration: guide.transitioning ? Theme.dur(Theme.motion.fast) : Theme.dur(Theme.motion.base)
+                    duration: guide.transitioning ? Theme.fade(Theme.motion.fast) : Theme.fade(Theme.motion.base)
                     easing.type: Easing.OutCubic
                 }
             }
@@ -440,7 +440,7 @@ Item {
             opacity: root.confirmOpen ? 1 : 0
             visible: opacity > 0
             Behavior on opacity {
-                NumberAnimation { duration: Theme.dur(Theme.motion.fast); easing.type: Easing.OutCubic }
+                NumberAnimation { duration: Theme.fade(Theme.motion.fast); easing.type: Easing.OutCubic }
             }
             radius: Theme.rLg
             color: Theme.bgSurface

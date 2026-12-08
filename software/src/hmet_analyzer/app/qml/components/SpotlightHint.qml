@@ -108,7 +108,7 @@ Item {
     visible: opacity > 0
     opacity: shown ? 1 : 0
     Behavior on opacity {
-        NumberAnimation { duration: Theme.dur(Theme.motion.page); easing.type: Easing.OutCubic }
+        NumberAnimation { duration: Theme.fade(Theme.motion.page); easing.type: Easing.OutCubic }
     }
 
     // Blocks the page underneath while the hint is up.
@@ -135,7 +135,7 @@ Item {
         opacity: root.transitioning ? 0 : 1
         Behavior on opacity {
             NumberAnimation {
-                duration: root.transitioning ? Theme.dur(Theme.motion.fast) : Theme.dur(Theme.motion.base)
+                duration: root.transitioning ? Theme.fade(Theme.motion.fast) : Theme.fade(Theme.motion.base)
                 easing.type: Easing.OutCubic
             }
         }

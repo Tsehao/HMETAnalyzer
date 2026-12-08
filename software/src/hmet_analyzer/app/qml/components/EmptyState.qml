@@ -29,7 +29,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 40
                 height: 40
-                radius: 20
+                radius: height / 2
                 color: Theme.bgSubtle
                 Icon {
                     anchors.centerIn: parent

@@ -8,26 +8,36 @@ infrastructure boundary (see ``engine_factory``).
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from headgaze_v01.api.model_assets import (
+    DEFAULT_LLM_VRAM_CAP_MIB,
     AssetVerifyStatus,
     DownloadProgress,
     DownloadResult,
+    LlmHardware,
+    LlmModelEntry,
+    LlmRecommendation,
     ModelAssetEntry,
+    NetworkDiagnosis,
     PytorchBuildChoice,
     ScanReport,
     ThirdPartySourceEntry,
     ThirdPartySourceStatus,
     check_third_party_status,
+    choose_llm_source,
     download_file,
     download_third_party_source,
     get_third_party_source,
     list_third_party_sources,
     load_import_catalog,
+    load_llm_catalog,
+    llm_asset_entry,
     probe_directory_writable,
     pytorch_build_choice,
+    recommend_llm,
     resolve_default_download_root,
+    run_network_check,
     scan_folder,
     verify_file,
 )
@@ -61,6 +71,37 @@ class V01ModelImportAdapter:
         return check_third_party_status(
             entry, linked_root=linked_root, base_root=base_root
         )
+
+    def run_network_check(self) -> NetworkDiagnosis:
+        return run_network_check()
+
+    def load_llm_catalog(self) -> tuple[LlmModelEntry, ...]:
+        return load_llm_catalog()
+
+    def recommend_llm(
+        self,
+        catalog: Sequence[LlmModelEntry],
+        *,
+        cuda_available: bool,
+        vram_total_mib: int | None,
+        ram_total_gib: float | None,
+        free_disk_bytes: int | None,
+        cap_mib: int = DEFAULT_LLM_VRAM_CAP_MIB,
+    ) -> LlmRecommendation:
+        """Plain values in, so the UI layer never builds Core types."""
+        hw = LlmHardware(
+            cuda_available=bool(cuda_available),
+            vram_total_mib=vram_total_mib,
+            ram_total_gib=ram_total_gib,
+            free_disk_bytes=free_disk_bytes,
+        )
+        return recommend_llm(hw, catalog, cap_mib=cap_mib)
+
+    def llm_asset_entry(self, entry: LlmModelEntry, source: str) -> ModelAssetEntry:
+        return llm_asset_entry(entry, source)
+
+    def choose_llm_source(self, reachable: Mapping[str, bool]) -> str:
+        return choose_llm_source(reachable)
 
     def default_download_root(self, custom_root: str = "") -> tuple[str, str]:
         root, mode = resolve_default_download_root(custom_root=custom_root or None)

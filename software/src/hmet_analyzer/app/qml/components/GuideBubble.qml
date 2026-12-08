@@ -65,7 +65,7 @@ Item {
                 Layout.preferredHeight: 22
                 Layout.preferredWidth: stageText.implicitWidth + 2 * Theme.sp2
                 Layout.maximumWidth: content.width
-                radius: 11
+                radius: height / 2
                 color: Theme.primarySubtle
                 Text {
                     id: stageText

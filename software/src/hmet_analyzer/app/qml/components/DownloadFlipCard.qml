@@ -143,7 +143,7 @@ Item {
                 y: 12
                 width: 18
                 height: 18
-                radius: 5
+                radius: Theme.rXs
                 color: Theme.bgSurface
                 border.width: 1.5
                 border.color: hover.hovered ? Theme.textSecondary : Theme.borderStrong
@@ -215,7 +215,7 @@ Item {
                 y: 12
                 width: 18
                 height: 18
-                radius: 5
+                radius: Theme.rXs
                 color: Theme.textOnPrimary
                 CheckMark {
                     id: tick

@@ -34,6 +34,11 @@ class Config:
     # re-resolves or renames anything.
     scene_video_path: Optional[Path] = None
     action_video_path: Optional[Path] = None
+    # IMU table chosen by the recording's stream binding. Used only when
+    # ``imu_path_explicit`` is True; then ``None`` means "no IMU" (unbound or
+    # broken). False keeps the legacy imu.csv lookup.
+    imu_path: Optional[Path] = None
+    imu_path_explicit: bool = False
     # Exact scene-frame lookup explicitly selected by motion-DTW. The service
     # snapshots the declared CSV into this immutable transfer run; absent
     # means a historical alignment that retains affine compatibility.

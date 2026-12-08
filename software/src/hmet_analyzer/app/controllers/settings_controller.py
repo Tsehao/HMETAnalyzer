@@ -422,6 +422,87 @@ class SettingsController(QObject):
         self._publish()
         self.model_import_changed.emit()
 
+    def set_model_assistant_settings(
+        self,
+        *,
+        llm_vram_cap_mib: int | None = None,
+        llm_download_source: str | None = None,
+        llm_chat_model: str | None = None,
+        llm_load_embedding: bool | None = None,
+        llm_ctx_tokens: int | None = None,
+    ) -> None:
+        """Save the AI assistant choices (graphics memory limit, download site, models to load,
+        context size) straight to the committed preferences."""
+        changes: dict[str, Any] = {}
+        if llm_chat_model is not None:
+            changes["llm_chat_model"] = str(llm_chat_model)
+        if llm_load_embedding is not None:
+            changes["llm_load_embedding"] = bool(llm_load_embedding)
+        if llm_ctx_tokens is not None:
+            changes["llm_ctx_tokens"] = int(llm_ctx_tokens)
+        if llm_vram_cap_mib is not None:
+            changes["llm_vram_cap_mib"] = int(llm_vram_cap_mib)
+        if llm_download_source is not None:
+            changes["llm_download_source"] = str(llm_download_source)
+        if not changes:
+            return
+        self._persist_model_import_change(update_fn=lambda mi: replace(mi, **changes))
+
+    def external_mcp_settings(self) -> dict[str, Any]:
+        general = self._committed.general
+        return {
+            "enabled": bool(general.external_mcp_enabled),
+            "port": int(general.external_mcp_port),
+            "key": str(general.external_mcp_key),
+        }
+
+    def set_external_mcp(
+        self, *, enabled: bool | None = None, port: int | None = None, key: str | None = None
+    ) -> bool:
+        """Save the external connection settings at once (like the AI assist switch)."""
+        changes: dict[str, Any] = {}
+        if enabled is not None:
+            changes["external_mcp_enabled"] = bool(enabled)
+        if port is not None:
+            changes["external_mcp_port"] = int(port)
+        if key is not None:
+            changes["external_mcp_key"] = str(key)
+        if not changes:
+            return True
+        next_committed = normalize_preferences(
+            replace(self._committed, general=replace(self._committed.general, **changes))
+        )
+        saved, error = self._service.save_or_keep(next_committed)
+        self._draft = normalize_preferences(replace(self._draft, general=replace(self._draft.general, **changes)))
+        if saved is None:
+            self.save_failed.emit(error or self.tr("Saving the external connection settings failed"))
+            self._publish()
+            return False
+        self._committed = saved
+        self._publish()
+        return True
+
+    def set_ai_assist_enabled(self, enabled: bool) -> bool:
+        """Save the AI assist switch straight to the committed preferences (it takes effect at once).
+
+        Other unsaved draft changes stay in the draft. Returns False when saving failed.
+        """
+        value = bool(enabled)
+        next_committed = normalize_preferences(
+            replace(self._committed, general=replace(self._committed.general, ai_assist_enabled=value))
+        )
+        saved, error = self._service.save_or_keep(next_committed)
+        self._draft = normalize_preferences(
+            replace(self._draft, general=replace(self._draft.general, ai_assist_enabled=value))
+        )
+        if saved is None:
+            self.save_failed.emit(error or self.tr("Saving the AI assist switch failed"))
+            self._publish()
+            return False
+        self._committed = saved
+        self._publish()
+        return True
+
     def cancel_active_download(self) -> bool:
         """Signal any active model or library download to stop."""
         if self._download_cancel_event is None or not self._active_download_key:

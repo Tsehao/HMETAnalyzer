@@ -65,6 +65,13 @@ AOI_DEFAULT_MATCHED_MARGIN_MINIMUM = 0.06
 _SUPPORTED_DECODE_MODES = {"auto", "software_only"}
 _SUPPORTED_LANGUAGES = {"zh_CN", "en"}
 _SUPPORTED_COVERAGE_MODES = {"slow", "medium", "fast"}
+# Keep in sync with app.qml.motion_preference.MOTION_MODES.
+_SUPPORTED_MOTION_MODES = {"system", "reduce", "full"}
+
+
+def normalize_motion_mode(value) -> str:
+    text = str(value or "").strip().lower()
+    return text if text in _SUPPORTED_MOTION_MODES else "system"
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,17 @@ class GeneralPreferences:
     # Values are AppLanguage.value ("zh_CN" / "en").
     ui_language: str = "zh_CN"
     gps_basemap_root: str = ""
+    # "system" follows the Windows animation setting; "reduce" / "full" override it.
+    motion_mode: str = "system"
+    # AI assist master switch (top-bar chat, assisted custom import, local model, docs search).
+    # Off by default: the app then has no AI entry points and creates no AI services.
+    ai_assist_enabled: bool = False
+    # Outside AI tools over local HTTP MCP (Settings > AI assistant > External connection).
+    # Off by default; runs only while AI assist is on. Port 0 = not chosen yet. The access
+    # key is made on first use and kept, so a client's saved configuration stays valid.
+    external_mcp_enabled: bool = False
+    external_mcp_port: int = 0
+    external_mcp_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -124,6 +142,11 @@ class ResourcePreferences:
 # Kept inside the outer payload schema v1: the group is additive and old
 # payloads without it deserialize to empty links.
 MODEL_IMPORT_LINKS_SCHEMA_VERSION = 1
+DEFAULT_LLM_VRAM_CAP_MIB_PREF = 3072
+LLM_VRAM_CAP_MIB_MAX = 65536
+LLM_DOWNLOAD_SOURCES = ("auto", "huggingface", "modelscope")
+LLM_CTX_TOKEN_CHOICES = (2048, 4096, 8192, 16384, 32768)
+DEFAULT_LLM_CTX_TOKENS = 8192
 
 
 @dataclass(frozen=True)
@@ -152,6 +175,14 @@ class ModelImportPreferences:
     links: dict[str, ModelImportLink] = field(default_factory=dict)
     download_root: str = ""
     third_party_links: dict[str, ThirdPartySourceLink] = field(default_factory=dict)
+    # AI assistant: graphics memory limit for the local model (MiB) and download site.
+    llm_vram_cap_mib: int = DEFAULT_LLM_VRAM_CAP_MIB_PREF
+    llm_download_source: str = "auto"
+    # Models the Start button loads: chat model key ("" = the recommended one), whether the
+    # docs search (embedding) model is loaded too, and the chat context size in tokens.
+    llm_chat_model: str = ""
+    llm_load_embedding: bool = True
+    llm_ctx_tokens: int = DEFAULT_LLM_CTX_TOKENS
 
 
 @dataclass(frozen=True)
@@ -207,6 +238,29 @@ class PreferenceValidationResult:
 # ---------------------------------------------------------------------------
 # Normalization + validation
 # ---------------------------------------------------------------------------
+
+
+def _as_int(value: object, fallback: int) -> int:
+    try:
+        return int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return fallback
+
+
+def _normalize_port(value: object) -> int:
+    """0 (not chosen) or an unprivileged TCP port."""
+    number = _as_int(value, 0)
+    return number if 1024 <= number <= 65535 else 0
+
+
+def _normalize_llm_source(value: object) -> str:
+    clean = str(value or "").strip().lower()
+    return clean if clean in LLM_DOWNLOAD_SOURCES else "auto"
+
+
+def _normalize_llm_ctx(value: object) -> int:
+    number = _as_int(value, DEFAULT_LLM_CTX_TOKENS)
+    return number if number in LLM_CTX_TOKEN_CHOICES else DEFAULT_LLM_CTX_TOKENS
 
 
 def _normalize_optional_directory(value: str) -> str:
@@ -287,6 +341,11 @@ def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
         export_root=_normalize_optional_directory(prefs.general.export_root),
         gps_basemap_root=_normalize_optional_directory(prefs.general.gps_basemap_root),
         ui_language=str(prefs.general.ui_language or "zh_CN").strip(),
+        motion_mode=normalize_motion_mode(prefs.general.motion_mode),
+        ai_assist_enabled=bool(prefs.general.ai_assist_enabled),
+        external_mcp_enabled=bool(prefs.general.external_mcp_enabled),
+        external_mcp_port=_normalize_port(prefs.general.external_mcp_port),
+        external_mcp_key=str(prefs.general.external_mcp_key or "").strip(),
     )
     label = str(prefs.video.external_video_label or "").strip()
     video = replace(
@@ -343,6 +402,11 @@ def normalize_preferences(prefs: AppPreferences) -> AppPreferences:
             getattr(prefs.model_import, "download_root", "")
         ),
         third_party_links=third_party_links,
+        llm_vram_cap_mib=min(LLM_VRAM_CAP_MIB_MAX, max(0, _as_int(getattr(prefs.model_import, "llm_vram_cap_mib", DEFAULT_LLM_VRAM_CAP_MIB_PREF), DEFAULT_LLM_VRAM_CAP_MIB_PREF))),
+        llm_download_source=_normalize_llm_source(getattr(prefs.model_import, "llm_download_source", "auto")),
+        llm_chat_model=str(getattr(prefs.model_import, "llm_chat_model", "") or "").strip(),
+        llm_load_embedding=getattr(prefs.model_import, "llm_load_embedding", True) is not False,
+        llm_ctx_tokens=_normalize_llm_ctx(getattr(prefs.model_import, "llm_ctx_tokens", DEFAULT_LLM_CTX_TOKENS)),
     )
     return replace(
         prefs,
@@ -491,6 +555,22 @@ def validate_preferences(prefs: AppPreferences) -> PreferenceValidationResult:
                     message=QCoreApplication.translate("GeneralPreferences", "A model link must be an absolute path (current value: {path})").format(path=path),
                 )
             )
+
+    cap = getattr(prefs.model_import, "llm_vram_cap_mib", DEFAULT_LLM_VRAM_CAP_MIB_PREF)
+    if not isinstance(cap, int) or not 0 <= cap <= LLM_VRAM_CAP_MIB_MAX:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="model_import.llm_vram_cap_mib",
+                message=QCoreApplication.translate("GeneralPreferences", "The model graphics memory limit must be between 0 and 65536 MiB"),
+            )
+        )
+    if getattr(prefs.model_import, "llm_download_source", "auto") not in LLM_DOWNLOAD_SOURCES:
+        issues.append(
+            PreferenceValidationIssue(
+                field_path="model_import.llm_download_source",
+                message=QCoreApplication.translate("GeneralPreferences", "The model download source must be auto, huggingface or modelscope"),
+            )
+        )
 
     _validate_optional_directory(
         issues,

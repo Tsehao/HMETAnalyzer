@@ -28,6 +28,7 @@ class NewProjectViewModel(PageViewModel):
 
     formChanged = Signal()
     validationChanged = Signal()
+    customImportChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -41,6 +42,44 @@ class NewProjectViewModel(PageViewModel):
         self._source_folder = ""
         self._analysis_folder = ""
         self._validation_text = ""
+        self._custom_import: QObject | None = None
+
+    # ------------------------------------------------------------------
+    # Custom devices (X1 wizard)
+    # ------------------------------------------------------------------
+    def set_custom_import(self, vm: QObject | None) -> None:
+        """Attach the "Add unsupported data" wizard; a saved device becomes the selected one."""
+        previous = self._custom_import
+        if vm is None and previous is not None:
+            # AI assist switched off: a selected custom device is gone from the list.
+            try:
+                saved = {str(d.get("id", "")) for d in (previous.property("devices") or [])}
+            except (RuntimeError, AttributeError, TypeError):
+                saved = set()
+            if self._adapter_id in saved:
+                self.adapterId = "sol_glasses"
+        if self._custom_import is not None:
+            try:
+                self._custom_import.deviceSaved.disconnect(self._on_custom_device_saved)
+                self._custom_import.deviceRemoved.disconnect(self._on_custom_device_removed)
+            except (RuntimeError, TypeError):
+                pass
+        self._custom_import = vm
+        if vm is not None:
+            vm.deviceSaved.connect(self._on_custom_device_saved)
+            vm.deviceRemoved.connect(self._on_custom_device_removed)
+        self.customImportChanged.emit()
+
+    def _on_custom_device_saved(self, adapter_id: str, _name: str) -> None:
+        self.adapterId = adapter_id
+
+    def _on_custom_device_removed(self, adapter_id: str) -> None:
+        if self._adapter_id == adapter_id:
+            self.adapterId = "sol_glasses"
+
+    @Property(QObject, notify=customImportChanged)
+    def customImport(self) -> QObject | None:
+        return self._custom_import
 
     # ------------------------------------------------------------------
     # Public methods matching ProjectOverviewPage

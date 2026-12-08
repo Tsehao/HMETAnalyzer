@@ -17,12 +17,14 @@ Switch 1.0 Switch.qml
 Checkbox 1.0 Checkbox.qml
 RadioCard 1.0 RadioCard.qml
 Segmented 1.0 Segmented.qml
+SelectionTrack 1.0 SelectionTrack.qml
 Chip 1.0 Chip.qml
 Badge 1.0 Badge.qml
 StatusDot 1.0 StatusDot.qml
 # Batch B - structure, navigation, feedback
 Card 1.0 Card.qml
 CollapsibleSection 1.0 CollapsibleSection.qml
+ContentReveal 1.0 ContentReveal.qml
 Tabs 1.0 Tabs.qml
 NavList 1.0 NavList.qml
 PageHost 1.0 PageHost.qml
@@ -44,6 +46,8 @@ TaskCentre 1.0 TaskCentre.qml
 TaskCentreList 1.0 TaskCentreList.qml
 Table 1.0 Table.qml
 RecordList 1.0 RecordList.qml
+KeyedListModel 1.0 KeyedListModel.qml
+KeyedColumn 1.0 KeyedColumn.qml
 KpiCard 1.0 KpiCard.qml
 CheckMark 1.0 CheckMark.qml
 # Batch D - media
@@ -65,7 +69,9 @@ GuideBubble 1.0 GuideBubble.qml
 SpotlightHint 1.0 SpotlightHint.qml
 GuardHint 1.0 GuardHint.qml
 # Motion upgrade (2026-11-29)
+MenuHighlight 1.0 MenuHighlight.qml
 OrbitLoader 1.0 OrbitLoader.qml
+ShaderOrbitLoader 1.0 ShaderOrbitLoader.qml
 PanelLoadingOverlay 1.0 PanelLoadingOverlay.qml
 InlineDeleteButton 1.0 InlineDeleteButton.qml
 DeleteBurst 1.0 DeleteBurst.qml
@@ -86,3 +92,4 @@ EpochModeSwitch 1.0 EpochModeSwitch.qml
 # Epoch pages: confirm removing a factor or level that is in use
 DesignRemovalDialog 1.0 DesignRemovalDialog.qml
 PillTabs 1.0 PillTabs.qml
+AiStar 1.0 AiStar.qml

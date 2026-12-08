@@ -108,6 +108,33 @@ ANALYSIS_PAGES: dict[str, AnalysisPage] = {
     "run-monitor": AnalysisPage.RUN_MONITOR,
 }
 _ANALYSIS_KEY_BY_PAGE: dict[int, str] = {int(page): key for key, page in ANALYSIS_PAGES.items()}
+
+
+def register_page_motion(bootstrap: object) -> None:
+    """Give each page host its sidebar position for the A4 page enter motion.
+
+    The Epoch pages also switch with horizontal pill tabs, so they form a group
+    that enters sideways between its own pages.
+    """
+    from hmet_analyzer.app.qml import page_motion
+
+    order = {key: float(i) for i, key in enumerate(LEAF_KEYS)}
+
+    def _register(host: object, key: str) -> None:
+        if host is not None and key in order:
+            group = "epoch" if PARENT_KEY.get(key) == "epoch" else ""
+            page_motion.register_page(host, order[key], group)
+
+    project_stack = getattr(getattr(bootstrap, "project_workspace", None), "stack", None)
+    if project_stack is not None:
+        for key, index in PROJECT_SUB_PAGES.items():
+            _register(project_stack.widget(index), key)
+    analysis_stack = getattr(getattr(bootstrap, "analysis_workspace", None), "stack", None)
+    if analysis_stack is not None:
+        for key, page in ANALYSIS_PAGES.items():
+            _register(analysis_stack.widget(int(page)), key)
+    # Statistics and export are steps of one page.
+    _register(getattr(bootstrap, "results_workspace", None), "statistics")
 _PROJECT_KEY_BY_PAGE: dict[int, str] = {index: key for key, index in PROJECT_SUB_PAGES.items()}
 PARENT_KEY: dict[str, str] = {
     "aoi-define": "aoi",
@@ -294,6 +321,10 @@ class ShellController(QObject):
     alertActionRequested = Signal()
     exportStateChanged = Signal()
     exportCurrentResultsRequested = Signal()
+    # AI assist (U1): the switch, the bubble's open state and whether its widget is shown.
+    aiEnabledChanged = Signal()
+    askOpenChanged = Signal()
+    askShownChanged = Signal()
     # Batch agreed in Settings: count plus global start point (ShellView animates it).
     downloadLaunchRequested = Signal(int, float, float)
     # Tooltip text + button rectangle in top-bar coordinates (empty text hides it).
@@ -345,9 +376,14 @@ class ShellController(QObject):
         self._app_version = _app_version_text()
         self._brand_icon_url = _brand_icon_url()
         self._download_queue: Any = None
+        self._network_hint_source: Any = None
         self._download_summary: dict[str, Any] = {}
         self._task_alert = False
         self._activity_running = 0
+        # AiAssistController of the app (None in tests and in builds without it).
+        self._ai_assist: Any = getattr(bootstrap, "ai_assist", None)
+        self._ask_open = False
+        self._ask_shown = False
 
         self._notice_timer = QTimer(self)
         self._notice_timer.setSingleShot(True)
@@ -381,6 +417,8 @@ class ShellController(QObject):
         bar.task_removed.connect(self._on_task_event)
         bootstrap.state.project_changed.connect(self._on_project_event)
         bootstrap.language_manager.language_changed.connect(self._on_language_changed)
+        if self._ai_assist is not None:
+            self._ai_assist.enabledChanged.connect(self._on_ai_enabled_changed)
 
     def _on_location_changed(self, *_args: object) -> None:
         self._refresh_current_key()
@@ -546,6 +584,17 @@ class ShellController(QObject):
             queue.changed.connect(self._refresh_tasks)
         self._refresh_tasks()
 
+    def set_network_hint_source(self, vm: Any) -> None:
+        """Attach the settings view-model whose network hint the task centre shows."""
+        if self._network_hint_source is vm:
+            return
+        if self._network_hint_source is not None:
+            self._network_hint_source.networkCheckChanged.disconnect(self._refresh_tasks)
+        self._network_hint_source = vm
+        if vm is not None:
+            vm.networkCheckChanged.connect(self._refresh_tasks)
+        self._refresh_tasks()
+
     def _download_task_rows(self) -> list[dict]:
         if self._download_queue is None:
             return []
@@ -634,6 +683,7 @@ class ShellController(QObject):
                 "canRetry": False,
                 "retryText": "",
                 "restartHint": "",
+                "networkHint": "",
             }
         active = bool(queue.active)
         total = len(items)
@@ -687,7 +737,11 @@ class ShellController(QObject):
             "canRetry": retry_possible,
             "retryText": self.tr("Retry unfinished items") if resumable > 0 else self.tr("Retry failed items"),
             "restartHint": self.tr("PyTorch is installed. Restart HMET to use it.") if (restarted and not active) else "",
+            "networkHint": self._network_hint_text() if not active else "",
         }
+
+    def _network_hint_text(self) -> str:
+        return str(getattr(self._network_hint_source, "networkHint", "") or "")
 
     def _compute_task_alert(self) -> bool:
         queue = self._download_queue
@@ -1050,6 +1104,55 @@ class ShellController(QObject):
         if self._notice:
             self._notice = ""
             self.noticeChanged.emit()
+
+    # ------------------------------------------------------------------
+    # AI assist: top-bar ask field and bubble
+    # ------------------------------------------------------------------
+    def _on_ai_enabled_changed(self, enabled: bool) -> None:
+        if not enabled:
+            self._set_ask_open(False)
+        self.aiEnabledChanged.emit()
+
+    @Property(bool, notify=aiEnabledChanged)
+    def aiEnabled(self) -> bool:
+        return bool(self._ai_assist is not None and self._ai_assist.enabled)
+
+    @Property(QObject, notify=aiEnabledChanged)
+    def ask(self) -> QObject | None:
+        """The conversation (AskViewModel) while AI assist is on, else None."""
+        if not self.aiEnabled:
+            return None
+        return getattr(self._ai_assist, "ask_vm", None)
+
+    @Property(bool, notify=askOpenChanged)
+    def askOpen(self) -> bool:
+        return self._ask_open
+
+    @Property(bool, notify=askShownChanged)
+    def askShown(self) -> bool:
+        """True while the bubble widget is on screen (opening, open or closing)."""
+        return self._ask_shown
+
+    @Slot()
+    def openAsk(self) -> None:
+        if self.aiEnabled:
+            self._set_ask_open(True)
+
+    @Slot()
+    def dismissAsk(self) -> None:
+        self._set_ask_open(False)
+
+    def set_ask_shown(self, shown: bool) -> None:
+        shown = bool(shown)
+        if shown != self._ask_shown:
+            self._ask_shown = shown
+            self.askShownChanged.emit()
+
+    def _set_ask_open(self, open_: bool) -> None:
+        open_ = bool(open_)
+        if open_ != self._ask_open:
+            self._ask_open = open_
+            self.askOpenChanged.emit()
 
     def _set_task_centre_open(self, open_: bool) -> None:
         if open_ != self._task_centre_open:

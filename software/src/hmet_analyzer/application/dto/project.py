@@ -125,6 +125,8 @@ class RecordingSourceCheckView:
     unreadable_files: tuple[str, ...]
     import_eligible: bool
     quick_fingerprint: str | None = None
+    # Optional data found under the device's usual names: (role, file name) pairs.
+    streams_found: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

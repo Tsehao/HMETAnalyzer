@@ -108,6 +108,8 @@ def _index_of(values: tuple[Any, ...], value: Any, default: int = 0) -> int:
 class SyncViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``SyncPreviewPage`` + ``Page10SyncSurface``."""
 
+    hold_notifies_when_hidden = True
+
     # --- Original SyncPreviewPage + Page10SyncSurface signals ---
     external_camera_changed = Signal(bool)
     external_camera_mapping_requested = Signal()
@@ -1364,6 +1366,8 @@ class SyncViewModel(PageViewModel):
 
     def _rebuild_trust_segments(self) -> None:
         """Show which scene spans the selected alignment actually verified."""
+        if self._defer_until_shown("trust_segments", self._rebuild_trust_segments):
+            return
         action = self._action()
         alignment = self._current_alignment_for_playback() if action is not None else None
         action_duration = int(getattr(action, "duration_us", 0) or 0) / 1_000_000.0

@@ -74,7 +74,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 17
                     width: verText.implicitWidth + 10
-                    radius: 4
+                    radius: Theme.rXs
                     color: Theme.bgSubtle
                     border.width: 1
                     border.color: Theme.borderDefault
@@ -130,7 +130,7 @@ Rectangle {
             id: avatar
             width: 28
             height: 28
-            radius: 6
+            radius: Theme.rSm
             color: Theme.primarySubtle
             anchors.verticalCenter: parent.verticalCenter
             x: 8

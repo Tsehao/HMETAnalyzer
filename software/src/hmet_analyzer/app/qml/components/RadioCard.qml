@@ -73,7 +73,7 @@ Item {
             Rectangle {
                 width: 16
                 height: 16
-                radius: 8
+                radius: height / 2
                 color: Theme.bgSurface
                 border.width: root.checked ? 5 : 1.5
                 border.color: root.checked ? Theme.primary : (root.hot ? Theme.primary : Theme.borderStrong)
@@ -116,7 +116,7 @@ Item {
         Rectangle {
             width: 16
             height: 16
-            radius: 8
+            radius: height / 2
             color: Theme.bgSurface
             border.width: root.checked ? 5 : 1.5
             border.color: root.checked ? Theme.primary : (root.hot ? Theme.primary : Theme.borderStrong)

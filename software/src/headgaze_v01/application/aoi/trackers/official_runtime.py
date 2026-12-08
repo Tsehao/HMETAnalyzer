@@ -18,6 +18,7 @@ import numpy as np
 
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.asset_paths import ensure_vendor_import_path
+from headgaze_v01.infrastructure.cuda_memory import notify_gpu_workload_starting
 from headgaze_v01.application.aoi.trackers.base import TrackedFrameResult
 from headgaze_v01.application.aoi.trackers.cutie_runtime_options import CutieRuntimeOptions
 
@@ -289,6 +290,8 @@ class OfficialCutieRuntimeProvider(_OfficialRuntimeBase):
         if options.device != "auto":
             requested_device = options.device
         self._device = select_device(requested_device)
+        if self._device.startswith("cuda"):
+            notify_gpu_workload_starting("cutie")
         config_dir = Path(next(iter(cutie.__path__))) / "config"
         try:
             GlobalHydra.instance().clear()
@@ -502,6 +505,8 @@ class OfficialXMemRuntimeProvider(_OfficialRuntimeBase):
 
         aoi_ids, mask_shape = self._assert_masks(initial_masks)
         self._device = select_device(self._requested_device)
+        if self._device.startswith("cuda"):
+            notify_gpu_workload_starting("xmem")
         config = {
             "mem_every": 5,
             "deep_update_every": -1,

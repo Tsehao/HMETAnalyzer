@@ -4,6 +4,38 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
+## [0.2.0-beta] - 2026-12-08
+
+This release includes the unreleased 0.1.8 and 0.1.9 work.
+
+### Added
+
+- **Local AI assistant (optional, off by default)**: Settings has an AI assistant section with a switch at the top. When the switch is on, you download the llama.cpp runtime and a chat model (Granite 4.2 3B, Gemma 4 E2B/E4B, Qwen3.5 4B or Nemotron 3.5 Bolt E4B), choose the context size and a graphics-memory limit, and press Start. Everything runs on this computer and nothing is uploaded. A model on the graphics card stops by itself when a sync or AOI job needs the memory.
+- **Ask HMET**: With the assistant on, the search field in the top bar becomes an ask field that opens into a conversation bubble. Answers stream in and cite numbered passages from the documents shipped with HMET. Questions about the open project ("how many recordings", "fixation count of the second recording") are answered from read-only project data. The assistant can open a page, or propose event detection, which starts only after you press Run on its card. It cannot change or delete project data. Without a running model, the bubble lists the matching passages.
+- **Bundled knowledge base**: Page guides, an error FAQ and eye-tracking topics (event detection, data quality, pupillometry, head-mounted recording, AOI metrics and reporting), in English and Chinese. The assistant searches them by keyword and, with the optional EmbeddingGemma 2 model, by meaning.
+- **External AI tools (MCP)**: Settings → AI assistant → External connection lets tools such as Claude Code or Codex read the open project while HMET runs. The connection is local only (127.0.0.1), needs an access key and is read-only. Copy buttons give ready-made settings.
+- **Custom import wizard**: Recordings from trackers without a built-in adapter (for example Pupil Labs or Tobii) can be imported with a saved rule. The wizard reads one sample folder, proposes the files, columns and units (with help from the local model when it runs; every answer is checked), test-converts the first 1,000 samples with spot-check frames, and saves the rule as a device you can reuse, edit or remove. Such imports are marked as not officially supported.
+- **Extra data per recording**: GPS, IMU, external events and an external video can be bound to a recording, replaced or removed on the project overview, one recording at a time or for many recordings with a file name rule. The import preview lists what each recording already has; a moved or changed file is reported instead of being used silently, and results that a new file would change are marked out of date first.
+- **Network check for downloads**: When a model download fails, a check tells whether the download sites can be reached from this computer.
+
+### Changed
+
+- **Pupil change in statistics**: `pupil_change_mean_mm` is replaced by `pupil_change_rate_mean_mm_s`, the mean rate of change in mm/s between neighbouring samples of the same eye mode. Pupil samples within ±20 ms of a blink are left out of all pupil measures. **Exported datasets use the new column name; rebuild datasets made with earlier versions** before comparing pupil values.
+- **Saccade measures**: Saccade amplitude and peak velocity are "not applicable" (`NO_SACCADE`) when a cell has no saccade, instead of being reported as missing input.
+- **First fixation latency**: Shown as "Time to first fixation (TTFF)"; it counts only fixations that start at or after the onset.
+- **Interface look**: Reviewed against Apple's Human Interface Guidelines. Secondary text is darker (about 4.8:1 contrast instead of 2.5:1) and warning text uses a darker amber. Boxes, tags and buttons have rounded corners throughout. Segmented controls have an outline and share the width evenly. Motion follows the system setting or the choice in Settings → Interface.
+- **Buttons**: Delete buttons on pages are outlined in red; a solid red button appears only in the delete confirmation. Buttons that move to another page are secondary; only a page's own main action is filled.
+- **AOI Review**: The low-confidence block is white with an amber caption instead of a filled colour.
+- **Recording list**: Names are shortened in the middle, so the recording number at the end stays visible, and the list is a little wider.
+- **Sync page**: Before an alignment is run, the inspector says what to do instead of staying empty.
+- **Overview**: Each data quality bar marks the 90% valid-sample line, and a legend explains the colours.
+- **Licence badges**: Only models with use or redistribution limits are marked amber.
+
+### Fixed
+
+- **Opening a project**: The loading card no longer freezes while the project loads. It is drawn in its own view, so the orbit keeps turning while the rest of the app prepares the pages. The app itself also pauses less while a project opens (longest pause about 0.3 s instead of 1.2–1.4 s): pages that are not on screen update when they are opened, the sidebar no longer rebuilds when a step status changes, and recording sizes are counted faster.
+- **Chinese interface**: Table headers and status words on the Recordings and Overview pages were shown in English. They are translated and follow a language switch.
+
 ## [0.1.7-beta] - 2026-12-04
 
 ### Fixed

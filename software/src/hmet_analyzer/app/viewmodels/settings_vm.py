@@ -5,11 +5,14 @@ from __future__ import annotations
 import importlib.metadata
 import platform
 import shutil
+import math
 import threading
 import uuid
+from time import monotonic as _monotonic
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import PySide6
@@ -19,7 +22,7 @@ from PySide6.QtWidgets import QFileDialog
 
 from hmet_analyzer.app.controllers.download_queue_controller import DownloadQueueItem
 from hmet_analyzer.app.i18n.language import normalize_language
-from hmet_analyzer.app.qml.engine import set_reduce_motion
+from hmet_analyzer.app.qml import motion_preference
 from hmet_analyzer.app.viewmodels import _download_catalogue as catalogue
 from hmet_analyzer.app.viewmodels._base import PageViewModel
 from hmet_analyzer.app.widgets.gps_map_tiles import managed_basemap_directory
@@ -45,6 +48,8 @@ from hmet_analyzer.application.dto.app_preferences import (
     SYNC_DEFAULT_MAST3R_PRECISION,
     SYNC_MAST3R_INPUT_SIZES,
     SYNC_MAST3R_PRECISIONS,
+    DEFAULT_LLM_CTX_TOKENS,
+    LLM_CTX_TOKEN_CHOICES,
 )
 from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
@@ -718,8 +723,106 @@ def _link_rows(links: Any) -> list[dict[str, str]]:
     return rows
 
 
+# Download failures that point at the network, a certificate or an HTTP error.
+_NETWORK_FAILURE_REASONS = frozenset({"network_error", "certificate_error", "http_error"})
+
+
+def _demo_network_diagnosis() -> Any:
+    """Sandbox stand-in for the Core network check (no network access)."""
+    rows = (
+        ("baidu", "www.baidu.com", "basic", "ok", 200, 80),
+        ("google", "www.google.com", "outside", "timeout", None, 8000),
+        ("github", "github.com", "download", "timeout", None, 8000),
+        ("github_objects", "objects.githubusercontent.com", "download", "timeout", None, 8000),
+        ("huggingface", "huggingface.co", "download", "dns_error", None, 120),
+        ("pytorch", "download.pytorch.org", "download", "timeout", None, 8000),
+        ("meta", "dl.fbaipublicfiles.com", "download", "timeout", None, 8000),
+    )
+    return SimpleNamespace(
+        code="outside_blocked",
+        results=tuple(
+            SimpleNamespace(
+                key=key, host=host, group=group, outcome=outcome,
+                status=status, elapsed_ms=elapsed,
+            )
+            for key, host, group, outcome, status, elapsed in rows
+        ),
+        proxy_detected=False,
+        clock_skew_s=None,
+        hosts=(),
+    )
+
+
+def _first_number(text: Any) -> float | None:
+    """First number in a probe value such as ``"24564 MiB / 21840 MiB"``."""
+    for token in str(text or "").replace(",", " ").split():
+        try:
+            return float(token)
+        except ValueError:
+            continue
+    return None
+
+
+def _demo_llm_catalog() -> list[SimpleNamespace]:
+    """Sandbox stand-in for the six catalogue models (names, sizes, licences, tiers and sources from LLM_MODEL_CATALOG.json)."""
+    both = ("huggingface", "modelscope")
+    rows = (
+        ("granite42_3b_q4_k_m", "chat", "Granite 4.2 3B", 3.7, "Q4_K_M", "Apache-2.0", 2244011552, ("light",), both),
+        ("gemma4_e2b_q4_0", "chat", "Gemma 4 E2B", 2.0, "Q4_0", "Apache-2.0", 2841481184, ("light",), both),
+        ("nemotron35_bolt_e4b_q4_k_m", "chat", "Nemotron 3.5 Bolt E4B", 4.0, "Q4_K_M", "OpenMDW-1.1", 6180446624, ("standard", "advanced"), ("huggingface",)),
+        ("gemma4_e4b_q4_0", "chat", "Gemma 4 E4B", 4.0, "Q4_0", "Apache-2.0", 4590807392, ("standard",), both),
+        ("qwen35_4b_q4_k_m", "chat", "Qwen3.5 4B", 4.0, "Q4_K_M", "Apache-2.0", 3032091584, ("standard",), both),
+        ("embeddinggemma2_q8_0", "embedding", "EmbeddingGemma 2", 0.3, "Q8_0", "Apache-2.0", 309855456, ("light", "standard", "advanced"), both),
+    )
+    return [
+        SimpleNamespace(
+            key=key, role=role, display_name=name, params_b=params, quant=quant,
+            license=lic, size_bytes=size, tiers=tiers, repo="", file="", sha256="",
+            license_url="", vram_full_mib=0, available_sources=sources,
+        )
+        for key, role, name, params, quant, lic, size, tiers, sources in rows
+    ]
+
+
+DEFAULT_ASSISTANT_CAP_MIB = 3072
+_ASSISTANT_CAP_RATIO = 0.3  # Core limits a local model to 30% of the card
+_ASSISTANT_CAP_STEP_MIB = 256
+_LLAMA_CPP_ID = "llama_cpp"
+_LOCAL_TEST_MESSAGES = [
+    {"role": "system", "content": "Answer in one short sentence."},
+    {"role": "user", "content": "What does an eye tracker measure?"},
+]
+
+
+def _idle_assistant_test() -> dict[str, Any]:
+    return {"busy": False, "modelKey": "", "ok": False, "title": "", "lines": [], "tone": "info"}
+
+
+def _cap_gb_text(cap_mib: int) -> str:
+    """Number of GB with one decimal, rounded half up (the same rule as the QML label). Unit added by the caller."""
+    return f"{math.floor(cap_mib / 1024 * 10 + 0.5) / 10:.1f}"
+
+
+def _demo_llm_recommendation(cuda: bool, vram_mib: int | None, cap_mib: int = DEFAULT_ASSISTANT_CAP_MIB) -> SimpleNamespace:
+    """Sandbox stand-in for the Core recommendation, using the same tier rule for the demo values."""
+    if cuda and vram_mib is not None and vram_mib >= 7600:
+        cap = min(int(cap_mib), int(vram_mib * 0.30))
+        return SimpleNamespace(
+            tier="standard", chat_model_key="nemotron35_bolt_e4b_q4_k_m",
+            embedding_model_key="embeddinggemma2_q8_0", vram_cap_mib=cap,
+            placement="gpu_partial", reasons=(),
+        )
+    return SimpleNamespace(
+        tier="light", chat_model_key="granite42_3b_q4_k_m",
+        embedding_model_key="embeddinggemma2_q8_0", vram_cap_mib=0,
+        placement="cpu", reasons=("no_gpu",) if not cuda else (),
+    )
+
+
 class SettingsViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``SettingsWorkspace``'s contract."""
+
+    hold_notifies_when_hidden = True
 
     back_requested = Signal()
 
@@ -748,6 +851,19 @@ class SettingsViewModel(PageViewModel):
     downloadProgressChanged = Signal()
     # Batch agreed: count plus the global start point for the fly-in animation.
     downloadLaunchRequested = Signal(int, float, float)
+    # Network check: background result -> GUI thread (diagnosis or None, error text).
+    _networkCheckDone = Signal(object, str)
+    networkCheckChanged = Signal()
+    # AI assistant: recommendation, model rows and the source choice.
+    assistantChanged = Signal()
+    aiAssistChanged = Signal()
+    # Worker -> GUI thread: raw result of the local model test (text is made on the GUI thread).
+    _assistantTestDone = Signal(object)
+    # Start/Stop of the assistant's models: state row, and the worker's raw result.
+    assistantRunChanged = Signal()
+    _assistantStartDone = Signal(object)
+    # Settings > AI assistant > External connection (its own view model, set by the app).
+    externalMcpChanged = Signal()
 
     SECTIONS = [
         {"key": "storage", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Storage"), "icon": "folder"},
@@ -757,6 +873,7 @@ class SettingsViewModel(PageViewModel):
         {"key": "aoi", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "AOI mapping defaults"), "icon": "target"},
         {"key": "hardware", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "GPU & hardware"), "icon": "cpu"},
         {"key": "models", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Model checkpoints"), "icon": "layers"},
+        {"key": "assistant", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "AI assistant"), "icon": "spark"},
         {"key": "feedback", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "Feedback"), "icon": "feedback"},
         {"key": "about", "label": QT_TRANSLATE_NOOP("SettingsViewModel", "About"), "icon": "info"},
     ]
@@ -776,6 +893,10 @@ class SettingsViewModel(PageViewModel):
         about_info_provider: Callable[[], dict[str, Any]] | None = None,
         download_queue: Any = None,
         consent_recorder: Callable[[dict[str, Any]], None] | None = None,
+        local_model_manager: Any = None,
+        local_model_manager_provider: Callable[[], Any] | None = None,
+        ai_assist_switch: Callable[[bool], None] | None = None,
+        ai_assist_running_work: Callable[[], list[str]] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -816,7 +937,8 @@ class SettingsViewModel(PageViewModel):
 
         # Interface — AppLanguage codes ("zh_CN" / "en"), same as the saved preference.
         self._language = normalize_language(getattr(language_manager, "language", None)).value
-        self._reduce_motion = False
+        # "system" / "reduce" / "full"; applied to every QML engine at once.
+        self._motion_mode = motion_preference.motion_mode()
 
         # Video decoding & external camera
         self._decode_mode = "auto"
@@ -872,6 +994,66 @@ class SettingsViewModel(PageViewModel):
         self._download_dialog_destination = ""
         self._download_dialog_free_text = ""
 
+        # Network check (Model checkpoints page and the task centre hint)
+        self._network_check_busy = False
+        self._network_check_result: dict[str, Any] = {}
+        self._network_hint = ""
+        self._network_auto = False
+        self._network_reachable: dict[str, bool] = {}
+        self._queue_was_active = False
+
+        # AI assistant (session state; the source choice is not saved)
+        self._hardware_report: Any = None
+        self._demo_hardware: tuple[bool, int, float] | None = None
+        self._llm_catalog_cache: list[Any] | None = None
+        self._assistant_source = "auto"
+        self._assistant_recommendation: dict[str, Any] = {}
+        self._assistant_models: list[dict[str, Any]] = []
+        self._assistant_source_text = ""
+        self._assistant_cap_mib = DEFAULT_ASSISTANT_CAP_MIB
+        self._assistant_cap_max = 0
+        self._assistant_runtime_row: dict[str, Any] = {}
+        self._assistant_test: dict[str, Any] = _idle_assistant_test()
+        self._demo_installed_llm: set[str] = set()
+        self._demo_runtime_installed = False
+        # Core picks the build by probing the GPU (a subprocess), so the entry is kept per revision.
+        self._llama_entry_cache: dict[str, Any] = {}
+        self._local_model_manager = local_model_manager
+        # The manager exists only while AI assist is on: the app passes a provider.
+        self._local_model_manager_provider = local_model_manager_provider
+        self._ai_assist_switch = ai_assist_switch
+        self._ai_assist_running_work = ai_assist_running_work
+        # Sandbox / tests without the app: the switch starts on so the AI pages can be seen.
+        self._ai_assist_enabled = ai_assist_switch is None
+        # Kinds of running AI work shown in the switch-off confirmation; empty = no dialog.
+        self._ai_assist_confirm_work: list[str] = []
+        # Models the Start button loads (saved) and the run state (session only):
+        # "stopped" | "loading" | "ready" | "failed".
+        self._assistant_chat_choice = ""  # "" = the recommended chat model
+        self._assistant_load_embedding = True
+        self._assistant_ctx_tokens = DEFAULT_LLM_CTX_TOKENS
+        self._assistant_rec_chat_key = ""
+        self._assistant_rec_embedding_key = ""
+        self._assistant_run_state = "stopped"
+        self._assistant_run_detail: dict[str, Any] = {}
+        self._assistant_run_reason = ""
+        self._assistant_run_note = ""
+        self._assistant_run_generation = 0
+        self._assistantStartDone.connect(
+            self._on_assistant_start_done, Qt.ConnectionType.QueuedConnection
+        )
+        # While ready, a light check notices a model that stopped on its own
+        # (process exited, or paused for a GPU task).
+        self._assistant_watch = QTimer(self)
+        self._assistant_watch.setInterval(3000)
+        self._assistant_watch.timeout.connect(self._check_assistant_running)
+        self._networkCheckDone.connect(
+            self._on_network_check_done, Qt.ConnectionType.QueuedConnection
+        )
+        self._assistantTestDone.connect(
+            self._on_assistant_test_done, Qt.ConnectionType.QueuedConnection
+        )
+
         # About
         self._citation_format = "apa"
         self._citation_copied = False
@@ -912,6 +1094,9 @@ class SettingsViewModel(PageViewModel):
         self._setup_timer.setInterval(300)
         self._setup_timer.timeout.connect(self._update_setup_context)
         self.modelsChanged.connect(self._setup_timer.start)
+        # Installed flags follow the links and files, so every models refresh recomputes the assistant.
+        self.modelsChanged.connect(self._refresh_assistant)
+        self._refresh_assistant()
         self._update_setup_context()
 
     def required_setup_missing(self) -> bool:
@@ -941,9 +1126,8 @@ class SettingsViewModel(PageViewModel):
             self.selectSection("models")
 
     def bind_engine(self, engine: Any) -> None:
+        # configure_engine() already registered the engine for the motion choice.
         self._qml_engine = engine
-        if engine is not None:
-            set_reduce_motion(engine, self._reduce_motion)
 
     def _default_hardware_items(self) -> list[dict[str, str]]:
         return [
@@ -969,6 +1153,10 @@ class SettingsViewModel(PageViewModel):
             self._language = normalize_language(
                 lang_raw, default=normalize_language(self._language)
             ).value
+            self._motion_mode = motion_preference.normalize_motion_mode(
+                getattr(gen, "motion_mode", "system")
+            )
+            motion_preference.set_motion_mode(self._motion_mode)
 
         vid = getattr(draft, "video", None)
         if vid is not None:
@@ -1032,6 +1220,14 @@ class SettingsViewModel(PageViewModel):
             self._download_root = str(
                 getattr(model_import, "download_root", "") or ""
             )
+            raw_cap = getattr(model_import, "llm_vram_cap_mib", None)
+            self._assistant_cap_mib = DEFAULT_ASSISTANT_CAP_MIB if raw_cap is None else int(raw_cap)
+            source = str(getattr(model_import, "llm_download_source", "auto") or "auto")
+            self._assistant_source = source if source in ("auto", "huggingface", "modelscope") else "auto"
+            self._assistant_chat_choice = str(getattr(model_import, "llm_chat_model", "") or "")
+            self._assistant_load_embedding = getattr(model_import, "llm_load_embedding", True) is not False
+            ctx = int(getattr(model_import, "llm_ctx_tokens", DEFAULT_LLM_CTX_TOKENS) or DEFAULT_LLM_CTX_TOKENS)
+            self._assistant_ctx_tokens = ctx if ctx in LLM_CTX_TOKEN_CHOICES else DEFAULT_LLM_CTX_TOKENS
             self.modelsChanged.emit()
 
         self.settingsChanged.emit()
@@ -1096,9 +1292,193 @@ class SettingsViewModel(PageViewModel):
     def _on_download_states_changed(self) -> None:
         self.downloadQueueChanged.emit()
         self.modelsChanged.emit()
+        active = self._queue_active()
+        if active and not self._queue_was_active:
+            # A new batch started: the previous batch's network hint no longer applies.
+            if self._network_hint:
+                self._network_hint = ""
+                self.networkCheckChanged.emit()
+        elif not active and self._queue_was_active:
+            if self._batch_hit_network_failure():
+                self._start_network_check(auto=True)
+        self._queue_was_active = active
+
+    def _batch_hit_network_failure(self) -> bool:
+        if self._download_queue is None:
+            return False
+        return any(
+            item.state == "failed" and item.reason in _NETWORK_FAILURE_REASONS
+            for item in self._download_queue.items()
+        )
 
     def _queue_active(self) -> bool:
         return bool(self._download_queue is not None and self._download_queue.active)
+
+    # ------------------------------------------------------------------
+    # Network check (diagnoses why outside download sites fail)
+    # ------------------------------------------------------------------
+    @Slot()
+    def runNetworkCheck(self) -> None:
+        self._start_network_check(auto=False)
+
+    def _start_network_check(self, *, auto: bool) -> None:
+        """Run the Core network check on a background thread; the result arrives via a signal."""
+        if self._network_check_busy:
+            return
+        self._network_check_busy = True
+        self._network_auto = auto
+        self.networkCheckChanged.emit()
+        check = getattr(self._model_import_port, "run_network_check", None)
+        if not callable(check):
+            # Sandbox: no Core is connected, so show a fixed demo diagnosis.
+            QTimer.singleShot(
+                1200, self, lambda: self._on_network_check_done(_demo_network_diagnosis(), "")
+            )
+            return
+
+        def work() -> None:
+            result: Any = None
+            error = ""
+            try:
+                result = check()
+            except Exception as exc:
+                error = str(exc) or type(exc).__name__
+            try:
+                self._networkCheckDone.emit(result, error)
+            except RuntimeError:
+                pass  # The page was closed while the check was running.
+
+        threading.Thread(target=work, name="hmet-network-check", daemon=True).start()
+
+    def _on_network_check_done(self, result: Any, error: str) -> None:
+        self._network_check_busy = False
+        if error or result is None:
+            view: dict[str, Any] = {
+                "code": "error",
+                "tone": "danger",
+                "title": self.tr("The network check could not run"),
+                "advice": error,
+                "rows": [],
+                "checkedAt": datetime.now().strftime("%H:%M"),
+                "mirrorHint": "",
+            }
+            self._network_reachable = {}
+        else:
+            view = self._network_result_view(result)
+            self._network_reachable = self._reachability(result)
+        self._network_check_result = view
+        if self._network_auto:
+            self._network_hint = f"{view['title']} {view['advice']}".strip()
+        self._network_auto = False
+        self.networkCheckChanged.emit()
+        self._refresh_assistant()
+
+    @staticmethod
+    def _reachability(result: Any) -> dict[str, bool]:
+        """Outcome per model download site (Hugging Face and ModelScope) from a network check."""
+        found: dict[str, bool] = {}
+        for item in getattr(result, "results", ()) or ():
+            key = str(getattr(item, "key", "") or "")
+            if key in ("huggingface", "modelscope"):
+                found[key] = str(getattr(item, "outcome", "") or "") == "ok"
+        return found
+
+    def _network_result_view(self, result: Any) -> dict[str, Any]:
+        code = str(getattr(result, "code", "") or "")
+        hosts = ", ".join(str(host) for host in (getattr(result, "hosts", ()) or ()))
+        title, advice = self._network_code_text(code, hosts)
+        reach = self._reachability(result)
+        mirror_hint = ""
+        if reach.get("modelscope") and not reach.get("huggingface"):
+            mirror_hint = self.tr("ModelScope can be reached, so AI models will download from ModelScope.")
+        if code == "all_ok":
+            tone = "success"
+        elif code in {"rate_limited", "host_unreachable"}:
+            tone = "warning"
+        else:
+            tone = "danger"
+        rows: list[dict[str, Any]] = []
+        for item in getattr(result, "results", ()) or ():
+            outcome = str(getattr(item, "outcome", "") or "")
+            ok = outcome == "ok"
+            if ok:
+                elapsed = int(getattr(item, "elapsed_ms", 0) or 0)
+                text = self.tr("Reachable · {ms} ms").format(ms=elapsed)
+            else:
+                text = self._network_outcome_text(outcome)
+            rows.append({"host": str(getattr(item, "host", "") or ""), "ok": ok, "text": text})
+        return {
+            "code": code,
+            "tone": tone,
+            "title": title,
+            "advice": advice,
+            "rows": rows,
+            "checkedAt": datetime.now().strftime("%H:%M"),
+            "mirrorHint": mirror_hint,
+        }
+
+    def _network_code_text(self, code: str, hosts: str) -> tuple[str, str]:
+        if code == "offline":
+            return (
+                self.tr("No network connection"),
+                self.tr("Check the cable or Wi-Fi. On a company network, ask the administrator whether outside access is blocked."),
+            )
+        if code == "clock_wrong":
+            return (
+                self.tr("The computer's clock is wrong"),
+                self.tr("Secure connections fail when the date or time is off. Turn on “Set time automatically” in Windows Settings, then retry."),
+            )
+        if code == "proxy_inspection":
+            return (
+                self.tr("The proxy is inspecting secure connections"),
+                self.tr("Ask the administrator to install the proxy's root certificate in Windows. HMET never turns certificate checks off."),
+            )
+        if code == "certificate_general":
+            return (
+                self.tr("Secure connections cannot be verified"),
+                self.tr("Check the system date and whether security software inspects HTTPS traffic, then retry."),
+            )
+        if code == "github_certificate":
+            return (
+                self.tr("GitHub's certificate cannot be verified"),
+                self.tr("This computer is missing a root certificate that GitHub uses. Run Windows Update; on a company computer, ask the administrator to install the missing root certificates."),
+            )
+        if code == "outside_blocked":
+            return (
+                self.tr("Outside websites cannot be reached"),
+                self.tr("Open github.com and huggingface.co in a browser. If they do not open, check your proxy or network settings. You can also download the files on another computer and link them with Scan folder…."),
+            )
+        if code == "rate_limited":
+            return (
+                self.tr("The server is limiting requests: {hosts}").format(hosts=hosts),
+                self.tr("Wait a few minutes, then retry."),
+            )
+        if code == "host_unreachable":
+            return (
+                self.tr("Some download sites cannot be reached: {hosts}").format(hosts=hosts),
+                self.tr("Open them in a browser to check. Retry later, or download the files on another computer and link them with Scan folder…."),
+            )
+        if code == "all_ok":
+            return (
+                self.tr("All download sites can be reached"),
+                self.tr("If a download still fails, open the log folder and send the latest download log to the developers."),
+            )
+        return self.tr("Network check finished"), ""
+
+    def _network_outcome_text(self, outcome: str) -> str:
+        if outcome == "dns_error":
+            return self.tr("Name lookup failed")
+        if outcome == "connect_error":
+            return self.tr("Connection failed")
+        if outcome == "timeout":
+            return self.tr("Timed out")
+        if outcome == "certificate_error":
+            return self.tr("Certificate check failed")
+        if outcome == "tls_error":
+            return self.tr("Secure connection failed")
+        if outcome == "proxy_error":
+            return self.tr("Proxy refused the connection")
+        return self.tr("Connection failed")
 
     def _download_busy(self) -> bool:
         """True while any download, scan or verify runs, or a batch is queued.
@@ -1230,6 +1610,7 @@ class SettingsViewModel(PageViewModel):
     def show_cached_hardware(self, report: Any) -> None:
         if report is None:
             return
+        self._hardware_report = report
         if hasattr(report, "cpu") and hasattr(report, "torch"):
             cuda_item = getattr(report, "cuda_runtime", None)
             gpu_item = getattr(report, "gpu", None)
@@ -1279,6 +1660,7 @@ class SettingsViewModel(PageViewModel):
             ]
         self.hardwareChanged.emit()
         self.aboutChanged.emit()
+        self._refresh_assistant()
 
     @staticmethod
     def _infer_gpu_tier(cuda_available: bool, mem_text: str) -> str:
@@ -1301,20 +1683,23 @@ class SettingsViewModel(PageViewModel):
         self,
         *,
         gpu_name: str = "NVIDIA GeForce RTX 4090",
-        vram_text: str = "24564 MiB / 21840 MiB",
+        vram_text: str = "8192 MiB / 6144 MiB",
         driver: str = "560.94",
         cuda_available: bool = True,
         torch_text: str = "2.5.1+cu121",
         ffmpeg_text: str = "ffmpeg 7.0.2 (PATH)",
         probed_at: str = "2026-11-18 10:15:00 UTC (Sandbox Demo)",
+        vram_mib: int = 8192,
+        ram_gib: float = 32.0,
     ) -> None:
         self._cuda_available = cuda_available
         self._gpu_tier = self._infer_gpu_tier(cuda_available, vram_text)
         self._hardware_summary = f"{gpu_name} · {vram_text}"
         self._hardware_probed_at = probed_at
+        self._demo_hardware = (bool(cuda_available), int(vram_mib), float(ram_gib))
         self._hardware_items = [
             {"label": "CPU", "value": platform.processor() or platform.machine() or "x86_64", "status": "ok", "detail": _platform_detail()},
-            {"label": self.tr("System RAM (Total / Free)"), "value": "64.00 GiB / 41.25 GiB", "status": "ok", "detail": self.tr("Dynamic snapshot")},
+            {"label": self.tr("System RAM (Total / Free)"), "value": f"{ram_gib:.2f} GiB / {ram_gib * 0.64:.2f} GiB", "status": "ok", "detail": self.tr("Dynamic snapshot")},
             {"label": "GPU", "value": gpu_name, "status": "ok" if cuda_available else "unavailable", "detail": self.tr("Driver {driver}").format(driver=driver)},
             {"label": self.tr("VRAM (Total / Free)"), "value": vram_text, "status": "ok" if cuda_available else "unavailable", "detail": "nvidia-smi"},
             {"label": self.tr("PyTorch Runtime"), "value": torch_text, "status": "ok", "detail": self.tr("CUDA enabled") if cuda_available else self.tr("CPU only")},
@@ -1323,6 +1708,7 @@ class SettingsViewModel(PageViewModel):
         ]
         self.hardwareChanged.emit()
         self.aboutChanged.emit()
+        self._refresh_assistant()
 
     def get_secondary_tabs_config(self) -> list[tuple[str, str]]:
         return [(self.tr(s["label"]), "") for s in self.SECTIONS]
@@ -1338,7 +1724,89 @@ class SettingsViewModel(PageViewModel):
     @Property("QVariantList", notify=sectionChanged)
     def sections(self) -> list[dict[str, str]]:
         # Labels are QT_TRANSLATE_NOOP-marked; re-read on a language switch.
+        # The AI assistant section always shows; its switch sits at the top of it.
         return [{**section, "label": self.tr(section["label"])} for section in self.SECTIONS]
+
+    # ------------------------------------------------------------------
+    # AI assist switch (top of the AI assistant section)
+    # ------------------------------------------------------------------
+    def _current_local_model_manager(self) -> Any:
+        provider = self._local_model_manager_provider
+        if provider is not None:
+            return provider()
+        return self._local_model_manager
+
+    @Property(bool, notify=aiAssistChanged)
+    def aiAssistEnabled(self) -> bool:
+        return self._ai_assist_enabled
+
+    @Property(QObject, notify=externalMcpChanged)
+    def externalMcp(self) -> QObject | None:
+        return getattr(self, "_external_mcp_vm", None)
+
+    def set_external_mcp(self, vm: QObject | None) -> None:
+        self._external_mcp_vm = vm
+        self.externalMcpChanged.emit()
+
+    @Property(str, notify=aiAssistChanged)
+    def aiAssistConfirmText(self) -> str:
+        """Body of the switch-off confirmation; empty when no dialog is needed."""
+        if not self._ai_assist_confirm_work:
+            return ""
+        return self.tr("A local model is running. Turning AI assist off stops it now and clears the current conversation. Downloaded models and saved custom device rules are kept.")
+
+    def set_ai_assist_state(self, enabled: bool) -> None:
+        """The app reports the switch state (start-up and every change)."""
+        enabled = bool(enabled)
+        self._ai_assist_confirm_work = []
+        if enabled == self._ai_assist_enabled:
+            self.aiAssistChanged.emit()
+            return
+        self._ai_assist_enabled = enabled
+        if not enabled:
+            # Switching off shut the model manager down: nothing is loaded any more.
+            self._assistant_run_generation += 1
+            self._assistant_watch.stop()
+            self._set_assistant_run("stopped")
+        self.aiAssistChanged.emit()
+        self.assistantRunChanged.emit()
+
+    @Slot(bool)
+    def requestAiAssistEnabled(self, enabled: bool) -> None:
+        """Switch row toggled. Switching off while a model runs asks first."""
+        enabled = bool(enabled)
+        if enabled == self._ai_assist_enabled:
+            self.aiAssistChanged.emit()
+            return
+        if not enabled and self._ai_assist_running_work is not None:
+            try:
+                work = list(self._ai_assist_running_work() or [])
+            except Exception:  # noqa: BLE001 - the check is advisory
+                work = []
+            if work:
+                self._ai_assist_confirm_work = work
+                self.aiAssistChanged.emit()
+                return
+        self._apply_ai_assist(enabled)
+
+    @Slot()
+    def confirmAiAssistOff(self) -> None:
+        self._ai_assist_confirm_work = []
+        self._apply_ai_assist(False)
+
+    @Slot()
+    def cancelAiAssistOff(self) -> None:
+        self._ai_assist_confirm_work = []
+        self.aiAssistChanged.emit()
+
+    def _apply_ai_assist(self, enabled: bool) -> None:
+        saver = getattr(self._controller, "set_ai_assist_enabled", None)
+        if self._controller is not None and callable(saver):
+            saver(enabled)
+        if self._ai_assist_switch is not None:
+            self._ai_assist_switch(enabled)  # the app calls set_ai_assist_state back
+        else:
+            self.set_ai_assist_state(enabled)
 
     @Property(str, notify=sectionChanged)
     def activeSection(self) -> str:
@@ -1418,17 +1886,39 @@ class SettingsViewModel(PageViewModel):
                 self._dirty = True
             self.settingsChanged.emit()
 
+    @Property(str, notify=settingsChanged)
+    def motionMode(self) -> str:
+        return self._motion_mode
+
+    @motionMode.setter
+    def motionMode(self, value: str) -> None:
+        # Takes effect at once in every page; saved with the other preferences.
+        mode = motion_preference.normalize_motion_mode(value)
+        if self._motion_mode != mode:
+            self._motion_mode = mode
+            motion_preference.set_motion_mode(mode)
+            self._update_general(motion_mode=mode)
+            self.settingsChanged.emit()
+
     @Property(bool, notify=settingsChanged)
     def reduceMotion(self) -> bool:
-        return self._reduce_motion
+        """Effective state (after following Windows when the mode is "system")."""
+        return motion_preference.effective_reduce_motion()
 
     @reduceMotion.setter
     def reduceMotion(self, value: bool) -> None:
-        flag = bool(value)
-        if self._reduce_motion != flag:
-            self._reduce_motion = flag
-            if self._qml_engine is not None:
-                set_reduce_motion(self._qml_engine, flag)
+        self.motionMode = "reduce" if bool(value) else "full"
+
+    @Property(bool, notify=settingsChanged)
+    def systemReducesMotion(self) -> bool:
+        return motion_preference.system_reduces_motion()
+
+    @Slot()
+    def refreshSystemMotion(self) -> None:
+        """Re-read the Windows setting; called when the app becomes active."""
+        before = motion_preference.system_reduces_motion()
+        motion_preference.refresh_system_motion()
+        if motion_preference.system_reduces_motion() != before:
             self.settingsChanged.emit()
 
     @Property(bool, notify=onboardingChanged)
@@ -1999,6 +2489,18 @@ class SettingsViewModel(PageViewModel):
             return {}
         return {item.key: item.state for item in self._download_queue.items()}
 
+    @Property(bool, notify=networkCheckChanged)
+    def networkCheckBusy(self) -> bool:
+        return self._network_check_busy
+
+    @Property("QVariantMap", notify=networkCheckChanged)
+    def networkCheckResult(self) -> dict[str, Any]:
+        return self._network_check_result
+
+    @Property(str, notify=networkCheckChanged)
+    def networkHint(self) -> str:
+        return self._network_hint
+
     @Property(bool, notify=downloadDialogChanged)
     def downloadDialogOpen(self) -> bool:
         return self._download_dialog_open
@@ -2498,8 +3000,11 @@ class SettingsViewModel(PageViewModel):
                 found.append((str(row.get("item_key", "")), "library", row))
         return found
 
-    def _download_source(self, group: str, item_key: str) -> Any:
+    def _download_source(self, group: str, item_key: str, revision: str = "") -> Any:
         """Catalogue entry (or sandbox row) behind one item, captured when the dialog opens."""
+        if group == "model" and item_key.startswith("llm:"):
+            entry = next((e for e in self._llm_catalog() if f"llm:{e.key}" == item_key), None)
+            return self._llm_asset(entry, self._llm_source())
         if group == "model":
             entry = next(
                 (e for e in self._catalog_entries() if str(getattr(e, "asset_key", "")) == item_key),
@@ -2514,7 +3019,7 @@ class SettingsViewModel(PageViewModel):
         component_id = item_key.split(":", 1)[1] if ":" in item_key else item_key
         if self._model_import_port is not None and hasattr(self._model_import_port, "get_third_party_source"):
             try:
-                entry = self._model_import_port.get_third_party_source(component_id)
+                entry = self._model_import_port.get_third_party_source(component_id, revision=revision)
             except Exception:
                 entry = None
             if entry is not None:
@@ -2579,7 +3084,8 @@ class SettingsViewModel(PageViewModel):
         sources: dict[str, Any] = {}
         for item_key, group, row in selections:
             items.append(self._dialog_item(group, row))
-            sources[item_key] = self._download_source(group, item_key)
+            revision = str(row.get("revision") or "") if group == "library" else ""
+            sources[item_key] = self._download_source(group, item_key, revision)
         self._download_dialog_items = items
         self._download_dialog_sources = sources
         self._download_dialog_single = bool(single)
@@ -2646,6 +3152,817 @@ class SettingsViewModel(PageViewModel):
             size_bytes=int(item["sizeBytes"]),
             payload=payload,
         )
+
+    # ------------------------------------------------------------------
+    # AI assistant: local model recommendation and optional downloads
+    # ------------------------------------------------------------------
+    @Property("QVariantMap", notify=assistantChanged)
+    def assistantRecommendation(self) -> dict[str, Any]:
+        return self._assistant_recommendation
+
+    @Property("QVariantList", notify=assistantChanged)
+    def assistantModels(self) -> list[dict[str, Any]]:
+        return self._assistant_models
+
+    @Property(str, notify=assistantChanged)
+    def assistantSource(self) -> str:
+        return self._assistant_source
+
+    @Property(str, notify=assistantChanged)
+    def assistantSourceText(self) -> str:
+        return self._assistant_source_text
+
+    @Property(str, constant=True)
+    def assistantNote(self) -> str:
+        return self.tr("Models run on this computer and nothing is uploaded. Downloading and choosing models does not start anything; only Start loads them.")
+
+    @Slot(str)
+    def setAssistantSource(self, source: str) -> None:
+        if source not in ("auto", "huggingface", "modelscope"):
+            return
+        self._assistant_source = source
+        self._save_assistant_settings(llm_download_source=source)
+        self._refresh_assistant()
+
+    def _llm_catalog(self) -> list[Any]:
+        if self._llm_catalog_cache is None:
+            port = self._model_import_port
+            entries: list[Any] = []
+            if port is None:
+                entries = _demo_llm_catalog()
+            elif hasattr(port, "load_llm_catalog"):
+                try:
+                    entries = list(port.load_llm_catalog() or ())
+                except Exception:
+                    entries = []
+            self._llm_catalog_cache = entries
+        return self._llm_catalog_cache
+
+    def _llm_hardware_facts(self) -> tuple[bool, int | None, float | None]:
+        """(CUDA available, VRAM total MiB, RAM total GiB); None where unknown."""
+        if self._demo_hardware is not None:
+            cuda, vram, ram = self._demo_hardware
+            return cuda, vram, ram
+        report = self._hardware_report
+        if report is None:
+            return False, None, None
+        cuda = getattr(report, "cuda_available", None)
+        if cuda is None:
+            cuda_item = getattr(report, "cuda_runtime", None)
+            cuda = bool(cuda_item is not None and getattr(cuda_item, "status", "") == "ok")
+        vram = getattr(report, "gpu_vram_total_mib", None)
+        if vram is None:
+            vram = _first_number(getattr(getattr(report, "gpu_memory", None), "value", ""))
+        ram = getattr(report, "ram_total_gib", None)
+        if ram is None:
+            ram = _first_number(getattr(getattr(report, "ram_total", None), "value", ""))
+        return bool(cuda), (int(vram) if vram is not None else None), (float(ram) if ram is not None else None)
+
+    @staticmethod
+    def _free_disk_bytes(root: str) -> int | None:
+        probe = Path(root or ".")
+        while not probe.exists() and probe.parent != probe:
+            probe = probe.parent
+        try:
+            return int(shutil.disk_usage(probe).free)
+        except OSError:
+            return None
+
+    def _llm_source(self) -> str:
+        """Download site: the chosen one, or the automatic pick from the last network check."""
+        if self._assistant_source in ("huggingface", "modelscope"):
+            return self._assistant_source
+        port = self._model_import_port
+        if port is not None and hasattr(port, "choose_llm_source"):
+            try:
+                return str(port.choose_llm_source(dict(self._network_reachable)))
+            except Exception:
+                pass
+        reach = self._network_reachable
+        if reach.get("modelscope") and not reach.get("huggingface"):
+            return "modelscope"
+        return "huggingface"
+
+    def _llm_asset(self, entry: Any, source: str) -> Any:
+        port = self._model_import_port
+        if port is None or entry is None or not hasattr(port, "llm_asset_entry"):
+            return None
+        try:
+            return port.llm_asset_entry(entry, source)
+        except Exception:
+            return None
+
+    def _llm_source_note(self, entry: Any) -> str:
+        """Caption for a model that is offered from one site only; empty when both sites have it."""
+        sources = tuple(getattr(entry, "available_sources", None) or ("huggingface", "modelscope"))
+        if "modelscope" not in sources:
+            return self.tr("Hugging Face only")
+        if "huggingface" not in sources:
+            return self.tr("ModelScope only")
+        return ""
+
+    def _llm_installed(self, entry: Any, root: str) -> bool:
+        return self._llm_installed_path(entry, root) is not None
+
+    def _llm_installed_path(self, entry: Any, root: str) -> Path | None:
+        """Where the installed model file is: the linked file, else the download folder. None when missing."""
+        port = self._model_import_port
+        if port is None:
+            # Sandbox: only the models named by set_demo_assistant_state count as downloaded.
+            return Path(f"{entry.key}.gguf") if str(entry.key) in self._demo_installed_llm else None
+        link = self._model_links.get(f"llm:{entry.key}")
+        linked = str(getattr(link, "path", "") or "").strip() if link else ""
+        if linked and Path(linked).is_file():
+            return Path(linked)
+        asset = self._llm_asset(entry, "huggingface")
+        if asset is None or not hasattr(port, "resolve_model_destination"):
+            return None
+        try:
+            dest = Path(port.resolve_model_destination(asset, root))
+            if dest.is_file() and dest.stat().st_size == int(entry.size_bytes):
+                return dest
+        except (OSError, ValueError):
+            return None
+        return None
+
+    def _llm_tier_text(self, tier: str) -> str:
+        return {
+            "light": self.tr("Light"),
+            "standard": self.tr("Standard"),
+            "advanced": self.tr("Advanced"),
+            "not_recommended": self.tr("Not recommended"),
+        }.get(tier, tier)
+
+    def _llm_recommendation(
+        self, catalog: list[Any], cuda: bool, vram: int | None, ram: float | None, free: int | None,
+        cap_mib: int = DEFAULT_ASSISTANT_CAP_MIB,
+    ) -> Any:
+        port = self._model_import_port
+        if port is None or not hasattr(port, "recommend_llm"):
+            return _demo_llm_recommendation(cuda, vram, cap_mib)
+        return port.recommend_llm(
+            catalog,
+            cuda_available=cuda,
+            vram_total_mib=vram,
+            ram_total_gib=ram,
+            free_disk_bytes=free,
+            cap_mib=int(cap_mib),
+        )
+
+    def _refresh_assistant(self) -> None:
+        """Recompute the recommendation, model rows and source line. Cheap: no hashing, no network."""
+        cuda, vram, ram = self._llm_hardware_facts()
+        root = self._resolved_download_root_and_mode()[0]
+        catalog = self._llm_catalog()
+        self._assistant_cap_max = self._compute_cap_max()
+        self._assistant_runtime_row = self._assistant_runtime()
+        rec = self._llm_recommendation(
+            catalog, cuda, vram, ram, self._free_disk_bytes(root), cap_mib=self._assistant_cap_effective()
+        )
+        tier = str(rec.tier)
+        chat_key = rec.chat_model_key
+        embedding_key = rec.embedding_model_key
+        self._assistant_rec_chat_key = str(chat_key or "")
+        self._assistant_rec_embedding_key = str(embedding_key or "")
+        by_key = {str(entry.key): entry for entry in catalog}
+        chat_entry = by_key.get(str(chat_key or ""))
+        cap = int(rec.vram_cap_mib or 0)
+
+        if tier == "not_recommended":
+            summary = self.tr("A local model is not recommended on this computer")
+        elif chat_entry is not None:
+            summary = self.tr("Recommended for this computer: {tier} — {model}").format(
+                tier=self._llm_tier_text(tier), model=chat_entry.display_name
+            )
+        else:
+            summary = self._llm_tier_text(tier)
+        placement = {
+            "cpu": self.tr("Runs on the processor"),
+            "gpu_partial": self.tr("Partly on the graphics card"),
+            "gpu_full": self.tr("Fully on the graphics card"),
+        }.get(str(rec.placement), "")
+        if cap > 0:
+            cap_text = self.tr("Graphics memory limit: {gb} GB (at most 30% of this card)").format(gb=_cap_gb_text(cap))
+        else:
+            cap_text = self.tr("No graphics card memory is used")
+        reason_text = {
+            "low_ram": self.tr("This computer has less than 12 GB of memory. A local model is not recommended."),
+            "no_gpu": self.tr("No usable graphics card: the model runs on the processor and answers slowly."),
+            "ram_below_16gb": self.tr("Less than 16 GB of memory: answers will be slow."),
+            "low_disk": self.tr("Not enough free disk space for the recommended model."),
+        }
+        reasons = [reason_text[r] for r in rec.reasons if r in reason_text]
+        self._assistant_recommendation = {
+            "tier": tier,
+            "tierText": self._llm_tier_text(tier),
+            "summaryText": summary,
+            "placementText": placement,
+            "capText": cap_text,
+            "reasonTexts": reasons,
+            "tone": "warning" if tier == "not_recommended" or reasons else "info",
+        }
+
+        recommended_keys = {str(chat_key or ""), str(embedding_key or "")}
+        ordered = [e for e in catalog if e.role == "chat"] + [e for e in catalog if e.role != "chat"]
+        rows: list[dict[str, Any]] = []
+        for entry in ordered:
+            installed = self._llm_installed(entry, root)
+            rows.append({
+                "key": str(entry.key),
+                "role": str(entry.role),
+                "name": str(entry.display_name),
+                "detail": f"{float(entry.params_b):g}B · {entry.quant} · {entry.license}",
+                "sizeText": catalogue.format_size(int(entry.size_bytes)),
+                "roleText": self.tr("Chat model") if entry.role == "chat" else self.tr("Search model (for documentation search)"),
+                "tierText": ", ".join(self._llm_tier_text(t) for t in entry.tiers),
+                "recommended": str(entry.key) in recommended_keys,
+                "installed": installed,
+                "statusText": self.tr("Downloaded") if installed else self.tr("Not downloaded"),
+                "sourceNote": self._llm_source_note(entry),
+            })
+        self._assistant_models = rows
+        self.assistantRunChanged.emit()  # installed models and the runtime decide what Start can do
+
+        source = self._llm_source()
+        source_name = "ModelScope" if source == "modelscope" else "Hugging Face"
+        if self._assistant_source == "auto":
+            self._assistant_source_text = self.tr("Automatic: {source}").format(source=source_name)
+        else:
+            self._assistant_source_text = source_name
+        self.assistantChanged.emit()
+
+    # ------------------------------------------------------------------
+    # AI assistant: llama.cpp runtime, graphics memory limit and model test (step L2)
+    # ------------------------------------------------------------------
+    @Property("QVariantMap", notify=assistantChanged)
+    def assistantRuntime(self) -> dict[str, Any]:
+        return self._assistant_runtime_row
+
+    @Property(int, notify=assistantChanged)
+    def assistantCapMib(self) -> int:
+        return int(self._assistant_cap_mib)
+
+    @Property(int, notify=assistantChanged)
+    def assistantCapMaxMib(self) -> int:
+        return int(self._assistant_cap_max)
+
+    @Property("QVariantMap", notify=assistantChanged)
+    def assistantTest(self) -> dict[str, Any]:
+        return self._assistant_test
+
+    def _compute_cap_max(self) -> int:
+        """Largest limit offered: 30% of the card, in 256 MiB steps. 0 without a usable card."""
+        cuda, vram, _ = self._llm_hardware_facts()
+        if not cuda or not vram or int(vram) <= 0:
+            return 0
+        steps = int(int(vram) * _ASSISTANT_CAP_RATIO) // _ASSISTANT_CAP_STEP_MIB
+        return steps * _ASSISTANT_CAP_STEP_MIB
+
+    def assistant_cap_effective_mib(self) -> int:
+        """Graphics memory limit for local models: the saved cap within 30% of the card."""
+        return self._assistant_cap_effective()
+
+    def _assistant_cap_effective(self) -> int:
+        if self._assistant_cap_max <= 0:
+            return 0
+        return min(int(self._assistant_cap_mib), self._assistant_cap_max)
+
+    def _save_assistant_settings(self, **changes: Any) -> None:
+        saver = getattr(self._controller, "set_model_assistant_settings", None)
+        if self._controller is not None and callable(saver):
+            saver(**changes)
+
+    @Slot(int)
+    def setAssistantCapMib(self, value: int) -> None:
+        if self._assistant_cap_max <= 0:
+            return
+        steps = int(round(int(value) / _ASSISTANT_CAP_STEP_MIB))
+        clean = max(0, min(steps * _ASSISTANT_CAP_STEP_MIB, self._assistant_cap_max))
+        self._assistant_cap_mib = clean
+        self._save_assistant_settings(llm_vram_cap_mib=clean)
+        self._refresh_assistant()
+
+    def _llama_entry_and_status(self) -> tuple[Any, Any]:
+        """Core entry and install status for the llama.cpp runtime; (None, None) when unavailable."""
+        port = self._model_import_port
+        if port is None or not hasattr(port, "get_third_party_source"):
+            return None, None
+        link = self._third_party_links.get(_LLAMA_CPP_ID)
+        linked_root = (str(getattr(link, "path", "") or "").strip() or None) if link else None
+        revision = (str(getattr(link, "revision", "") or "").strip()) if link else ""
+        try:
+            entry = self._llama_entry_cache.get(revision)
+            if entry is None:
+                entry = port.get_third_party_source(_LLAMA_CPP_ID, revision=revision)
+                self._llama_entry_cache[revision] = entry
+            status = port.check_third_party_status(entry, linked_root=linked_root)
+        except Exception:  # noqa: BLE001 - a failed check shows as "not downloaded"
+            return None, None
+        return entry, status
+
+    def _assistant_runtime(self) -> dict[str, Any]:
+        entry, status = self._llama_entry_and_status()
+        if entry is None and self._model_import_port is None:
+            # Sandbox: the Vulkan build, downloaded only when the demo says so.
+            revision, installed, size_bytes = "b13024-vulkan", self._demo_runtime_installed, 38680276
+        elif entry is None:
+            revision, installed, size_bytes = "", False, 0
+        else:
+            revision = str(getattr(entry, "revision", "") or "")
+            installed = bool(getattr(status, "present", False))
+            size_bytes = sum(int(getattr(part, "size_bytes", 0) or 0) for part in getattr(entry, "parts", ()))
+        if revision.endswith("-cpu"):
+            name = self.tr("llama.cpp runtime (CPU)")
+        elif revision.endswith("-vulkan"):
+            name = self.tr("llama.cpp runtime (Vulkan)")
+        else:
+            name = self.tr("llama.cpp runtime")
+        return {
+            "name": name,
+            "sizeText": catalogue.format_size(size_bytes) if size_bytes > 0 else self.tr("Size unknown"),
+            "installed": bool(installed),
+            "statusText": self.tr("Downloaded") if installed else self.tr("Not downloaded"),
+            "revision": revision,
+        }
+
+    @Slot()
+    def requestRuntimeDownload(self) -> None:
+        if self._download_busy() or self._download_dialog_open or self._assistant_test.get("busy"):
+            return
+        if self._model_import_port is None:
+            self.set_notice(self.tr("Model downloads are not available in the sandbox."))
+            return
+        entry, _ = self._llama_entry_and_status()
+        row = self._third_party_row(entry) if entry is not None else {}
+        if not row.get("download_url"):
+            self.set_notice(self.tr("The llama.cpp runtime cannot be downloaded in this version."))
+            return
+        self._open_download_dialog([(f"third_party:{_LLAMA_CPP_ID}", "library", row)], single=True)
+
+    @Slot(str)
+    def testLocalModel(self, key: str) -> None:
+        if self._assistant_test.get("busy") or self._assistant_run_state in ("loading", "ready"):
+            return  # the test stops the model when it ends, so it waits for Stop
+        entry = next((e for e in self._llm_catalog() if str(e.key) == key), None)
+        if entry is None or entry.role != "chat":
+            return
+        root = self._resolved_download_root_and_mode()[0]
+        model_path = self._llm_installed_path(entry, root)
+        manager = self._current_local_model_manager()
+        if manager is None:
+            problem = self.tr("The local model runtime is not available in this version.")
+        elif not self._assistant_runtime_row.get("installed"):
+            problem = self.tr("Download the runtime first.")
+        elif model_path is None:
+            problem = self.tr("Download this model first.")
+        else:
+            problem = ""
+        if problem:
+            self._assistant_test = {
+                "busy": False, "modelKey": key, "ok": False, "title": self.tr("Test failed"),
+                "lines": [problem], "tone": "danger",
+            }
+            self.assistantChanged.emit()
+            return
+        self._assistant_test = {
+            "busy": True, "modelKey": key, "ok": False,
+            "title": self.tr("Testing. Loading the model can take a minute."), "lines": [], "tone": "info",
+        }
+        self.assistantChanged.emit()
+        threading.Thread(
+            target=self._run_local_model_test,
+            args=(key, manager, model_path, self._assistant_cap_effective()),
+            name="local-model-test",
+            daemon=True,
+        ).start()
+
+    def _run_local_model_test(self, key: str, manager: Any, model_path: Path, cap: int) -> None:
+        """Worker thread: load the model, ask one question, stop it. Sends raw values back."""
+        data: dict[str, Any] = {"key": key, "ok": False, "reason": "", "cap": int(cap)}
+        started = _monotonic()
+        try:
+            try:
+                info = manager.ensure_chat(model_path, int(cap))
+                data["load_s"] = _monotonic() - started
+                data["layers"] = int(info.n_gpu_layers)
+                # -ngl counts the output layer too, so the total matches llama.cpp (e.g. 22 of 43).
+                data["layer_count"] = int(info.layer_count) + 1
+                data["measured"] = None if info.measured_vram_mib is None else int(info.measured_vram_mib)
+                data["est"] = int(info.est_vram_mib)
+                result = manager.chat(list(_LOCAL_TEST_MESSAGES), max_tokens=64, temperature=0.2)
+                timings = result.get("timings") or {}
+                tps = timings.get("predicted_per_second")
+                data["reply"] = str(result.get("content", "") or "").strip()
+                data["tps"] = None if tps is None else float(tps)
+                data["ok"] = True
+            finally:
+                manager.stop("settings test finished")
+        except Exception as exc:  # noqa: BLE001 - every failure maps to one short message
+            data["reason"] = str(getattr(exc, "reason", "") or "error")
+        self._assistantTestDone.emit(data)
+
+    def _local_model_error_text(self, reason: str) -> str:
+        texts = {
+            "exe_missing": self.tr("Download the runtime first."),
+            "model_missing": self.tr("The model file is missing. Download it again."),
+            "exited": self.tr("The runtime stopped while loading the model. See the log."),
+            "timeout": self.tr("The runtime did not become ready in time. See the log."),
+            "over_cap": self.tr("The model needs more graphics memory than the limit. Lower the limit to run it on the processor or choose a smaller model."),
+            "port_unavailable": self.tr("No free local port was found. Close other programs and try again."),
+            "http_error": self.tr("The model server returned an error. See the log."),
+            "network_error": self.tr("The model server did not answer. See the log."),
+            "bad_response": self.tr("The model server sent an unexpected answer. See the log."),
+        }
+        return texts.get(reason, self.tr("The test failed. See the log."))
+
+    def _on_assistant_test_done(self, data: Any) -> None:
+        info = dict(data or {})
+        key = str(info.get("key", ""))
+        if info.get("ok"):
+            lines: list[str] = [str(info.get("reply") or "") or self.tr("The model gave an empty reply.")]
+            layers = int(info.get("layers", 0))
+            total = int(info.get("layer_count", 0))
+            if layers > 0:
+                lines.append(self.tr("Graphics card layers: {n} of {total}").format(n=layers, total=total))
+            else:
+                lines.append(self.tr("Runs on the processor"))
+            cap = int(info.get("cap", 0))
+            measured = info.get("measured")
+            if measured is not None:
+                lines.append(self.tr("Graphics memory used: {used} MiB (limit {cap} MiB)").format(used=int(measured), cap=cap))
+            else:
+                lines.append(
+                    self.tr("Graphics memory used: estimated {used} MiB (limit {cap} MiB)").format(
+                        used=int(info.get("est", 0)), cap=cap
+                    )
+                )
+            tps = info.get("tps")
+            if tps is not None:
+                lines.append(self.tr("Speed: {tps:.1f} tokens/s").format(tps=float(tps)))
+            lines.append(self.tr("Load time: {sec:.1f} s").format(sec=float(info.get("load_s", 0.0))))
+            self._assistant_test = {
+                "busy": False, "modelKey": key, "ok": True,
+                "title": self.tr("The model answered"), "lines": lines, "tone": "success",
+            }
+        else:
+            self._assistant_test = {
+                "busy": False, "modelKey": key, "ok": False, "title": self.tr("Test failed"),
+                "lines": [self._local_model_error_text(str(info.get("reason", "")))], "tone": "danger",
+            }
+        self.assistantChanged.emit()
+
+    # ------------------------------------------------------------------
+    # AI assistant: models to load, context size, Start / Stop
+    # ------------------------------------------------------------------
+    @Property("QVariantList", notify=assistantRunChanged)
+    def assistantChatOptions(self) -> list[dict[str, Any]]:
+        """Chat model choices: "Automatic" first (names the model it loads), then every downloaded chat model."""
+        rows = [r for r in self._assistant_models if r.get("role") == "chat"]
+        auto_row = self._assistant_auto_chat_row()
+        rec_row = next((r for r in rows if r["key"] == self._assistant_rec_chat_key), None)
+        auto_detail = ""
+        if rec_row is not None and (auto_row is None or auto_row["key"] != rec_row["key"]):
+            auto_detail = self.tr("Recommended {model} is not downloaded").format(model=rec_row["name"])
+        options: list[dict[str, Any]] = [{
+            "key": "",
+            "text": (
+                self.tr("Automatic ({model})").format(model=auto_row["name"])
+                if auto_row is not None and auto_row.get("installed") else self.tr("Automatic")
+            ),
+            "detail": auto_detail,
+        }]
+        for row in rows:
+            if row.get("installed") or row["key"] == self._assistant_chat_choice:
+                detail = "" if row.get("installed") else self.tr("Not downloaded")
+                options.append({"key": row["key"], "text": row["name"], "detail": detail})
+        return options
+
+    @Property(int, notify=assistantRunChanged)
+    def assistantChatIndex(self) -> int:
+        keys = [o["key"] for o in self.assistantChatOptions]
+        return keys.index(self._assistant_chat_choice) if self._assistant_chat_choice in keys else 0
+
+    @Slot(str)
+    def setAssistantChatModel(self, key: str) -> None:
+        key = str(key or "")
+        if key == self._assistant_chat_choice:
+            return
+        self._assistant_chat_choice = key
+        self._save_assistant_settings(llm_chat_model=key)
+        self.assistantRunChanged.emit()
+
+    @Property(bool, notify=assistantRunChanged)
+    def assistantLoadEmbedding(self) -> bool:
+        return self._assistant_load_embedding
+
+    @Property(str, notify=assistantRunChanged)
+    def assistantEmbeddingText(self) -> str:
+        row = self._assistant_embedding_row()
+        if row is None:
+            return self.tr("No search model in the catalogue.")
+        if not row.get("installed"):
+            return self.tr("{model} is not downloaded; Start loads the chat model only.").format(model=row["name"])
+        return self.tr("{model}, for documentation search. Uses a little more memory.").format(model=row["name"])
+
+    @Slot(bool)
+    def setAssistantLoadEmbedding(self, on: bool) -> None:
+        on = bool(on)
+        if on == self._assistant_load_embedding:
+            return
+        self._assistant_load_embedding = on
+        self._save_assistant_settings(llm_load_embedding=on)
+        self.assistantRunChanged.emit()
+
+    @Property("QVariantList", notify=assistantRunChanged)
+    def assistantCtxOptions(self) -> list[str]:
+        return [self.tr("{n}K tokens").format(n=n // 1024) for n in LLM_CTX_TOKEN_CHOICES]
+
+    @Property(int, notify=assistantRunChanged)
+    def assistantCtxIndex(self) -> int:
+        return LLM_CTX_TOKEN_CHOICES.index(self._assistant_ctx_tokens)
+
+    @Slot(int)
+    def setAssistantCtxIndex(self, index: int) -> None:
+        if not 0 <= int(index) < len(LLM_CTX_TOKEN_CHOICES):
+            return
+        ctx = LLM_CTX_TOKEN_CHOICES[int(index)]
+        if ctx == self._assistant_ctx_tokens:
+            return
+        self._assistant_ctx_tokens = ctx
+        self._save_assistant_settings(llm_ctx_tokens=ctx)
+        manager = self._current_local_model_manager()
+        setter = getattr(manager, "set_chat_ctx_tokens", None)
+        if callable(setter):
+            setter(ctx)  # used the next time a model is loaded
+        self.assistantRunChanged.emit()
+
+    def assistant_ctx_tokens(self) -> int:
+        """Chat context size chosen in Settings (the app hands it to the model manager)."""
+        return int(self._assistant_ctx_tokens)
+
+    def assistant_chat_model_key(self) -> str:
+        """Chat model the assistant uses: the chosen one, else the automatic choice ("" when none)."""
+        row = self._assistant_chat_row()
+        return str(row["key"]) if row is not None else ""
+
+    def _assistant_embedding_row(self) -> dict[str, Any] | None:
+        rows = [r for r in self._assistant_models if r.get("role") == "embedding"]
+        return next((r for r in rows if r["key"] == self._assistant_rec_embedding_key), rows[0] if rows else None)
+
+    def _assistant_chat_row(self) -> dict[str, Any] | None:
+        """Row of the chat model Start loads: the chosen one, else the automatic choice."""
+        if self._assistant_chat_choice:
+            rows = [r for r in self._assistant_models if r.get("role") == "chat"]
+            return next((r for r in rows if r["key"] == self._assistant_chat_choice), None)
+        return self._assistant_auto_chat_row()
+
+    def _assistant_auto_chat_row(self) -> dict[str, Any] | None:
+        """The automatic choice: the recommendation when downloaded, else the first downloaded chat model."""
+        rows = [r for r in self._assistant_models if r.get("role") == "chat"]
+        rec = next((r for r in rows if r["key"] == self._assistant_rec_chat_key), None)
+        if rec is not None and rec.get("installed"):
+            return rec
+        return next((r for r in rows if r.get("installed")), rec)
+
+    def _assistant_start_problem(self) -> str:
+        """Why Start cannot run now; empty when it can."""
+        if not self._ai_assist_enabled:
+            return self.tr("Turn on AI assist above to start the model.")
+        if self._current_local_model_manager() is None:
+            return self.tr("The local model runtime is not available in this version.")
+        if not self._assistant_runtime_row.get("installed"):
+            return self.tr("Download the llama.cpp runtime first.")
+        row = self._assistant_chat_row()
+        if row is None or not row.get("installed"):
+            return self.tr("Download a chat model first.")
+        if self._assistant_test.get("busy"):
+            return self.tr("Wait for the model test to finish.")
+        return ""
+
+    def _set_assistant_run(self, state: str, *, detail: dict[str, Any] | None = None, reason: str = "", note: str = "") -> None:
+        self._assistant_run_state = state
+        self._assistant_run_detail = dict(detail or {})
+        self._assistant_run_reason = reason
+        self._assistant_run_note = note
+        self.assistantRunChanged.emit()
+
+    @Property("QVariantMap", notify=assistantRunChanged)
+    def assistantRun(self) -> dict[str, Any]:
+        """State row for Start / Stop: state, badge text and tone, detail lines, buttons."""
+        state = self._assistant_run_state
+        problem = self._assistant_start_problem() if state in ("stopped", "failed") else ""
+        lines: list[str] = []
+        detail = self._assistant_run_detail
+        if state == "ready":
+            title = self.tr("Ready: {model}").format(model=detail.get("model", ""))
+            layers, total = int(detail.get("layers", 0)), int(detail.get("layer_count", 0))
+            if layers > 0:
+                lines.append(self.tr("Graphics card layers: {n} of {total}").format(n=layers, total=total))
+            else:
+                lines.append(self.tr("Runs on the processor"))
+            used = detail.get("measured")
+            if used is None:
+                used = detail.get("est")
+            if used is not None:
+                lines.append(self.tr("Graphics memory used: about {used} MiB").format(used=int(used)))
+            lines.append(self.tr("Context: {n}K tokens").format(n=int(detail.get("ctx", 0)) // 1024))
+            if detail.get("embedding"):
+                lines.append(self.tr("Search model loaded: {model}").format(model=detail["embedding"]))
+            elif detail.get("embedding_failed"):
+                lines.append(self.tr("The search model did not start; documentation search uses keywords only."))
+            lines.append(self.tr("Load time: {sec:.1f} s").format(sec=float(detail.get("load_s", 0.0))))
+            tone, badge = "success", self.tr("Ready")
+        elif state == "loading":
+            title = self.tr("Loading {model} into memory. This can take a minute.").format(model=detail.get("model", ""))
+            tone, badge = "info", self.tr("Loading")
+        elif state == "failed":
+            title = self.tr("The model did not start")
+            lines.append(self._local_model_error_text(self._assistant_run_reason))
+            tone, badge = "danger", self.tr("Failed")
+        else:
+            title = self.tr("Not loaded")
+            if self._assistant_run_note:
+                lines.append(self._assistant_run_note)
+            tone, badge = "neutral", self.tr("Stopped")
+        return {
+            "state": state,
+            "badgeText": badge,
+            "tone": tone,
+            "title": title,
+            "lines": lines,
+            "canStart": state in ("stopped", "failed") and problem == "",
+            "canStop": state == "ready",
+            "blockedText": problem,
+        }
+
+    @Slot()
+    def startAssistant(self) -> None:
+        """Load the chosen chat model (and the search model) on a worker thread and keep them loaded."""
+        if self._assistant_run_state in ("loading", "ready") or self._assistant_start_problem():
+            return
+        manager = self._current_local_model_manager()
+        root = self._resolved_download_root_and_mode()[0]
+        by_key = {str(e.key): e for e in self._llm_catalog()}
+        chat_row = self._assistant_chat_row() or {}
+        chat_entry = by_key.get(str(chat_row.get("key", "")))
+        chat_path = self._llm_installed_path(chat_entry, root) if chat_entry is not None else None
+        if chat_path is None:
+            self._set_assistant_run("failed", reason="model_missing")
+            return
+        embed_path = None
+        embed_name = ""
+        embed_row = self._assistant_embedding_row() if self._assistant_load_embedding else None
+        if embed_row is not None and embed_row.get("installed"):
+            embed_entry = by_key.get(str(embed_row["key"]))
+            embed_path = self._llm_installed_path(embed_entry, root) if embed_entry is not None else None
+            embed_name = str(embed_row["name"])
+        self._assistant_run_generation += 1
+        generation = self._assistant_run_generation
+        self._set_assistant_run("loading", detail={"model": chat_row.get("name", "")})
+        threading.Thread(
+            target=self._run_assistant_start,
+            args=(generation, manager, chat_path, str(chat_row.get("name", "")), embed_path, embed_name,
+                  self._assistant_cap_effective(), int(self._assistant_ctx_tokens)),
+            name="assistant-start",
+            daemon=True,
+        ).start()
+
+    def _run_assistant_start(
+        self, generation: int, manager: Any, chat_path: Path, chat_name: str,
+        embed_path: Path | None, embed_name: str, cap: int, ctx: int,
+    ) -> None:
+        """Worker thread: load the models and keep them loaded. Sends raw values back."""
+        data: dict[str, Any] = {"generation": generation, "ok": False, "reason": "", "model": chat_name, "ctx": ctx}
+        started = _monotonic()
+        try:
+            setter = getattr(manager, "set_chat_ctx_tokens", None)
+            if callable(setter):
+                setter(ctx)
+            info = manager.ensure_chat(chat_path, int(cap), ctx_tokens=int(ctx))
+            data["layers"] = int(info.n_gpu_layers)
+            data["layer_count"] = int(info.layer_count) + 1  # -ngl counts the output layer too
+            data["measured"] = None if info.measured_vram_mib is None else int(info.measured_vram_mib)
+            data["est"] = int(info.est_vram_mib)
+            if embed_path is not None:
+                try:
+                    manager.ensure_embedding(embed_path, int(cap))
+                    data["embedding"] = embed_name
+                except Exception as exc:  # noqa: BLE001 - the chat model alone is still useful
+                    data["embedding_failed"] = str(getattr(exc, "reason", "") or "error")
+            keep = getattr(manager, "set_keep_loaded", None)
+            if callable(keep):
+                keep(True)
+            warm_up = getattr(manager, "warm_up", None)
+            if callable(warm_up):
+                try:
+                    warm_up()  # the first long prompt is about 10x slower than later ones
+                except Exception:  # noqa: BLE001 - the model still answers, only slower once
+                    pass
+            data["load_s"] = _monotonic() - started
+            data["ok"] = True
+        except Exception as exc:  # noqa: BLE001 - every failure maps to one short message
+            data["reason"] = str(getattr(exc, "reason", "") or "error")
+            try:
+                manager.stop("assistant start failed")
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            self._assistantStartDone.emit(data)
+        except RuntimeError:
+            pass  # the view model was deleted while the model loaded (app closing)
+
+    def _on_assistant_start_done(self, data: Any) -> None:
+        info = dict(data or {})
+        if int(info.get("generation", -1)) != self._assistant_run_generation:
+            return  # AI assist was switched off meanwhile; the gate already stopped everything
+        if info.get("ok"):
+            self._set_assistant_run("ready", detail=info)
+            self._assistant_watch.start()
+        else:
+            self._set_assistant_run("failed", reason=str(info.get("reason", "")))
+
+    @Slot()
+    def stopAssistant(self) -> None:
+        """Unload the models now. Only while ready: a loading model cannot be interrupted."""
+        if self._assistant_run_state != "ready":
+            return
+        self._assistant_run_generation += 1
+        self._assistant_watch.stop()
+        manager = self._current_local_model_manager()
+        if manager is not None:
+            keep = getattr(manager, "set_keep_loaded", None)
+            if callable(keep):
+                keep(False)
+            try:
+                manager.stop("stopped in Settings")
+            except Exception:  # noqa: BLE001 - the state goes to stopped either way
+                pass
+        self._set_assistant_run("stopped")
+
+    def _check_assistant_running(self) -> None:
+        if self._assistant_run_state != "ready":
+            self._assistant_watch.stop()
+            return
+        manager = self._current_local_model_manager()
+        if manager is None:
+            self._assistant_watch.stop()
+            self._set_assistant_run("stopped")
+            return
+        status_fn = getattr(manager, "try_status", None) or getattr(manager, "status", None)
+        try:
+            status = status_fn() if status_fn is not None else {}
+        except Exception:  # noqa: BLE001
+            return
+        if status is None or status.get("running"):
+            return  # busy (another task is loading) or still running
+        self._assistant_watch.stop()
+        keep = getattr(manager, "set_keep_loaded", None)
+        if callable(keep):
+            keep(False)
+        paused = status.get("paused_for_gpu")
+        note = (
+            self.tr("Stopped to free the graphics card for another task. Start it again when that task ends.")
+            if paused else self.tr("The model stopped on its own. See the log, then start it again.")
+        )
+        self._set_assistant_run("stopped", note=note)
+
+    def set_demo_assistant_state(self, *, installed_llm_keys: Any = (), runtime_installed: bool = False) -> None:
+        """Sandbox only: which models and the runtime count as downloaded."""
+        self._demo_installed_llm = {str(key) for key in installed_llm_keys}
+        self._demo_runtime_installed = bool(runtime_installed)
+        self._refresh_assistant()
+
+    @Slot(str)
+    def requestLlmDownload(self, key: str) -> None:
+        """Open the batch dialog with one local model. Not part of the batch 'download all missing' list."""
+        if self._download_busy() or self._download_dialog_open:
+            return
+        entry = next((e for e in self._llm_catalog() if str(e.key) == key), None)
+        if entry is None:
+            self.set_notice(self.tr("This model is not in the catalogue."))
+            return
+        if self._model_import_port is None:
+            self.set_notice(self.tr("Model downloads are not available in the sandbox."))
+            return
+        source = self._llm_source()
+        asset = self._llm_asset(entry, source)
+        if asset is None:
+            self.set_notice(self.tr("This model cannot be downloaded in this version."))
+            return
+        row = {
+            "asset_key": f"llm:{entry.key}",
+            "component": str(entry.display_name),
+            "size_bytes": int(entry.size_bytes),
+            "sha256": str(entry.sha256),
+            "license": str(entry.license),
+            "download_url": str(asset.download_url or ""),
+            "upstream_repo_url": str(asset.upstream_repo_url or ""),
+            "license_summary": str(getattr(asset, "license_summary", "") or entry.license),
+            "license_links": [{"label": str(entry.license), "url": str(entry.license_url)}],
+            "commercial_use_allowed": True,
+            "redistribution_allowed": True,
+        }
+        self._open_download_dialog([(f"llm:{entry.key}", "model", row)], single=True)
 
     @Slot()
     def openBatchDownload(self) -> None:

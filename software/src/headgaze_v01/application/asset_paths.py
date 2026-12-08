@@ -84,6 +84,18 @@ def software_root() -> Path:
     if bundle_root:
         return Path(bundle_root).resolve()
 
+    global _SOURCE_TREE_ROOT
+    if _SOURCE_TREE_ROOT is None:
+        _SOURCE_TREE_ROOT = _find_source_tree_root()
+    return _SOURCE_TREE_ROOT
+
+
+# The source-tree root depends only on where this module lives, so it is
+# looked up once; Settings rows ask for it many times on the GUI thread.
+_SOURCE_TREE_ROOT: Path | None = None
+
+
+def _find_source_tree_root() -> Path:
     module_path = Path(__file__).resolve()
     for parent in module_path.parents:
         if (parent / "assets" / "checkpoints").is_dir():

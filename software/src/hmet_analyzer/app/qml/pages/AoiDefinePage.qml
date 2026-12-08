@@ -288,7 +288,11 @@ Item {
                         variant: enabled ? "secondary" : "muted"
                         size: "sm"
                         enabled: root.vm.photoAoiAvailable
-                        onClicked: root.vm.newPhotoAoi()
+                        onClicked: {
+                            // The Photo AOI dialog opens from the view model; it grows from here.
+                            photoModelDialog.setOrigin(aoiPhotoButton)
+                            root.vm.newPhotoAoi()
+                        }
                     }
                     Button {
                         objectName: "aoiYoloButton"
@@ -349,85 +353,85 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
-                    Column {
+                    KeyedColumn {
                         id: aoiListCol
+                        objectName: "aoiLibraryList"
                         width: parent.width
-                        spacing: Theme.sp2
+                        rowSpacing: Theme.sp2
+                        rows: root.vm.aois
+                        // Another recording or source: the new list applies at once.
+                        resetToken: root.vm.selectedRecordingIndex + "/" + root.vm.selectedAnalysisSourceId
+                        delegate: Rectangle {
+                            id: aoiCard
+                            required property var modelData
+                            width: aoiListCol.width
+                            height: 52
+                            radius: Theme.rMd
+                            color: root.vm.selectedAoiId === modelData.id ? Theme.primarySubtle : Theme.bgSurface
+                            border.width: 1
+                            border.color: root.vm.selectedAoiId === modelData.id ? Theme.primaryBorder : Theme.borderDefault
 
-                        Repeater {
-                            model: root.vm.aois
-                            delegate: Rectangle {
-                                id: aoiCard
-                                required property var modelData
-                                width: aoiListCol.width
-                                height: 52
-                                radius: Theme.rMd
-                                color: root.vm.selectedAoiId === modelData.id ? Theme.primarySubtle : Theme.bgSurface
-                                border.width: 1
-                                border.color: root.vm.selectedAoiId === modelData.id ? Theme.primaryBorder : Theme.borderDefault
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.vm.selectAoi(aoiCard.modelData.id)
+                            }
 
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.vm.selectAoi(aoiCard.modelData.id)
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.sp2
+                                anchors.rightMargin: Theme.sp1
+                                spacing: Theme.sp2
+
+                                Rectangle {
+                                    width: 10
+                                    height: 10
+                                    radius: height / 2
+                                    color: aoiCard.modelData.color
                                 }
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: Theme.sp2
-                                    anchors.rightMargin: Theme.sp1
-                                    spacing: Theme.sp2
-
-                                    Rectangle {
-                                        width: 10
-                                        height: 10
-                                        radius: 5
-                                        color: aoiCard.modelData.color
-                                    }
-
-                                    Column {
-                                        Layout.fillWidth: true
-                                        spacing: 1
-                                        RowLayout {
-                                            width: parent.width
-                                            spacing: Theme.sp1
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: aoiCard.modelData.name
-                                                elide: Text.ElideRight
-                                                color: Theme.textPrimary
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsLabel
-                                                font.weight: Font.DemiBold
-                                            }
-                                        }
+                                Column {
+                                    Layout.fillWidth: true
+                                    spacing: 1
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: Theme.sp1
                                         Text {
-                                            width: parent.width
-                                            text: aoiCard.modelData.subtitle
+                                            Layout.fillWidth: true
+                                            text: aoiCard.modelData.name
                                             elide: Text.ElideRight
-                                            color: Theme.textMuted
+                                            color: Theme.textPrimary
                                             font.family: Theme.fontFamily
-                                            font.pixelSize: Theme.fsCaption
+                                            font.pixelSize: Theme.fsLabel
+                                            font.weight: Font.DemiBold
                                         }
                                     }
-
-                                    // Kind (YOLO / Photo / …) across both lines, one width in
-                                    // every card so the badges line up (as on AOI Review).
-                                    Item {
-                                        Layout.preferredWidth: aoiLibrarySection.kindColumnWidth
-                                        Layout.fillHeight: true
-                                        Badge {
-                                            anchors.centerIn: parent
-                                            visible: aoiCard.modelData.tag !== ""
-                                            text: aoiCard.modelData.tag
-                                            tone: "info"
-                                        }
+                                    Text {
+                                        width: parent.width
+                                        text: aoiCard.modelData.subtitle
+                                        elide: Text.ElideRight
+                                        color: Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fsCaption
                                     }
+                                }
 
-                                    IconButton {
-                                        icon: "x"
-                                        onClicked: root.vm.deleteAoi(aoiCard.modelData.id)
+                                // Kind (YOLO / Photo / …) across both lines, one width in
+                                // every card so the badges line up (as on AOI Review).
+                                Item {
+                                    Layout.preferredWidth: aoiLibrarySection.kindColumnWidth
+                                    Layout.fillHeight: true
+                                    Badge {
+                                        anchors.centerIn: parent
+                                        visible: aoiCard.modelData.tag !== ""
+                                        text: aoiCard.modelData.tag
+                                        tone: "info"
                                     }
+                                }
+
+                                IconButton {
+                                    icon: "x"
+                                    onClicked: root.vm.deleteAoi(aoiCard.modelData.id)
                                 }
                             }
                         }
@@ -545,6 +549,14 @@ Item {
                     spacing: Theme.sp2
                     visible: statusText.text !== "" || (root.vm.mappingRunning && root.vm.mappingPercentText !== "")
 
+                    Icon {
+                        visible: root.vm.error !== ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.danger
+                    }
                     Text {
                         id: statusText
                         Layout.fillWidth: true
@@ -552,7 +564,7 @@ Item {
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        color: root.vm.error !== "" ? Theme.danger : Theme.textSecondary
+                        color: root.vm.error !== "" ? Theme.textPrimary : Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsCaption
                     }
@@ -636,6 +648,7 @@ Item {
 
     // Photo model check before mapping (training, review, failures). Phases come from the ViewModel.
     PhotoModelDialog {
+        id: photoModelDialog
         vm: root.vm
     }
 

@@ -79,7 +79,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: kbdText.implicitWidth + 8
         height: 18
-        radius: 4
+        radius: Theme.rXs
         color: Theme.bgSurface
         border.width: 1
         border.color: Theme.borderDefault

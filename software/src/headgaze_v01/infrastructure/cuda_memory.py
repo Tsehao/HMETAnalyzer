@@ -6,7 +6,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Iterator, Mapping
+from typing import Any, Callable, Iterator, Mapping
 
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 
@@ -17,6 +17,9 @@ logger = logging.getLogger(__name__)
 
 _CUDA_ADMISSION_LOCK = threading.RLock()
 _ACTIVE_CUDA_WORKLOAD: str | None = None
+
+_GPU_HOOKS_LOCK = threading.Lock()
+_GPU_WORKLOAD_HOOKS: list[tuple[object, Callable[[str], None]]] = []
 
 
 def _utc_now() -> str:
@@ -542,6 +545,42 @@ def record_cuda_stage(
     }
 
 
+def register_gpu_workload_hook(fn: Callable[[str], None]) -> Callable[[], None]:
+    """Call ``fn(kind)`` before any GPU workload starts; return an unregister function.
+
+    Hooks run synchronously in the thread that starts the workload, so a hook
+    that stops another GPU user (for example a model server) can wait for it
+    to exit before the workload continues.
+    """
+    token = object()
+    with _GPU_HOOKS_LOCK:
+        _GPU_WORKLOAD_HOOKS.append((token, fn))
+
+    def unregister() -> None:
+        with _GPU_HOOKS_LOCK:
+            _GPU_WORKLOAD_HOOKS[:] = [
+                item for item in _GPU_WORKLOAD_HOOKS if item[0] is not token
+            ]
+
+    return unregister
+
+
+def notify_gpu_workload_starting(kind: str) -> None:
+    """Tell every registered hook that a GPU workload of ``kind`` is starting.
+
+    A hook that raises is logged and skipped; the other hooks still run.
+    """
+    with _GPU_HOOKS_LOCK:
+        hooks = [fn for _token, fn in _GPU_WORKLOAD_HOOKS]
+    for fn in hooks:
+        try:
+            fn(str(kind))
+        except Exception:
+            logger.warning(
+                "GPU workload hook failed for '%s'", kind, exc_info=True
+            )
+
+
 @contextmanager
 def cuda_admission_slot(
     workload_kind: str,
@@ -550,6 +589,9 @@ def cuda_admission_slot(
 ) -> Iterator[dict[str, Any]]:
     """Serialize or track GPU workload admission across Sync and AOI V3 in-process."""
     global _ACTIVE_CUDA_WORKLOAD
+    # Notify before taking the lock: a model process that holds GPU memory must
+    # be able to stop even while another workload owns the admission lock.
+    notify_gpu_workload_starting(workload_kind)
     acquired = _CUDA_ADMISSION_LOCK.acquire(blocking=bool(blocking))
     if not acquired:
         active = _ACTIVE_CUDA_WORKLOAD or "unknown"
@@ -583,7 +625,9 @@ __all__ = [
     "format_bytes_gib",
     "format_bytes_mib",
     "is_cuda_oom",
+    "notify_gpu_workload_starting",
     "probe_cuda_memory",
     "record_cuda_stage",
+    "register_gpu_workload_hook",
     "release_cuda_temporaries",
 ]

@@ -223,7 +223,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 8
                 height: 8
-                radius: 4
+                radius: height / 2
                 visible: root.swatchOf(root.currentItem) !== ""
                 color: root.swatchOf(root.currentItem) !== "" ? root.swatchOf(root.currentItem) : "transparent"
             }
@@ -264,7 +264,7 @@ Item {
                 rotation: menu.opened ? 180 : 0
                 Behavior on rotation {
                     NumberAnimation {
-                        duration: Theme.motion.base
+                        duration: Theme.move(Theme.motion.base)
                         easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
                     }
                 }
@@ -290,7 +290,7 @@ Item {
                 text: root.errorText
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsCaption
-                color: Theme.danger
+                color: Theme.textSecondary
             }
         }
     }
@@ -305,6 +305,18 @@ Item {
                         Math.min(460, root.hasDetails ? Math.max(300, root._rowsWidth) : root._rowsWidth))
         onClosed: root.adding = false
 
+        // One hover block behind the option rows, shared by mouse and keyboard (M7): it slides
+        // from row to row and fades out only when the pointer leaves the list or the menu closes.
+        MenuHighlight {
+            objectName: "selectMenuHighlight"
+            x: listColumn.x
+            width: listColumn.width
+            transform: Translate { y: listColumn.y }
+            target: (menu.opened && root.highlighted >= 0 && root.highlighted < rowRepeater.count
+                     && !root.disabledOf(root.model[root.highlighted]))
+                    ? rowRepeater.itemAt(root.highlighted) : null
+        }
+
         Column {
             id: listColumn
             width: parent.width
@@ -318,6 +330,7 @@ Item {
             }
 
             Repeater {
+                id: rowRepeater
                 model: root.model
                 delegate: Rectangle {
                     id: row
@@ -326,17 +339,15 @@ Item {
 
                     readonly property bool isSelected: index === root.currentIndex
                     readonly property bool isDisabled: root.disabledOf(modelData)
-                    // One highlight source for mouse and keyboard. A HoverHandler keeps its
-                    // hovered state across a popup close, which lit an untouched row on reopen.
-                    readonly property bool lit: !isDisabled && index === root.highlighted
                     readonly property string detail: root.detailOf(modelData)
 
                     width: parent.width
                     height: detail !== "" ? 44 : 32
                     radius: Theme.rSm
-                    // The hover box follows the pointer at once (no colour fade), so
-                    // it never trails behind or blinks between rows.
-                    color: isSelected ? Theme.primarySubtle : (lit ? Theme.bgHover : "transparent")
+                    // The hover tint is the MenuHighlight block behind the rows (one source for
+                    // mouse and keyboard: a HoverHandler keeps its hovered state across a popup
+                    // close, which lit an untouched row on reopen). The selected row keeps its tint.
+                    color: isSelected ? Theme.primarySubtle : "transparent"
 
                     MouseArea {
                         anchors.fill: parent
@@ -356,7 +367,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 8
                         height: 8
-                        radius: 4
+                        radius: height / 2
                         visible: root.swatchOf(row.modelData) !== ""
                         color: root.swatchOf(row.modelData) !== "" ? root.swatchOf(row.modelData) : "transparent"
                     }
@@ -374,7 +385,7 @@ Item {
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fsControl
                             font.weight: row.isSelected ? Theme.weightSemibold : Theme.weightRegular
-                            color: row.isDisabled ? Theme.textMuted : (row.isSelected ? Theme.primary : Theme.textPrimary)
+                            color: row.isDisabled ? Theme.textDisabled : (row.isSelected ? Theme.primary : Theme.textPrimary)
                         }
                         Text {
                             visible: row.detail !== ""

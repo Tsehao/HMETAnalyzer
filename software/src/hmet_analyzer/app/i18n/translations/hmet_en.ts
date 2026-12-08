@@ -69,7 +69,7 @@
 <context>
     <name>ShellController</name>
     <message numerus="yes">
-        <location filename="../../shell/shell_controller.py" line="+978" />
+        <location filename="../../shell/shell_controller.py" line="+1032" />
         <source>%n task(s)</source>
         <translation>
             <numerusform>%n task</numerusform>
@@ -91,7 +91,7 @@
 <context>
     <name>_OverviewText</name>
     <message numerus="yes">
-        <location filename="../../viewmodels/overview_vm.py" line="+100" />
+        <location filename="../../viewmodels/overview_vm.py" line="+138" />
         <source>%n run(s)</source>
         <translation>
             <numerusform>%n run</numerusform>

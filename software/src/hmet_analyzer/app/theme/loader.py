@@ -20,6 +20,8 @@ _ROOT_RESERVED = {
     "motion",
     "easing",
     "dur",
+    "move",
+    "fade",
     "fontFamily",
     "fontDisplay",
     "fontMono",

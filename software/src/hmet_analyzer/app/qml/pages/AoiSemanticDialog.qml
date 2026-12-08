@@ -199,14 +199,14 @@ Rectangle {
                                 readonly property bool selected: root.vm.color.toUpperCase() === modelData.toUpperCase()
                                 Layout.preferredWidth: 26
                                 Layout.preferredHeight: 26
-                                radius: 13
+                                radius: height / 2
                                 color: modelData
                                 border.width: selected ? 2 : 1
                                 border.color: selected ? Theme.textPrimary : Theme.borderDefault
                                 Rectangle {
                                     anchors.centerIn: parent
                                     visible: swatch.selected
-                                    width: 8; height: 8; radius: 4
+                                    width: 8; height: 8; radius: height / 2
                                     color: "white"
                                 }
                                 MouseArea {

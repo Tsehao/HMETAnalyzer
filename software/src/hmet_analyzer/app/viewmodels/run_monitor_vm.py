@@ -38,6 +38,8 @@ def _val(item: Any, key: str, default: Any = None) -> Any:
 class RunMonitorViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``RunMonitorPage``'s contract."""
 
+    hold_notifies_when_hidden = True
+
     # --- Original RunMonitorPage signals (11) ---
     cancel_requested = Signal(str)  # task id, connected to TaskRunner.cancel
     mapping_cancel_requested = Signal()

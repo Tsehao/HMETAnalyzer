@@ -71,7 +71,7 @@ Item {
                     width: parent.width + 4
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
-                    radius: 10
+                    radius: Theme.rLg
                     color: Theme.bgSurface
                     border.width: 1
                     border.color: Theme.borderDefault
@@ -278,7 +278,7 @@ Item {
                 onClicked: root.vm.goBack()
             },
             Button {
-                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware"
+                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware" && root.vm.activeSection !== "assistant"
                 text: qsTr("Discard")
                 variant: "secondary"
                 size: "sm"
@@ -286,7 +286,7 @@ Item {
                 onClicked: root.vm.discardSettings()
             },
             Button {
-                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware"
+                visible: root.vm.activeSection !== "about" && root.vm.activeSection !== "feedback" && root.vm.activeSection !== "hardware" && root.vm.activeSection !== "assistant"
                 text: qsTr("Save changes")
                 variant: "primary"
                 size: "sm"
@@ -558,13 +558,25 @@ Item {
                             value: root.vm.basemapProgress
                         }
 
-                        Text {
+                        RowLayout {
                             visible: root.vm.basemapStatus !== ""
                             width: parent.width
-                            wrapMode: Text.WordWrap
-                            text: root.vm.basemapStatus
-                            color: root.vm.basemapStatusError ? Theme.danger : Theme.textSecondary
-                            font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                            spacing: 6
+                            Icon {
+                                visible: root.vm.basemapStatusError
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                name: "alert"
+                                size: 13
+                                color: Theme.danger
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: root.vm.basemapStatus
+                                color: root.vm.basemapStatusError ? Theme.textPrimary : Theme.textSecondary
+                                font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption
+                            }
                         }
 
                         // Guidance: the app does not download maps; it explains where to get
@@ -677,12 +689,24 @@ Item {
                         Column {
                             Layout.fillWidth: true
                             spacing: 2
-                            Text { text: qsTr("Reduce motion"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Medium }
-                            Text { text: qsTr("Turn off decorative page and panel animations"); color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13 }
+                            Text { text: qsTr("Animations"); color: Theme.textPrimary; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Medium }
+                            Text {
+                                text: root.vm.motionMode === "system"
+                                      ? (root.vm.systemReducesMotion
+                                         ? qsTr("Following Windows: animations are off, so only short fades are kept")
+                                         : qsTr("Following Windows: animations are on"))
+                                      : (root.vm.motionMode === "reduce"
+                                         ? qsTr("No movement or zoom; only short fades are kept")
+                                         : qsTr("All page and panel animations are on"))
+                                color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
+                            }
                         }
-                        Switch {
-                            checked: root.vm.reduceMotion
-                            onToggled: (v) => { root.vm.reduceMotion = v }
+                        Segmented {
+                            model: [qsTr("Follow system"), qsTr("Reduced"), qsTr("Full")]
+                            currentIndex: root.vm.motionMode === "reduce" ? 1 : (root.vm.motionMode === "full" ? 2 : 0)
+                            onActivated: (idx) => {
+                                root.vm.motionMode = idx === 1 ? "reduce" : (idx === 2 ? "full" : "system")
+                            }
                         }
                     }
 
@@ -705,12 +729,23 @@ Item {
                                 text: qsTr("Show a step-by-step tour the first time you open each page. Turning it back on shows every page's tour again.")
                                 color: Theme.textMuted; font.family: Theme.fontFamily; font.pixelSize: 13
                             }
-                            Text {
+                            RowLayout {
                                 width: parent.width
                                 visible: onboardingRow.justEnabled && root.vm.onboardingEnabled
-                                wrapMode: Text.WordWrap
-                                text: qsTr("Tours are on again. Each page shows its tour the next time you open it, for example Welcome or Overview.")
-                                color: Theme.success; font.family: Theme.fontFamily; font.pixelSize: 13
+                                spacing: 6
+                                Icon {
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.topMargin: 2
+                                    name: "check"
+                                    size: 13
+                                    color: Theme.success
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: qsTr("Tours are on again. Each page shows its tour the next time you open it, for example Welcome or Overview.")
+                                    color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: 13
+                                }
                             }
                         }
                         Switch {
@@ -1160,6 +1195,16 @@ Item {
                             onClicked: root.vm.resetSectionDefaults("model_import")
                         },
                         Button {
+                            objectName: "settingsNetworkCheckButton"
+                            text: qsTr("Check network")
+                            icon: "globe"
+                            variant: "secondary"
+                            size: "sm"
+                            loading: root.vm.networkCheckBusy
+                            enabled: !root.vm.networkCheckBusy
+                            onClicked: root.vm.runNetworkCheck()
+                        },
+                        Button {
                             id: batchDownloadButton
                             objectName: "settingsBatchDownloadButton"
                             text: qsTr("Batch download")
@@ -1178,6 +1223,71 @@ Item {
                         width: parent.width
                         tone: "info"
                         text: root.vm.modelScanStatus
+                    }
+
+                    InlineAlert {
+                        objectName: "settingsNetworkCheckResult"
+                        visible: !!root.vm.networkCheckResult.title
+                        width: parent.width
+                        tone: root.vm.networkCheckResult.tone || "info"
+                        title: root.vm.networkCheckResult.title || ""
+                        text: root.vm.networkCheckResult.advice || ""
+                    }
+
+                    Text {
+                        objectName: "settingsNetworkMirrorHint"
+                        visible: !!root.vm.networkCheckResult.mirrorHint
+                        width: parent.width
+                        text: root.vm.networkCheckResult.mirrorHint || ""
+                        wrapMode: Text.WordWrap
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
+
+                    Column {
+                        objectName: "settingsNetworkCheckRows"
+                        visible: !!root.vm.networkCheckResult.title
+                        width: parent.width
+                        spacing: Theme.sp1
+
+                        Repeater {
+                            model: root.vm.networkCheckResult.rows || []
+                            delegate: Row {
+                                required property var modelData
+                                width: parent.width
+                                spacing: Theme.sp2
+
+                                Text {
+                                    width: Math.round(parent.width * 0.5)
+                                    elide: Text.ElideRight
+                                    text: modelData.host
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.fsMicro
+                                }
+                                Row {
+                                    width: parent.width - Math.round(parent.width * 0.5) - Theme.sp2
+                                    spacing: 6
+                                    Rectangle {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 6
+                                        height: 6
+                                        radius: 3
+                                        color: modelData.ok ? Theme.success : Theme.danger
+                                    }
+                                    Text {
+                                        width: parent.width - 12
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        elide: Text.ElideRight
+                                        text: modelData.text
+                                        color: Theme.textPrimary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fsMicro
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     RowLayout {
@@ -1265,7 +1375,7 @@ Item {
                                             }
                                             Badge {
                                                 text: modelData.license || ""
-                                                tone: "warning"
+                                                tone: (modelData.commercial_use_allowed === false || modelData.redistribution_allowed === false) ? "warning" : "neutral"
                                             }
                                         }
 
@@ -1506,7 +1616,16 @@ Item {
                 }
 
                 // ----------------------------------------------------------
-                // 8. Feedback
+                // 8. AI assistant
+                // ----------------------------------------------------------
+                SettingsAssistantSection {
+                    visible: root.vm.activeSection === "assistant"
+                    width: parent.width
+                    vm: root.vm
+                }
+
+                // ----------------------------------------------------------
+                // 9. Feedback
                 // ----------------------------------------------------------
                 SettingsFeedbackSection {
                     visible: root.vm.activeSection === "feedback"
@@ -1515,7 +1634,7 @@ Item {
                 }
 
                 // ----------------------------------------------------------
-                // 9. About
+                // 10. About
                 // ----------------------------------------------------------
                 SettingsAboutSection {
                     visible: root.vm.activeSection === "about"
@@ -1597,5 +1716,46 @@ Item {
                 }
             }
         }
+    }
+    // The AI assist switch sits in the AI assistant section; this page owns its confirmation.
+    Connections {
+        target: root.vm
+        function onAiAssistChanged() {
+            if (root.vm.aiAssistConfirmText !== "")
+                aiAssistOffDialog.open()
+            else if (aiAssistOffDialog.opened)
+                aiAssistOffDialog.close()
+        }
+    }
+    Dialog {
+        id: aiAssistOffDialog
+        objectName: "aiAssistOffDialog"
+        title: qsTr("Turn off AI assist?")
+        dialogWidth: 460
+        onAccepted: root.vm.confirmAiAssistOff()
+        onRejected: root.vm.cancelAiAssistOff()
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: root.vm.aiAssistConfirmText
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fsBody
+            lineHeight: Theme.lhNormal
+        }
+        footerContent: [
+            Button {
+                text: qsTr("Cancel")
+                variant: "secondary"
+                size: "sm"
+                onClicked: aiAssistOffDialog.close()
+            },
+            Button {
+                text: qsTr("Turn off")
+                variant: "primary"
+                size: "sm"
+                onClicked: aiAssistOffDialog.accept()
+            }
+        ]
     }
 }

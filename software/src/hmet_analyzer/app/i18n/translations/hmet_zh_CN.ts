@@ -887,7 +887,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>照片</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+13"/>
         <source>YOLO</source>
         <translation>YOLO</translation>
     </message>
@@ -927,7 +927,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>映射运行</translation>
     </message>
     <message>
-        <location line="+134"/>
+        <location line="+142"/>
         <source>Map again · %1 recording(s)</source>
         <translation>重新映射 · %1 条录制</translation>
     </message>
@@ -942,7 +942,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>改用 YOLO</translation>
     </message>
     <message>
-        <location line="-162"/>
+        <location line="-170"/>
         <source>Frame coverage</source>
         <translation>帧覆盖率</translation>
     </message>
@@ -962,7 +962,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>领先分差</translation>
     </message>
     <message>
-        <location line="+65"/>
+        <location line="+73"/>
         <location line="+7"/>
         <source>Running mapping…</source>
         <translation>正在映射…</translation>
@@ -983,7 +983,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>映射使用每个 AOI 自身的来源；事件选择只影响预览</translation>
     </message>
     <message>
-        <location line="-508"/>
+        <location line="-520"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -1002,12 +1002,12 @@ Existing mapping and review artifacts are retained, but this library definition 
     </message>
     <message>
         <location line="+4"/>
-        <location line="+398"/>
+        <location line="+400"/>
         <source>Photo</source>
         <translation>照片</translation>
     </message>
     <message>
-        <location line="-397"/>
+        <location line="-399"/>
         <source>Frame</source>
         <translation>帧</translation>
     </message>
@@ -1017,7 +1017,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>相似度</translation>
     </message>
     <message>
-        <location line="+392"/>
+        <location line="+394"/>
         <source>No reference</source>
         <translation>无参考</translation>
     </message>
@@ -1174,7 +1174,7 @@ Existing mapping and review artifacts are retained, but this library definition 
     </message>
     <message>
         <location line="+8"/>
-        <location line="+271"/>
+        <location line="+273"/>
         <source>V3 pipeline · GPU</source>
         <translation>V3 管线 · GPU</translation>
     </message>
@@ -2324,22 +2324,22 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>删除 AOI</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+18"/>
         <source>Restore auto</source>
         <translation>恢复自动</translation>
     </message>
     <message>
-        <location line="+70"/>
+        <location line="+88"/>
         <source>Review complete</source>
         <translation>复核已完成</translation>
     </message>
     <message>
-        <location line="+13"/>
+        <location line="+23"/>
         <source>Review was not completed: %1</source>
         <translation>复核未完成：%1</translation>
     </message>
     <message>
-        <location line="-284"/>
+        <location line="-313"/>
         <source>Apply</source>
         <translation>应用</translation>
     </message>
@@ -2364,7 +2364,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>检查分数与各方法匹配门槛相差不超过此值的注视点</translation>
     </message>
     <message>
-        <location line="+76"/>
+        <location line="+77"/>
         <source>Saving review…</source>
         <translation>正在保存复核结果…</translation>
     </message>
@@ -2379,7 +2379,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>确认复核完成</translation>
     </message>
     <message>
-        <location line="-606"/>
+        <location line="-607"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -2388,23 +2388,23 @@ Existing mapping and review artifacts are retained, but this library definition 
     <name>AoiReviewViewModel</name>
     <message>
         <location filename="../../viewmodels/aoi_review_vm.py" line="+41"/>
-        <location line="+1209"/>
+        <location line="+1211"/>
         <source>High</source>
         <translation>高</translation>
     </message>
     <message>
-        <location line="-1208"/>
+        <location line="-1210"/>
         <source>Medium</source>
         <translation>中</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1209"/>
+        <location line="+1211"/>
         <source>Low</source>
         <translation>低</translation>
     </message>
     <message>
-        <location line="-959"/>
+        <location line="-961"/>
         <source>No AOI mapping for this source</source>
         <translation>此数据源没有 AOI 映射</translation>
     </message>
@@ -2430,12 +2430,12 @@ Existing mapping and review artifacts are retained, but this library definition 
     </message>
     <message>
         <location line="+2"/>
-        <location line="+504"/>
+        <location line="+506"/>
         <source>Manual</source>
         <translation>手动</translation>
     </message>
     <message>
-        <location line="-450"/>
+        <location line="-452"/>
         <source>{start_s:.2f} s · {duration_ms} ms</source>
         <translation>{start_s:.2f} s · {duration_ms} ms</translation>
     </message>
@@ -2525,7 +2525,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>眼动事件就绪</translation>
     </message>
     <message>
-        <location line="+207"/>
+        <location line="+209"/>
         <source>Fixation</source>
         <translation>注视点</translation>
     </message>
@@ -2872,12 +2872,12 @@ Existing mapping and review artifacts are retained, but this library definition 
 <context>
     <name>ApplicationBootstrap</name>
     <message>
-        <location filename="../../bootstrap.py" line="+192"/>
+        <location filename="../../bootstrap.py" line="+225"/>
         <source>Initializing session state</source>
         <translation>初始化会话状态</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+17"/>
         <source>Initializing data engine</source>
         <translation>初始化数据引擎</translation>
     </message>
@@ -2887,7 +2887,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>初始化分析服务</translation>
     </message>
     <message>
-        <location line="+212"/>
+        <location line="+240"/>
         <source>Creating page workspaces</source>
         <translation>创建页面工作区</translation>
     </message>
@@ -2897,7 +2897,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>连接数据链路</translation>
     </message>
     <message>
-        <location line="+236"/>
+        <location line="+251"/>
         <source>External-video auto-discovery is off; only explicitly bound media are available.</source>
         <translation>自动发现外部视频已关闭；只有显式绑定的媒体可用。</translation>
     </message>
@@ -2927,7 +2927,7 @@ Existing mapping and review artifacts are retained, but this library definition 
         <translation>找到唯一候选。</translation>
     </message>
     <message>
-        <location line="+235"/>
+        <location line="+508"/>
         <source>Resolving project path…</source>
         <translation>正在解析项目路径…</translation>
     </message>
@@ -2943,9 +2943,168 @@ Existing mapping and review artifacts are retained, but this library definition 
     </message>
 </context>
 <context>
+    <name>AskBubble</name>
+    <message>
+        <location filename="../../qml/shell/AskBubble.qml" line="+268"/>
+        <source>Ask HMET</source>
+        <translation>问问 HMET</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Continue the conversation…</source>
+        <translation>继续提问…</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Ask HMET…</source>
+        <translation>问问 HMET…</translation>
+    </message>
+    <message>
+        <location line="+51"/>
+        <source>HMET assistant · local</source>
+        <translation>HMET 助手 · 本地</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>New chat</source>
+        <translation>新对话</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Ask how to use the software, what is in this project, or where to find a page.</source>
+        <translation>可以问软件怎么用、当前项目里有什么，或者某个页面在哪里。</translation>
+    </message>
+    <message>
+        <location line="+102"/>
+        <source>Done</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Not run</source>
+        <translation>未运行</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Could not run this here. Use the page itself.</source>
+        <translation>这里无法执行，请到对应页面操作。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Run</source>
+        <translation>运行</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Sources (%1)</source>
+        <translation>参考资料（%1）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>keyword search</source>
+        <translation>关键词检索</translation>
+    </message>
+    <message>
+        <location line="+57"/>
+        <source>Answering…</source>
+        <translation>正在回答…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Local model: answers use the software documents and the open project</source>
+        <translation>本地模型：根据软件文档和当前项目回答</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Local model not started: replies list matching documents only</source>
+        <translation>本地模型未启动：只列出相关文档</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+</context>
+<context>
+    <name>AskField</name>
+    <message>
+        <location filename="../../qml/shell/AskField.qml" line="+92"/>
+        <source>Ask HMET</source>
+        <translation>问问 HMET</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Continue the conversation…</source>
+        <translation>继续提问…</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Ask HMET…</source>
+        <translation>问问 HMET…</translation>
+    </message>
+</context>
+<context>
+    <name>AskViewModel</name>
+    <message>
+        <location filename="../../viewmodels/ask_vm.py" line="+123"/>
+        <source>The local model is not started, so there is no written answer yet. Matching passages from the software documents are listed below. Start the model in Settings, AI assistant, to get a full answer.</source>
+        <translation>本地模型还没有启动，所以暂时没有完整回答。下面列出了软件文档中相关的段落。在“设置 &gt; AI 助手”里启动模型后，就能得到完整回答。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The local model is not started and no matching passage was found. Start the model in Settings, AI assistant, to get an answer.</source>
+        <translation>本地模型还没有启动，文档里也没有找到相关段落。在“设置 &gt; AI 助手”里启动模型后再问一次。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>(The answer reached the length limit and was cut off. Ask a narrower question for the rest.)</source>
+        <translation>（回答达到长度上限，后面的内容被截掉了。剩下的部分可以换个更具体的问题再问。）</translation>
+    </message>
+    <message>
+        <location line="+120"/>
+        <source>The reply failed. Check that the local model is running in Settings, AI assistant.</source>
+        <translation>回答失败。请在“设置 &gt; AI 助手”里确认本地模型正在运行。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Searching the documents…</source>
+        <translation>正在查找文档…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Reading project data…</source>
+        <translation>正在读取项目数据…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Writing the answer…</source>
+        <translation>正在生成回答…</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Open page: {page}</source>
+        <translation>打开页面：{page}</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Run event detection on all recordings, with the settings on the Events page</source>
+        <translation>对全部录制运行事件检测，使用事件检测页当前的设置</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Run event detection on the ticked recordings, with the settings on the Events page</source>
+        <translation>对已勾选的录制运行事件检测，使用事件检测页当前的设置</translation>
+    </message>
+</context>
+<context>
     <name>BatchPreviewDialog</name>
     <message>
-        <location filename="../../pages/project/batch_preview_dialog.py" line="+26"/>
+        <location filename="../../pages/project/batch_preview_dialog.py" line="+27"/>
         <source>Unknown device</source>
         <translation>未知设备</translation>
     </message>
@@ -3026,7 +3185,7 @@ Existing mapping and review artifacts are retained, but this library definition 
     </message>
     <message>
         <location line="+4"/>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Device adapter: {value}</source>
         <translation>设备适配器：{value}</translation>
     </message>
@@ -3430,6 +3589,814 @@ Suggestion: {action}</source>
     </message>
 </context>
 <context>
+    <name>CustomImportDialog</name>
+    <message>
+        <location filename="../../qml/pages/CustomImportDialog.qml" line="+17"/>
+        <source>Edit custom device mapping</source>
+        <translation>编辑自定义设备映射</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Add unsupported data</source>
+        <translation>添加未支持的数据</translation>
+    </message>
+    <message>
+        <location line="+42"/>
+        <source>Create an import rule for an eye tracker HMET does not support yet.</source>
+        <translation>为 HMET 尚不支持的眼动仪建立导入规则。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>1 Source</source>
+        <translation>1 数据来源</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>2 Notice</source>
+        <translation>2 须知</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>3 Mapping</source>
+        <translation>3 字段映射</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>4 Check and save</source>
+        <translation>4 检查并保存</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Which device recorded the data?</source>
+        <translation>数据是哪台设备录制的？</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Pupil Labs</source>
+        <translation>Pupil Labs</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Neon, Invisible, Pupil Core</source>
+        <translation>Neon、Invisible、Pupil Core</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Tobii</source>
+        <translation>Tobii</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Pro Glasses 3, Glasses 2, Pro Lab export</source>
+        <translation>Pro Glasses 3、Glasses 2、Pro Lab 导出</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Other</source>
+        <translation>其他</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Enter the maker and model</source>
+        <translation>填写厂商和型号</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>Maker</source>
+        <translation>厂商</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>e.g. Argus Science</source>
+        <translation>例如 Argus Science</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Model</source>
+        <translation>型号</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>(optional)</source>
+        <translation>（可选）</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>e.g. Neon</source>
+        <translation>例如 Neon</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>One sample recording folder</source>
+        <translation>一份样本录制文件夹</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Select the folder of one recording…</source>
+        <translation>选择一份录制的文件夹…</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Browse…</source>
+        <translation>浏览…</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Pick the folder of a single recording as exported by the device software. Nothing in it is changed.</source>
+        <translation>选择设备软件导出的单份录制文件夹。文件夹里的内容不会被修改。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Found in this folder</source>
+        <translation>文件夹中的文件</translation>
+    </message>
+    <message>
+        <location line="+87"/>
+        <source>Custom imports are not officially supported</source>
+        <translation>自定义导入不在官方支持范围内</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>HMET has not been tested with this device. The rule you build here may convert some values wrongly.</source>
+        <translation>HMET 未在这台设备上测试过。这里建立的规则可能把部分数值换算错。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Suggestions come from the program and, when installed, a local AI model. Both can be wrong.</source>
+        <translation>建议来自程序；装有本地 AI 模型时也来自模型。两者都可能出错。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check the mapping and the spot-check frames, and compare a few values with the device&apos;s own software before you analyse the data.</source>
+        <translation>分析前请核对字段映射和抽查画面，并拿几个数值与设备自带软件对照。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The project records which custom device rule was used for its recordings.</source>
+        <translation>项目会记录其录制使用了哪条自定义设备规则。</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>I understand that I need to check the converted data myself.</source>
+        <translation>我知道转换后的数据需要我自己核对。</translation>
+    </message>
+    <message>
+        <location line="+88"/>
+        <source>About 20 seconds with a local model. Without one the program fills the table on its own in under a second.</source>
+        <translation>使用本地模型约需 20 秒。没有模型时，程序自行填表，不到 1 秒。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Gaze file</source>
+        <translation>眼动文件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Scene video</source>
+        <translation>场景视频</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Frame times</source>
+        <translation>帧时间</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Choose a file</source>
+        <translation>选择文件</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>STANDARD FIELD</source>
+        <translation>标准字段</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>COLUMN IN %1</source>
+        <translation>%1 中的列</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>gaze file</source>
+        <translation>眼动文件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>CONVERSION</source>
+        <translation>换算</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>SAMPLE VALUES</source>
+        <translation>样本值</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>CONFIDENCE</source>
+        <translation>可信度</translation>
+    </message>
+    <message>
+        <location line="+49"/>
+        <source>x column</source>
+        <translation>x 列</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Choose a column</source>
+        <translation>选择列</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>y column</source>
+        <translation>y 列</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Choose</source>
+        <translation>选择</translation>
+    </message>
+    <message>
+        <location line="+59"/>
+        <source>Converting the first 1,000 samples and reading the spot-check frames…</source>
+        <translation>正在转换前 1,000 个样本并读取抽查画面…</translation>
+    </message>
+    <message>
+        <location line="+54"/>
+        <source>Spot-check frames: is the red dot where the person looked?</source>
+        <translation>抽查画面：红点是否落在受试者看的位置？</translation>
+    </message>
+    <message>
+        <location line="+41"/>
+        <source>No picture</source>
+        <translation>无画面</translation>
+    </message>
+    <message>
+        <location line="+35"/>
+        <source>Checks</source>
+        <translation>检查项</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>Device name</source>
+        <translation>设备名称</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>e.g. Lab Neon</source>
+        <translation>例如 实验室 Neon</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Shown as a device button when you create a project. You can rename or remove it later.</source>
+        <translation>新建项目时会显示为一个设备按钮。之后可以重命名或移除。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Fix the problems in red before saving.</source>
+        <translation>保存前请先处理红色问题。</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Back to mapping</source>
+        <translation>返回字段映射</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Back</source>
+        <translation>上一步</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Analyse sample</source>
+        <translation>分析样本</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check conversion</source>
+        <translation>检查转换</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Save device</source>
+        <translation>保存设备</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Next</source>
+        <translation>下一步</translation>
+    </message>
+</context>
+<context>
+    <name>CustomImportViewModel</name>
+    <message>
+        <location filename="../../viewmodels/custom_import_vm.py" line="+177"/>
+        <location line="+395"/>
+        <location line="+333"/>
+        <source>Custom device</source>
+        <translation>自定义设备</translation>
+    </message>
+    <message>
+        <location line="-727"/>
+        <source>%1 · added %2</source>
+        <translation>%1 · 添加于 %2</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <source>The device could not be renamed.</source>
+        <translation>无法重命名该设备。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>The device could not be removed.</source>
+        <translation>无法移除该设备。</translation>
+    </message>
+    <message>
+        <location line="+128"/>
+        <source>No readable files were found in this folder.</source>
+        <translation>这个文件夹里没有可读取的文件。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This folder does not exist.</source>
+        <translation>这个文件夹不存在。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Select one sample recording folder</source>
+        <translation>选择一份样本录制文件夹</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>table</source>
+        <translation>表格</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>JSON lines</source>
+        <translation>JSON Lines</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>video</source>
+        <translation>视频</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>and %1 more files</source>
+        <translation>另有 %1 个文件</translation>
+    </message>
+    <message>
+        <location line="+76"/>
+        <source>List the files</source>
+        <translation>列出文件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Read the tables</source>
+        <translation>读取表格</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose the gaze file, video and frame times</source>
+        <translation>选定眼动文件、视频和帧时间</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Time column</source>
+        <translation>时间列</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+218"/>
+        <source>Gaze point</source>
+        <translation>注视点</translation>
+    </message>
+    <message>
+        <location line="-217"/>
+        <location line="+218"/>
+        <source>Valid sample</source>
+        <translation>有效样本</translation>
+    </message>
+    <message>
+        <location line="-217"/>
+        <source>Pupil size</source>
+        <translation>瞳孔大小</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Custom import is not available in this version.</source>
+        <translation>当前版本不提供自定义导入。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Looking for a local model…</source>
+        <translation>正在查找本地模型…</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <location line="+30"/>
+        <location line="+4"/>
+        <source>asking the local model…</source>
+        <translation>正在询问本地模型…</translation>
+    </message>
+    <message>
+        <location line="-17"/>
+        <source>%1 of %2</source>
+        <translation>%1 / %2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Loading the local model. This can take a minute…</source>
+        <translation>正在加载本地模型，可能需要一分钟…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Local model: %1 · %2 of %3 layers on the graphics card</source>
+        <translation>本地模型：%1 · %2/%3 层在显卡上</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Local model: %1</source>
+        <translation>本地模型：%1</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>The sample could not be analysed. See the log for details.</source>
+        <translation>无法分析该样本。详情见日志。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>No local model answer: the program filled in what it could. Check every row.</source>
+        <translation>本地模型没有给出答案，程序已尽量填表。请逐行核对。</translation>
+    </message>
+    <message>
+        <location line="+55"/>
+        <source>From the video file</source>
+        <translation>从视频文件读取</translation>
+    </message>
+    <message>
+        <location line="+51"/>
+        <source>These files could not be read. The previous choice is kept.</source>
+        <translation>无法读取这些文件，保留原来的选择。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Time</source>
+        <translation>时间</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Left pupil</source>
+        <translation>左眼瞳孔</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Right pupil</source>
+        <translation>右眼瞳孔</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Seconds</source>
+        <translation>秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Milliseconds</source>
+        <translation>毫秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Microseconds</source>
+        <translation>微秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Nanoseconds</source>
+        <translation>纳秒</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Pixels</source>
+        <translation>像素</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>0–1, origin top-left</source>
+        <translation>0–1，原点在左上</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>0–1, origin bottom-left</source>
+        <translation>0–1，原点在左下</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Not mapped (a gaze point means valid)</source>
+        <translation>不映射（有注视点即视为有效）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Not mapped</source>
+        <translation>不映射</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Gaze point present</source>
+        <translation>有注视点即有效</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Valid when = %1</source>
+        <translation>等于 %1 时有效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Valid when ≥ %1</source>
+        <translation>≥ %1 时有效</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Millimetres</source>
+        <translation>毫米</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Edited</source>
+        <translation>已编辑</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Medium</source>
+        <translation>中</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check</source>
+        <translation>需核对</translation>
+    </message>
+    <message>
+        <location line="+46"/>
+        <source>Suggested by the program and the local model. Only listed columns and conversions can be chosen.</source>
+        <translation>由程序和本地模型给出建议。只能选择列出的列和换算方式。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Suggested by the program. Only listed columns and conversions can be chosen.</source>
+        <translation>由程序给出建议。只能选择列出的列和换算方式。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>No pupil size column was found in %1. Leave it unmapped, or pick a column if your export has one.</source>
+        <translation>%1 中没有找到瞳孔大小列。可以不映射；如果你的导出文件里有，请选出该列。</translation>
+    </message>
+    <message>
+        <location line="+66"/>
+        <source>Choose a column and a conversion for %1.</source>
+        <translation>请为“%1”选择列和换算方式。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose the gaze file.</source>
+        <translation>请选择眼动文件。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The gaze file could not be read. Choose another file.</source>
+        <translation>无法读取眼动文件，请换一个文件。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Choose the scene video.</source>
+        <translation>请选择场景视频。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No time column was found in the frame times file. Choose another file or use the video file.</source>
+        <translation>帧时间文件里没有时间列。请换一个文件，或改为从视频文件读取。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The time unit of the frame times file is unclear. Choose another file or use the video file.</source>
+        <translation>帧时间文件的时间单位不明确。请换一个文件，或改为从视频文件读取。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The mapping is not complete. Check every row.</source>
+        <translation>字段映射不完整，请逐行核对。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The scene video could not be opened.</source>
+        <translation>无法打开场景视频。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The sample could not be read for the check.</source>
+        <translation>检查时无法读取样本。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>A chosen file is missing from the sample folder.</source>
+        <translation>样本文件夹中缺少一个已选文件。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>More than one file matches a chosen file name.</source>
+        <translation>有多个文件与已选文件名相符。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>A chosen file could not be read.</source>
+        <translation>无法读取一个已选文件。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The frame times could not be read.</source>
+        <translation>无法读取帧时间。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The frame times are not in order.</source>
+        <translation>帧时间没有按顺序排列。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No gaze samples could be read with this mapping.</source>
+        <translation>按当前映射读不出任何眼动样本。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The check failed (%1).</source>
+        <translation>检查失败（%1）。</translation>
+    </message>
+    <message>
+        <location line="+86"/>
+        <source>The check could not run. See the log for details.</source>
+        <translation>检查无法运行。详情见日志。</translation>
+    </message>
+    <message>
+        <location line="+51"/>
+        <source>Samples checked</source>
+        <translation>已检查样本</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sample rate</source>
+        <translation>采样率</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Valid</source>
+        <translation>有效</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Inside the picture</source>
+        <translation>落在画面内</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Matches video time</source>
+        <translation>与视频时间吻合</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>The time unit is probably wrong. With %1 the rate would be %2: choose it for Time in the mapping step.</source>
+        <translation>时间单位可能选错了。改用%1时采样率为 %2，请在字段映射一步把“时间”改成它。</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Sample rate is outside 30–2000 Hz</source>
+        <translation>采样率不在 30–2000 Hz 之间</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check the Time column and its unit.</source>
+        <translation>请核对时间列及其单位。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Too few samples to measure the sample rate</source>
+        <translation>样本太少，无法计算采样率</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Sample rate is plausible</source>
+        <translation>采样率合理</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 from time stamps in %2</source>
+        <translation>%1，时间戳单位为%2</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>No frame times were found</source>
+        <translation>没有找到帧时间</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Choose another frame times file, or use the video file.</source>
+        <translation>请换一个帧时间文件，或改为从视频文件读取。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Gaze time does not overlap the video</source>
+        <translation>眼动时间与视频没有重叠</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Usually caused by the same wrong time unit, or by frame times on another clock.</source>
+        <translation>通常也是时间单位选错，或帧时间用的是另一套时钟。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Gaze and video share one clock</source>
+        <translation>眼动与视频使用同一时钟</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>%1 of checked samples fall inside the video</source>
+        <translation>%1 的已检查样本落在视频时间范围内</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>No rows could be read</source>
+        <translation>读不出任何行</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No sample is valid</source>
+        <translation>没有有效样本</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <location line="+2"/>
+        <source>Check the Valid sample row.</source>
+        <translation>请核对“有效样本”一行。</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Fewer than half of the samples are valid</source>
+        <translation>有效样本不到一半</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Most gaze points fall outside the picture</source>
+        <translation>大部分注视点落在画面外</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Check the Gaze point conversion.</source>
+        <translation>请核对“注视点”的换算方式。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Some gaze points fall outside the picture</source>
+        <translation>部分注视点落在画面外</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Compare the spot-check frames with what the person looked at.</source>
+        <translation>请对照抽查画面，看红点是否落在受试者看的位置。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Gaze points fall inside the picture</source>
+        <translation>注视点落在画面内</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Pupil size is missing in most samples</source>
+        <translation>大部分样本缺少瞳孔大小</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Pupil size not mapped</source>
+        <translation>未映射瞳孔大小</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Pupil statistics will be empty for this device.</source>
+        <translation>该设备的瞳孔统计将为空。</translation>
+    </message>
+    <message>
+        <location line="+40"/>
+        <source>The device could not be saved.</source>
+        <translation>无法保存该设备。</translation>
+    </message>
+</context>
+<context>
     <name>DataLineageTree</name>
     <message>
         <location filename="../../qml/components/DataLineageTree.qml" line="+58"/>
@@ -3467,7 +4434,7 @@ Suggestion: {action}</source>
         <translation>统计</translation>
     </message>
     <message>
-        <location line="+563"/>
+        <location line="+573"/>
         <source>Protected</source>
         <translation>原生保护</translation>
     </message>
@@ -3639,7 +4606,7 @@ Suggestion: {action}</source>
 <context>
     <name>DownloadTermCard</name>
     <message>
-        <location filename="../../qml/components/DownloadTermCard.qml" line="+159"/>
+        <location filename="../../qml/components/DownloadTermCard.qml" line="+166"/>
         <source>Method: %1</source>
         <translation>下载方式：%1</translation>
     </message>
@@ -3652,7 +4619,7 @@ Suggestion: {action}</source>
 <context>
     <name>Drawer</name>
     <message>
-        <location filename="../../qml/components/Drawer.qml" line="+119"/>
+        <location filename="../../qml/components/Drawer.qml" line="+248"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
@@ -4063,7 +5030,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>第 %1 帧</translation>
     </message>
     <message>
-        <location line="+148"/>
+        <location line="+146"/>
         <source>Edit interval</source>
         <translation>编辑区间</translation>
     </message>
@@ -4118,12 +5085,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除因子</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+20"/>
         <source>Level</source>
         <translation>水平</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+15"/>
         <source>Select level</source>
         <translation>选择水平</translation>
     </message>
@@ -4143,17 +5110,17 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除水平</translation>
     </message>
     <message>
-        <location line="-246"/>
+        <location line="-248"/>
         <source>Saved epochs</source>
         <translation>已保存的 Epoch</translation>
     </message>
     <message>
-        <location line="+88"/>
+        <location line="+87"/>
         <source>Delete interval</source>
         <translation>删除区间</translation>
     </message>
     <message>
-        <location line="-237"/>
+        <location line="-236"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -4161,7 +5128,7 @@ To share intervals between both pages, select the same video source on both.</so
 <context>
     <name>EpochLabelsViewModel</name>
     <message>
-        <location filename="../../viewmodels/epoch_labels_vm.py" line="+225"/>
+        <location filename="../../viewmodels/epoch_labels_vm.py" line="+227"/>
         <location line="+31"/>
         <source>AOI reviewed</source>
         <translation>AOI 已复核</translation>
@@ -4275,7 +5242,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>版本冲突</translation>
     </message>
     <message>
-        <location line="+119"/>
+        <location line="+121"/>
         <location line="+7"/>
         <source>Epoch</source>
         <translation>Epoch</translation>
@@ -5004,12 +5971,12 @@ To share intervals between both pages, select the same video source on both.</so
     </message>
     <message>
         <location line="+9"/>
-        <location line="+313"/>
+        <location line="+324"/>
         <source>Go to GPS Epoch</source>
         <translation>前往 GPS Epoch</translation>
     </message>
     <message>
-        <location line="-308"/>
+        <location line="-319"/>
         <source>Go to Labels</source>
         <translation>前往标注</translation>
     </message>
@@ -5079,17 +6046,17 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>↑↓ · Enter</translation>
     </message>
     <message>
-        <location line="+25"/>
+        <location line="+35"/>
         <source>No epochs computed yet for this recording. Run Compute Epochs in GPS Epoch or label intervals in Frame Epoch first.</source>
         <translation>这个录制还没有计算出 Epoch。请先在 GPS Epoch 页运行“计算分段”，或在 Frame Epoch 页标注区间。</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+28"/>
         <source>No epoch intervals match the current filter.</source>
         <translation>没有符合当前筛选条件的 Epoch 区间。</translation>
     </message>
     <message>
-        <location line="+109"/>
+        <location line="+110"/>
         <source>Verify %1 · %2</source>
         <translation>核对 %1 · %2</translation>
     </message>
@@ -5119,7 +6086,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>边界状态</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="+13"/>
         <source>Overlap trimmed (flagged)</source>
         <translation>重叠已裁剪（已标记）</translation>
     </message>
@@ -5134,12 +6101,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>匹配正常</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+18"/>
         <source>Factor</source>
         <translation>因子</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Add factor</source>
         <translation>添加因子</translation>
     </message>
@@ -5154,12 +6121,12 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除因子</translation>
     </message>
     <message>
-        <location line="+14"/>
+        <location line="+17"/>
         <source>Level</source>
         <translation>水平</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+11"/>
         <source>Add level</source>
         <translation>添加水平</translation>
     </message>
@@ -5174,7 +6141,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>移除水平</translation>
     </message>
     <message>
-        <location line="+34"/>
+        <location line="+37"/>
         <source>START FRAME</source>
         <translation>起始帧</translation>
     </message>
@@ -5229,7 +6196,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>导出</translation>
     </message>
     <message>
-        <location line="-941"/>
+        <location line="-970"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -5277,7 +6244,7 @@ To share intervals between both pages, select the same video source on both.</so
         <translation>GPS 地理围栏</translation>
     </message>
     <message>
-        <location line="+303"/>
+        <location line="+305"/>
         <source>Jumped to interval {value} · {value2} (frame {frame})</source>
         <translation>已定位至区间 {value} · {value2}（第 {frame} 帧）</translation>
     </message>
@@ -5879,7 +6846,7 @@ event_run_id: {run_id}
         <translation>已剔除 ±3 SD（对数）· %2 个扫视中保留 %1 个</translation>
     </message>
     <message>
-        <location line="+287"/>
+        <location line="+298"/>
         <source>Detecting events…</source>
         <translation>正在检测事件…</translation>
     </message>
@@ -5889,7 +6856,7 @@ event_run_id: {run_id}
         <translation>开始检测时会检查设置</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+19"/>
         <source>Cancel detection · %1%</source>
         <translation>取消检测 · %1%</translation>
     </message>
@@ -5899,12 +6866,12 @@ event_run_id: {run_id}
         <translation>取消检测</translation>
     </message>
     <message>
-        <location line="-541"/>
+        <location line="-553"/>
         <source>Next: Sync →</source>
         <translation>下一步：同步 →</translation>
     </message>
     <message>
-        <location line="+543"/>
+        <location line="+555"/>
         <source>Detect events · %1 recording(s)</source>
         <translation>检测事件 · %1 条录制</translation>
     </message>
@@ -5914,7 +6881,7 @@ event_run_id: {run_id}
         <translation>检测事件</translation>
     </message>
     <message>
-        <location line="-500"/>
+        <location line="-512"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -5967,7 +6934,7 @@ event_run_id: {run_id}
         <translation>缺口插值已关闭</translation>
     </message>
     <message>
-        <location line="+1496"/>
+        <location line="+1498"/>
         <source>Ready</source>
         <translation>就绪</translation>
     </message>
@@ -6403,6 +7370,75 @@ event_run_id: {run_id}
     </message>
 </context>
 <context>
+    <name>ExternalMcpViewModel</name>
+    <message>
+        <location filename="../../viewmodels/external_mcp_vm.py" line="+41"/>
+        <location line="+15"/>
+        <source>Off</source>
+        <translation>未开启</translation>
+    </message>
+    <message>
+        <location line="-14"/>
+        <source>Turn on AI assist above to allow outside tools.</source>
+        <translation>先打开上方的 AI 辅助，才能允许外部工具连接。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The connection could not start. Try another port.</source>
+        <translation>连接服务没有启动成功，请换一个端口再试。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>On</source>
+        <translation>已开启</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Port %1 was in use by another program, so port %2 is used now. Copy the configuration again for tools set up with the old port.</source>
+        <translation>端口 %1 已被其他程序占用，现在改用端口 %2。按旧端口配置过的工具需要重新复制配置。</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Last used %1 · %2 calls</source>
+        <translation>最近使用 %1 · 调用 %2 次</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Made when first switched on</source>
+        <translation>第一次开启时生成</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>No tool has connected since the connection started.</source>
+        <translation>连接开启后还没有工具连接过。</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>Enter a port number from 1024 to 65535.</source>
+        <translation>请输入 1024 到 65535 之间的端口号。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>New access key made. Tools set up with the old key must be set up again.</source>
+        <translation>已生成新的访问密钥。用旧密钥配置的工具需要重新配置。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Switch the connection on first.</source>
+        <translation>请先打开连接。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>%1 configuration copied. It contains the access key: do not share it.</source>
+        <translation>已复制 %1 配置。配置里含有访问密钥，请勿分享给他人。</translation>
+    </message>
+</context>
+<context>
     <name>FrameField</name>
     <message>
         <location filename="../../qml/components/FrameField.qml" line="+16"/>
@@ -6500,7 +7536,7 @@ event_run_id: {run_id}
 <context>
     <name>GeneralPreferences</name>
     <message>
-        <location filename="../../../application/dto/app_preferences.py" line="+229"/>
+        <location filename="../../../application/dto/app_preferences.py" line="+283"/>
         <source>Must be an absolute path (current value: {value})</source>
         <translation>必须是绝对路径（当前值：{value}）</translation>
     </message>
@@ -6510,7 +7546,7 @@ event_run_id: {run_id}
         <translation>路径不能包含“..”跳转</translation>
     </message>
     <message>
-        <location line="+138"/>
+        <location line="+148"/>
         <source>Unsupported language ({ui_language})</source>
         <translation>不支持的语言（{ui_language}）</translation>
     </message>
@@ -6566,21 +7602,31 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+9"/>
-        <location line="+32"/>
+        <location line="+48"/>
         <source>The model link key must not be empty</source>
         <translation>模型链接键不能为空</translation>
     </message>
     <message>
-        <location line="-23"/>
-        <location line="+32"/>
+        <location line="-39"/>
+        <location line="+48"/>
         <source>The model link path must not be empty</source>
         <translation>模型链接路径不能为空</translation>
     </message>
     <message>
-        <location line="-25"/>
-        <location line="+32"/>
+        <location line="-41"/>
+        <location line="+48"/>
         <source>A model link must be an absolute path (current value: {path})</source>
         <translation>模型链接必须是绝对路径（当前值：{path}）</translation>
+    </message>
+    <message>
+        <location line="-39"/>
+        <source>The model graphics memory limit must be between 0 and 65536 MiB</source>
+        <translation>模型显存上限必须在 0 到 65536 MiB 之间</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>The model download source must be auto, huggingface or modelscope</source>
+        <translation>模型下载源必须是 auto、huggingface 或 modelscope</translation>
     </message>
 </context>
 <context>
@@ -6656,7 +7702,7 @@ event_run_id: {run_id}
         <translation>撤销</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+34"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -6666,7 +7712,7 @@ event_run_id: {run_id}
         <translation>删除</translation>
     </message>
     <message>
-        <location line="+21"/>
+        <location line="+22"/>
         <source>Follow</source>
         <translation>跟随</translation>
     </message>
@@ -6756,12 +7802,12 @@ event_run_id: {run_id}
         <translation>手动帧</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+41"/>
         <source>Step 1 · Define Factors &amp; Levels first</source>
         <translation>第 1 步 · 先定义因子与水平</translation>
     </message>
     <message>
-        <location line="+375"/>
+        <location line="+384"/>
         <source>Rules for the selected zone</source>
         <translation>所选区域的匹配规则</translation>
     </message>
@@ -6771,49 +7817,49 @@ event_run_id: {run_id}
         <translation>新区域的自动绑定目标</translation>
     </message>
     <message>
-        <location line="-244"/>
-        <location line="+270"/>
-        <location line="+99"/>
+        <location line="-251"/>
+        <location line="+277"/>
+        <location line="+106"/>
         <source>Add factor</source>
         <translation>添加因子</translation>
     </message>
     <message>
-        <location line="-368"/>
-        <location line="+270"/>
-        <location line="+99"/>
+        <location line="-382"/>
+        <location line="+277"/>
+        <location line="+106"/>
         <source>Factor name, e.g. Road type</source>
         <translation>因子名称，如：道路类型</translation>
     </message>
     <message>
-        <location line="-368"/>
-        <location line="+270"/>
-        <location line="+99"/>
+        <location line="-382"/>
+        <location line="+277"/>
+        <location line="+106"/>
         <source>Remove factor</source>
         <translation>移除因子</translation>
     </message>
     <message>
-        <location line="-343"/>
-        <location line="+265"/>
-        <location line="+104"/>
+        <location line="-353"/>
+        <location line="+272"/>
+        <location line="+111"/>
         <source>Add level</source>
         <translation>添加水平</translation>
     </message>
     <message>
-        <location line="-368"/>
-        <location line="+265"/>
-        <location line="+104"/>
+        <location line="-382"/>
+        <location line="+272"/>
+        <location line="+111"/>
         <source>Level name, e.g. Highway</source>
         <translation>水平名称，如：高速公路</translation>
     </message>
     <message>
-        <location line="-368"/>
-        <location line="+265"/>
-        <location line="+104"/>
+        <location line="-382"/>
+        <location line="+272"/>
+        <location line="+111"/>
         <source>Remove level</source>
         <translation>移除水平</translation>
     </message>
     <message>
-        <location line="-598"/>
+        <location line="-617"/>
         <source>Geofence zones</source>
         <translation>地理围栏区域</translation>
     </message>
@@ -6859,29 +7905,29 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+14"/>
-        <location line="+5"/>
-        <location line="+270"/>
-        <location line="+92"/>
+        <location line="+6"/>
+        <location line="+277"/>
+        <location line="+99"/>
         <location line="+7"/>
         <source>Factor</source>
         <translation>因子</translation>
     </message>
     <message>
-        <location line="-582"/>
+        <location line="-597"/>
         <source>Drawing starts once a factor has a level. Add them with + at the bottom of the two lists below; Frame Epoch uses the same ones, coded A1, A2, B1…</source>
         <translation>至少有一个因子带有水平后才能绘制。可以用下方两个列表最底部的“+”添加；Frame Epoch 页使用同一套因子和水平，编号为 A1、A2、B1…</translation>
     </message>
     <message>
-        <location line="+234"/>
-        <location line="+6"/>
-        <location line="+265"/>
-        <location line="+97"/>
+        <location line="+238"/>
         <location line="+7"/>
+        <location line="+272"/>
+        <location line="+103"/>
+        <location line="+8"/>
         <source>Level</source>
         <translation>水平</translation>
     </message>
     <message>
-        <location line="-220"/>
+        <location line="-231"/>
         <source>MIN DWELL(s)</source>
         <translation>最短停留(s)</translation>
     </message>
@@ -6906,7 +7952,7 @@ event_run_id: {run_id}
         <translation>手动帧备用：在 GPS 自动计算的 Epoch 之外添加或覆盖帧区间。</translation>
     </message>
     <message>
-        <location line="+257"/>
+        <location line="+264"/>
         <source>START FRAME</source>
         <translation>起始帧</translation>
     </message>
@@ -6916,12 +7962,12 @@ event_run_id: {run_id}
         <translation>结束帧</translation>
     </message>
     <message>
-        <location line="-261"/>
+        <location line="-268"/>
         <source>Computed &amp; saved epochs</source>
         <translation>已计算并保存的 Epoch</translation>
     </message>
     <message>
-        <location line="+351"/>
+        <location line="+365"/>
         <source>Target: %1 checked recording(s) · auto-compute</source>
         <translation>目标：已勾选 %1 条录制· 自动计算</translation>
     </message>
@@ -6951,7 +7997,7 @@ event_run_id: {run_id}
         <translation>保存手动区间</translation>
     </message>
     <message>
-        <location line="-1125"/>
+        <location line="-1169"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -9091,7 +10137,7 @@ event_run_id: {run_id}
         <translation>照片 YOLO 需要照片 YOLO 模型服务和已固定的模型版本。</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/aoi/localization_service.py" line="+174"/>
+        <location filename="../../../../headgaze_v01/application/aoi/localization_service.py" line="+175"/>
         <source>Install OpenCV, then retry AOI matching.</source>
         <translation>安装 OpenCV 后重试 AOI 匹配。</translation>
     </message>
@@ -9101,7 +10147,7 @@ event_run_id: {run_id}
         <translation>配置 HMET_DINO_REPO 和 HMET_DINO_CHECKPOINT 后重试。</translation>
     </message>
     <message>
-        <location line="+37"/>
+        <location line="+39"/>
         <source>Check the DINOv2 checkpoint, source folder and device settings.</source>
         <translation>检查 DINOv2 checkpoint、源码目录和设备配置。</translation>
     </message>
@@ -9136,7 +10182,7 @@ event_run_id: {run_id}
         <translation>还有 {blocked_drafts} 条 Review 草稿未完成，需先处理或撤回</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/aoi/sam_adapter.py" line="+139"/>
+        <location filename="../../../../headgaze_v01/application/aoi/sam_adapter.py" line="+143"/>
         <source>Check the SAM2 checkpoint path and try again.</source>
         <translation>检查 SAM2 checkpoint 路径后重试。</translation>
     </message>
@@ -9146,7 +10192,7 @@ event_run_id: {run_id}
         <translation>确认当前 Python 环境已安装 torch 和 sam2。</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+29"/>
         <source>Free GPU memory, pause video preview or switch device, then try again.</source>
         <translation>释放 GPU 显存、暂停视频预览或切换设备后重试。</translation>
     </message>
@@ -9426,7 +10472,7 @@ event_run_id: {run_id}
         <translation>mapping graph 可按数据源精确重写，其他 mapping lineage 会保留。</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/recording_resource_service.py" line="+73"/>
+        <location filename="../../../../headgaze_v01/application/recording_resource_service.py" line="+77"/>
         <source>Vendor events</source>
         <extracomment>Schema marker for the on-disk snapshot document. Snapshot file name inside the recording directory. Default event selection policy: prefer the newest completed recomputed event run that carries fixation capability; otherwise fall back to the recording&apos;s native vendor events when they contain fixation rows. Display labels for the default event identity surfaced to the page layer.</extracomment>
         <translation>原厂事件</translation>
@@ -9437,7 +10483,7 @@ event_run_id: {run_id}
         <translation>本地事件运行</translation>
     </message>
     <message>
-        <location line="+719"/>
+        <location line="+823"/>
         <source>Original scene video resource missing (scene video resource is not declared)</source>
         <translation>缺少原始场景视频资源 (scene video resource is not declared)</translation>
     </message>
@@ -9485,7 +10531,7 @@ event_run_id: {run_id}
     <message>
         <location filename="../../../../headgaze_v01/application/model_asset_import_service.py" line="+138"/>
         <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+55"/>
-        <location filename="../../viewmodels/settings_vm.py" line="+74"/>
+        <location filename="../../viewmodels/settings_vm.py" line="+79"/>
         <location line="+22"/>
         <location line="+22"/>
         <location line="+45"/>
@@ -9527,7 +10573,7 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+8"/>
-        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+351"/>
+        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="+352"/>
         <location filename="../../viewmodels/settings_vm.py" line="+22"/>
         <location line="+322"/>
         <source>Licensed under AGPL-3.0. The license does not forbid commercial use but carries source-sharing obligations. Ultralytics requires an Enterprise License if the whole project is not open-sourced.</source>
@@ -9578,7 +10624,7 @@ event_run_id: {run_id}
         <translation>仅限非商业用途，须署名。</translation>
     </message>
     <message>
-        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="-350"/>
+        <location filename="../../../../headgaze_v01/application/third_party_source_service.py" line="-351"/>
         <location filename="../../viewmodels/settings_vm.py" line="+107"/>
         <source>DUSt3R license</source>
         <translation>DUSt3R 许可证</translation>
@@ -9606,6 +10652,11 @@ event_run_id: {run_id}
         <location filename="../../viewmodels/settings_vm.py" line="+1"/>
         <source>torchvision license</source>
         <translation>torchvision 许可证</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>llama.cpp license</source>
+        <translation>llama.cpp 许可证</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -9665,6 +10716,11 @@ event_run_id: {run_id}
         <location line="+6"/>
         <source>PyTorch and torchvision are licensed under BSD-3-Clause; upstream license files are preserved.</source>
         <translation>PyTorch 和 torchvision 使用 BSD-3-Clause 许可证，上游的许可证文件会保留。</translation>
+    </message>
+    <message>
+        <location line="+210"/>
+        <source>llama.cpp build b13024 by ggml-org, licensed under MIT. HMET runs it as a separate program for local AI models and does not ship it.</source>
+        <translation>llama.cpp b13024 构建版，由 ggml-org 发布，采用 MIT 许可。HMET 将其作为独立程序运行，用于本地 AI 模型，不随软件分发。</translation>
     </message>
     <message>
         <location filename="../../../../headgaze_v01/events/ivt_angular.py" line="+97"/>
@@ -10114,6 +11170,8 @@ event_run_id: {run_id}
     </message>
     <message>
         <location filename="../../../../headgaze_v01/application/external_video_link.py" line="+105"/>
+        <location filename="../../../../headgaze_v01/application/stream_binding_service.py" line="+537"/>
+        <location line="+7"/>
         <source>Choose a video file (for example .mp4 or .mov).</source>
         <translation>请选择视频文件（例如 .mp4 或 .mov）。</translation>
     </message>
@@ -10124,23 +11182,106 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+13"/>
+        <location filename="../../../../headgaze_v01/application/stream_binding_service.py" line="-194"/>
         <source>Choose the original video, not a file inside the project folder.</source>
         <translation>请选择原始视频，不要选择项目文件夹里的文件。</translation>
     </message>
     <message>
         <location line="+9"/>
+        <location filename="../../../../headgaze_v01/application/stream_binding_service.py" line="+68"/>
         <source>This video cannot be read. Check that the file is complete.</source>
         <translation>无法读取这个视频，请检查文件是否完整。</translation>
     </message>
     <message>
         <location line="+25"/>
+        <location filename="../../../../headgaze_v01/application/stream_binding_service.py" line="+152"/>
         <source>This recording already has sync results made with this video. Delete them in the data panel first.</source>
         <translation>这个录制已经有用这个视频得到的同步结果。请先在数据面板中删除这些结果。</translation>
     </message>
     <message>
-        <location line="+38"/>
+        <location line="+50"/>
         <source>This recording already has sync results for another external video. Choose that same video file, or delete the sync results in the data panel first.</source>
         <translation>这个录制已经有基于另一个外部视频的同步结果。请选择同一个视频文件，或者先在数据面板中删除这些同步结果。</translation>
+    </message>
+    <message>
+        <location filename="../../../../headgaze_v01/application/stream_binding_service.py" line="-245"/>
+        <source>Unknown data stream {role}.</source>
+        <extracomment>Kind of result that each stream feeds.</extracomment>
+        <translation>未知的数据类型 {role}。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>The file {name} was not found.</source>
+        <translation>找不到文件 {name}。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>The file must be inside the data folder {folder}, like the recordings themselves. Move or copy it there, then choose it again.</source>
+        <translation>文件必须放在数据目录 {folder} 下，和录制本身一样。把它移动或复制过去后再选一次。</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>This recording has no converted gaze data yet, so other data cannot be placed on its time line.</source>
+        <translation>这份录制还没有转换好的眼动数据，其他数据没法对到它的时间轴上。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location line="+37"/>
+        <location line="+42"/>
+        <location line="+67"/>
+        <source>The file {name} cannot be read.</source>
+        <translation>读不了文件 {name}。</translation>
+    </message>
+    <message>
+        <location line="-141"/>
+        <source>Choose a column and unit for every required field ({fields}).</source>
+        <translation>给每个必填字段选好列和单位（{fields}）。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>This recording does not store its start time in UTC. Enter the start time, or choose another way to match the clocks.</source>
+        <translation>这份录制没有记录 UTC 开始时间。请填写开始时间，或换一种对时方式。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The recording start time is not a valid date and time.</source>
+        <translation>录制开始时间不是有效的日期时间。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>This kind of file cannot be used for this data.</source>
+        <translation>这类文件不能用作这种数据。</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>A video has no columns to check.</source>
+        <translation>视频没有可检查的列。</translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <source>Results already use this data ({kinds}). Confirm to keep them marked as out of date.</source>
+        <translation>已有结果用到这份数据（{kinds}）。确认后这些结果会标为过期。</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <location filename="../../../../headgaze_v01/application/stream_rule_service.py" line="+134"/>
+        <source>Choose the columns and how the times match the recording first.</source>
+        <translation>请先选好列和对时方式。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>None of the rows fall inside the recording. Check the time unit and how the times match the recording.</source>
+        <translation>没有一行落在录制时间内。请检查时间单位和对时方式。</translation>
+    </message>
+    <message>
+        <location filename="../../../../headgaze_v01/application/stream_rule_service.py" line="-12"/>
+        <source>The file pattern cannot be used: {reason}</source>
+        <translation>文件名规则不能用：{reason}</translation>
+    </message>
+    <message>
+        <location line="+42"/>
+        <source>Bind a file in this recording first; the rule is made from it.</source>
+        <translation>先在这份录制里绑定一个文件，规则会按它生成。</translation>
     </message>
 </context>
 <context>
@@ -10310,8 +11451,8 @@ event_run_id: {run_id}
     </message>
     <message>
         <location line="+1"/>
-        <source>Optional files</source>
-        <translation>可选文件</translation>
+        <source>Extra data</source>
+        <translation>附加数据</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -10335,6 +11476,36 @@ event_run_id: {run_id}
     <name>ImportReviewViewModel</name>
     <message>
         <location filename="../../viewmodels/import_review_vm.py" line="+22"/>
+        <source>GPS</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>IMU</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>External events</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>External video</source>
+        <translation>外部视频</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>%1: %2</source>
+        <translation>%1：%2</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1: none, can be bound on the project overview</source>
+        <translation>%1：没有，可在项目概览页绑定</translation>
+    </message>
+    <message>
+        <location line="+7"/>
         <source>Blocked</source>
         <translation>受阻</translation>
     </message>
@@ -10394,12 +11565,7 @@ event_run_id: {run_id}
         <translation>请修正数据源</translation>
     </message>
     <message>
-        <location line="+11"/>
-        <source>{optional} available</source>
-        <translation>{optional} 个可用</translation>
-    </message>
-    <message>
-        <location line="+40"/>
+        <location line="+51"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -10427,12 +11593,12 @@ event_run_id: {run_id}
 <context>
     <name>ImportViewModel</name>
     <message>
-        <location filename="../../viewmodels/import_vm.py" line="+33"/>
+        <location filename="../../viewmodels/import_vm.py" line="+34"/>
         <source>Auto-detect</source>
         <translation>自动检测</translation>
     </message>
     <message>
-        <location line="+12"/>
+        <location line="+13"/>
         <source>No source data inspected yet.</source>
         <translation>尚未检查源数据。</translation>
     </message>
@@ -10508,7 +11674,7 @@ event_run_id: {run_id}
         <translation>导入错误</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+44"/>
         <source>Adapter changed — inspect again before importing.</source>
         <translation>适配器已更改——导入前请重新检查。</translation>
     </message>
@@ -10668,7 +11834,7 @@ event_run_id: {run_id}
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../../windows/main_window.py" line="+67"/>
+        <location filename="../../windows/main_window.py" line="+68"/>
         <source>Make sure the recording&apos;s vendor/local events, video and AOI reference files exist; vendor events do not need an IVT recompute first.</source>
         <translation>确认当前录制的原厂/本地事件、视频与 AOI reference 文件存在；原厂事件无需先重算 IVT。</translation>
     </message>
@@ -10749,7 +11915,7 @@ event_run_id: {run_id}
         <translation>请检查 V3 映射输入后重新检查。</translation>
     </message>
     <message>
-        <location line="+76"/>
+        <location line="+77"/>
         <source>Creating the main window</source>
         <translation>创建主窗口界面</translation>
     </message>
@@ -10759,7 +11925,7 @@ event_run_id: {run_id}
         <translation>连接页面信号</translation>
     </message>
     <message>
-        <location line="+683"/>
+        <location line="+697"/>
         <location line="+87"/>
         <source>Exporting the current results…</source>
         <translation>正在导出当前计算结果…</translation>
@@ -10771,7 +11937,7 @@ event_run_id: {run_id}
         <translation>导出当前计算结果</translation>
     </message>
     <message>
-        <location line="-857"/>
+        <location line="-872"/>
         <source>Welcome</source>
         <translation>欢迎页</translation>
     </message>
@@ -10801,7 +11967,7 @@ event_run_id: {run_id}
         <translation>工作区</translation>
     </message>
     <message>
-        <location line="+669"/>
+        <location line="+684"/>
         <source>Export the selected event-detection run of this recording as CSV</source>
         <translation>将该录制当前选中的事件检测结果导出为 CSV</translation>
     </message>
@@ -10930,8 +12096,8 @@ Export from AOI Review once the mapping is reviewed and published.</source>
         <translation>正在解析项目路径…</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <location line="+25"/>
+        <location line="+6"/>
+        <location line="+27"/>
         <source>Opening project…</source>
         <translation>正在打开项目…</translation>
     </message>
@@ -10946,7 +12112,7 @@ Export from AOI Review once the mapping is reviewed and published.</source>
         <translation>无法打开项目：{message}</translation>
     </message>
     <message>
-        <location line="+90"/>
+        <location line="+111"/>
         <source>Synced event chain: transfer {value} · alignment {value2} · projection {value3}</source>
         <translation>同步事件链路：transfer {value} · alignment {value2} · projection {value3}</translation>
     </message>
@@ -11499,7 +12665,7 @@ The run was cancelled.</source>
 <context>
     <name>NewProjectDialog</name>
     <message>
-        <location filename="../../qml/pages/NewProjectDialog.qml" line="+26"/>
+        <location filename="../../qml/pages/NewProjectDialog.qml" line="+32"/>
         <source>Edit project</source>
         <translation>编辑项目</translation>
     </message>
@@ -11584,7 +12750,48 @@ The run was cancelled.</source>
         <translation>按子文件夹自动识别设备</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+25"/>
+        <source>Custom</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Device options</source>
+        <translation>设备选项</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Rename…</source>
+        <translation>重命名…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Edit mapping…</source>
+        <translation>编辑映射…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+322"/>
+        <source>Remove device</source>
+        <translation>移除设备</translation>
+    </message>
+    <message>
+        <location line="-244"/>
+        <source>Add unsupported data</source>
+        <translation>添加未支持的数据</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Set up import for another eye tracker</source>
+        <translation>为其他眼动仪设置导入</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Custom devices are not officially supported. Check converted data before analysis.</source>
+        <translation>自定义设备不在官方支持范围内。分析前请核对转换后的数据。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
         <source>Scans subfolders automatically and converts each recording using its detected device adapter.</source>
         <translation>自动扫描子文件夹，并按各自检测到的设备适配器转换每条录制。</translation>
     </message>
@@ -11625,12 +12832,14 @@ The run was cancelled.</source>
         <translation>结果、AOI 库和统计数据保存在这里。原始录制不会被修改。</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+35"/>
+        <location line="+43"/>
+        <location line="+31"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="+5"/>
+        <location line="-69"/>
         <source>Save changes</source>
         <translation>保存修改</translation>
     </message>
@@ -11639,11 +12848,36 @@ The run was cancelled.</source>
         <source>Create project →</source>
         <translation>创建项目 →</translation>
     </message>
+    <message>
+        <location line="+27"/>
+        <source>Rename device</source>
+        <translation>重命名设备</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Device name</source>
+        <translation>设备名称</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Rename</source>
+        <translation>重命名</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Remove “%1”?</source>
+        <translation>移除“%1”？</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The device is no longer offered when you create a project, and projects that use it cannot import new recordings with it. Recordings already imported stay as they are. The rule file is moved to the deleted folder inside the custom device folder, so it can be restored by hand.</source>
+        <translation>新建项目时将不再提供该设备，使用它的项目也无法再用它导入新录制。已导入的录制不受影响。规则文件会移到自定义设备文件夹下的 deleted 文件夹，需要时可以手动恢复。</translation>
+    </message>
 </context>
 <context>
     <name>NewProjectViewModel</name>
     <message>
-        <location filename="../../viewmodels/new_project_vm.py" line="+161"/>
+        <location filename="../../viewmodels/new_project_vm.py" line="+200"/>
         <source>Select Data Source Folder</source>
         <translation>选择数据来源文件夹</translation>
     </message>
@@ -11699,7 +12933,7 @@ The run was cancelled.</source>
         <translation>继续：分析 →</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+16"/>
         <source>Recordings</source>
         <translation>录制</translation>
     </message>
@@ -11719,12 +12953,49 @@ The run was cancelled.</source>
         <translation>Epoch 已标注</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+16"/>
         <source>Pipeline by recording</source>
         <translation>各录制处理进度</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+3"/>
+        <source>Bind extra data…</source>
+        <translation>绑定附加数据…</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <location line="+200"/>
+        <source>From the device</source>
+        <translation>设备自带</translation>
+    </message>
+    <message>
+        <location line="-199"/>
+        <location line="+200"/>
+        <source>Bound by hand</source>
+        <translation>手动绑定</translation>
+    </message>
+    <message>
+        <location line="-199"/>
+        <source>— None</source>
+        <translation>— 没有</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>File missing or changed</source>
+        <translation>文件找不到或已改动</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>● Results made from older data</source>
+        <translation>● 结果用的是旧数据</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Click a cell to bind, change or unbind. Gaze data and the scene video cannot be changed.</source>
+        <translation>点格子可绑定、更换或解除绑定。眼动数据和场景视频不能更换。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
         <source>Project</source>
         <translation>项目</translation>
     </message>
@@ -11749,7 +13020,7 @@ The run was cancelled.</source>
         <translation>描述</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+19"/>
         <source>Gaze data quality</source>
         <translation>眼动数据质量</translation>
     </message>
@@ -11759,12 +13030,17 @@ The run was cancelled.</source>
         <translation>平均有效样本</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+7"/>
+        <source>The tick marks %1% valid samples. Bars below it are amber (%2% or more) or red.</source>
+        <translation>刻度线表示有效样本 %1%。低于刻度线的条形，不低于 %2% 时为琥珀色，否则为红色。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
         <source>No gaze data yet</source>
         <translation>暂无眼动数据</translation>
     </message>
     <message>
-        <location line="+76"/>
+        <location line="+84"/>
         <source>Recent activity</source>
         <translation>最近活动</translation>
     </message>
@@ -11774,7 +13050,96 @@ The run was cancelled.</source>
         <translation>暂无最近任务记录</translation>
     </message>
     <message>
-        <location line="+72"/>
+        <location line="+33"/>
+        <source>GPS</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>IMU</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>External events</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>External video</source>
+        <translation>外部视频</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <location line="+48"/>
+        <source>Unbound</source>
+        <translation>已解绑</translation>
+    </message>
+    <message>
+        <location line="-47"/>
+        <location line="+48"/>
+        <source>File missing</source>
+        <translation>文件丢失</translation>
+    </message>
+    <message>
+        <location line="-47"/>
+        <source>None</source>
+        <translation>没有</translation>
+    </message>
+    <message>
+        <location line="+79"/>
+        <source>Bind</source>
+        <translation>绑定</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>The bound file cannot be found or has changed since binding.</source>
+        <translation>绑定的文件找不到，或绑定后被改动过。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Results made with the earlier %1 data are out of date.</source>
+        <translation>用更换前的 %1 数据生成的结果已过期。</translation>
+    </message>
+    <message>
+        <location line="+37"/>
+        <source>Change file…</source>
+        <translation>更换文件…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Apply to other recordings…</source>
+        <translation>套用到其他录制…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Clear the out-of-date mark</source>
+        <translation>清除过期标记</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+90"/>
+        <location line="+265"/>
+        <source>Unbind</source>
+        <translation>解除绑定</translation>
+    </message>
+    <message>
+        <location line="-290"/>
+        <source>These results will be marked out of date</source>
+        <translation>这些结果会标为过期</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Checking which results use this data…</source>
+        <translation>正在查哪些结果用到这份数据…</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>Unbinding…</source>
+        <translation>正在解除绑定…</translation>
+    </message>
+    <message>
+        <location line="+59"/>
         <source>Data management</source>
         <translation>数据管理</translation>
     </message>
@@ -11799,17 +13164,37 @@ The run was cancelled.</source>
         <translation>显示草稿 (%1)</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+9"/>
         <source>Exclude from project</source>
         <translation>从项目排除</translation>
     </message>
     <message>
-        <location line="+43"/>
+        <location line="+46"/>
+        <source>Extra data</source>
+        <translation>附加数据</translation>
+    </message>
+    <message>
+        <location line="+75"/>
+        <source>Bind…</source>
+        <translation>绑定…</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Change…</source>
+        <translation>更换…</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>Clear out-of-date mark</source>
+        <translation>清除过期标记</translation>
+    </message>
+    <message>
+        <location line="+33"/>
         <source>Loading processing lineage…</source>
         <translation>正在加载处理链路…</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+20"/>
         <source>Remove “%1” and %2 downstream item(s)?</source>
         <translation>确认移除“%1”及其 %2 项下游结果？</translation>
     </message>
@@ -11844,18 +13229,19 @@ The run was cancelled.</source>
         <translation>从项目排除</translation>
     </message>
     <message>
-        <location line="-161"/>
+        <location line="-291"/>
         <source>Recording</source>
         <translation>录制</translation>
     </message>
     <message>
-        <location line="+122"/>
+        <location line="-116"/>
+        <location line="+368"/>
         <location line="+33"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="-105"/>
+        <location line="-234"/>
         <source>Show all</source>
         <translation>显示全部</translation>
     </message>
@@ -11863,33 +13249,37 @@ The run was cancelled.</source>
 <context>
     <name>OverviewViewModel</name>
     <message>
-        <location filename="../../viewmodels/overview_vm.py" line="+38"/>
+        <location filename="../../viewmodels/overview_vm.py" line="+39"/>
+        <location line="+28"/>
         <source>Mapped</source>
         <translation>已映射</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-28"/>
+        <location line="+27"/>
         <source>Published</source>
         <translation>已发布</translation>
     </message>
     <message>
-        <location line="+1"/>
-        <location line="+941"/>
+        <location line="-26"/>
+        <location line="+28"/>
+        <location line="+1001"/>
         <source>Draft</source>
         <translation>草稿</translation>
     </message>
     <message>
-        <location line="-941"/>
+        <location line="-1029"/>
         <source>Review</source>
         <translation>复核</translation>
     </message>
     <message>
         <location line="+0"/>
+        <location line="+29"/>
         <source>Finalized</source>
         <translation>已定稿</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-28"/>
         <source>Imported</source>
         <translation>已导入</translation>
     </message>
@@ -11919,7 +13309,62 @@ The run was cancelled.</source>
         <translation>Epoch 已定稿</translation>
     </message>
     <message>
-        <location line="+4"/>
+        <location line="+5"/>
+        <source>RECORDING</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>DURATION</source>
+        <translation>时长</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>EVENTS</source>
+        <translation>事件</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>EPOCH</source>
+        <translation>Epoch</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>GPS DATA</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>IMU DATA</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>EXTERNAL EVENTS</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>EXTERNAL VIDEO</source>
+        <translation>外部视频</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Done</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Pending</source>
+        <translation>待处理</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Needs attention</source>
+        <translation>需处理</translation>
+    </message>
+    <message>
+        <location line="+18"/>
         <source>Time alignment</source>
         <translation>时间对齐</translation>
     </message>
@@ -11989,12 +13434,14 @@ The run was cancelled.</source>
         <translation>同步外部视频</translation>
     </message>
     <message>
-        <location line="+3"/>
+        <location line="-35"/>
+        <location line="+38"/>
         <source>Ready</source>
         <translation>就绪</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-40"/>
+        <location line="+41"/>
         <source>Completed</source>
         <translation>已完成</translation>
     </message>
@@ -12024,7 +13471,8 @@ The run was cancelled.</source>
         <translation>无法读取</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-37"/>
+        <location line="+38"/>
         <source>Failed</source>
         <translation>失败</translation>
     </message>
@@ -12039,19 +13487,19 @@ The run was cancelled.</source>
         <translation>原生</translation>
     </message>
     <message>
-        <location line="+77"/>
-        <location line="+63"/>
+        <location line="+108"/>
+        <location line="+66"/>
         <source>Project</source>
         <translation>项目</translation>
     </message>
     <message>
-        <location line="-62"/>
+        <location line="-65"/>
         <source>Project data overview</source>
         <translation>项目数据概览</translation>
     </message>
     <message>
-        <location line="+77"/>
-        <location line="+69"/>
+        <location line="+80"/>
+        <location line="+85"/>
         <source>Project data overview · {device_name}</source>
         <translation>项目数据概览 · {device_name}</translation>
     </message>
@@ -12061,7 +13509,7 @@ The run was cancelled.</source>
         <translation>数据已更新</translation>
     </message>
     <message>
-        <location line="+64"/>
+        <location line="+65"/>
         <source>{size} can be freed</source>
         <translation>可释放 {size}</translation>
     </message>
@@ -12147,7 +13595,8 @@ The run was cancelled.</source>
         <translation>事件检测</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="-942"/>
+        <location line="+964"/>
         <location line="+1"/>
         <location line="+22"/>
         <source>AOI</source>
@@ -12171,11 +13620,12 @@ The run was cancelled.</source>
     <message>
         <location line="+0"/>
         <location line="+11"/>
+        <location line="+118"/>
         <source>Epochs</source>
         <translation>Epoch</translation>
     </message>
     <message>
-        <location line="-7"/>
+        <location line="-125"/>
         <source>{n} seg(s)</source>
         <translation>{n} 段</translation>
     </message>
@@ -12190,7 +13640,22 @@ The run was cancelled.</source>
         <translation>指标表</translation>
     </message>
     <message>
-        <location line="+397"/>
+        <location line="+96"/>
+        <source>Out of date: GPS file changed</source>
+        <translation>已过期：GPS 文件已更换</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>From bound GPS file %1</source>
+        <translation>来自绑定的 GPS 文件 %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Out of date: IMU file changed</source>
+        <translation>已过期：IMU 文件已更换</translation>
+    </message>
+    <message>
+        <location line="+360"/>
         <source>These results can&apos;t be deleted right now. Select the source again to refresh it.</source>
         <translation>当前无法删除这些结果。请重新选择该数据源以刷新。</translation>
     </message>
@@ -12213,7 +13678,7 @@ The run was cancelled.</source>
 <context>
     <name>PageViewModel</name>
     <message>
-        <location filename="../../viewmodels/_base.py" line="+118"/>
+        <location filename="../../viewmodels/_base.py" line="+162"/>
         <source>Check the recordings to run</source>
         <translation>勾选要运行的录制</translation>
     </message>
@@ -12475,7 +13940,7 @@ The run was cancelled.</source>
         <translation>训练照片 YOLO 模型</translation>
     </message>
     <message>
-        <location line="+30"/>
+        <location line="+32"/>
         <source>Photos or masks changed since the model was trained.</source>
         <translation>自上次训练以来，照片或掩膜已有变化。</translation>
     </message>
@@ -12555,7 +14020,7 @@ The run was cancelled.</source>
         <translation>模型检查了 %1 个注视画面。下面挑出其中 %2 张作为示例，包含每个 AOI 被识别到的画面。</translation>
     </message>
     <message>
-        <location line="+161"/>
+        <location line="+173"/>
         <source>Cancelling…</source>
         <translation>正在取消…</translation>
     </message>
@@ -13610,6 +15075,14 @@ Opening the project failed: {error_message}</source>
     </message>
 </context>
 <context>
+    <name>ProjectOpenOverlay</name>
+    <message>
+        <location filename="../../qml/overlays/ProjectOpenOverlay.qml" line="+40"/>
+        <source>Opening project</source>
+        <translation>正在打开项目</translation>
+    </message>
+</context>
+<context>
     <name>ProjectOpenStageEvent</name>
     <message>
         <location filename="../../bootstrap_flows/_shared.py" line="+64"/>
@@ -13650,7 +15123,7 @@ Opening the project failed: {error_message}</source>
         <translation>工作区中没有找到项目</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Delete</source>
         <translation>删除</translation>
     </message>
@@ -13721,7 +15194,7 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>QSettingsAppPreferencesStore</name>
     <message>
-        <location filename="../../../infrastructure/qsettings_preferences_store.py" line="+94"/>
+        <location filename="../../../infrastructure/qsettings_preferences_store.py" line="+101"/>
         <source>The saved preferences are corrupt; built-in defaults are used ({error})</source>
         <translation>偏好记录损坏，已回退内建默认值（{error}）</translation>
     </message>
@@ -13734,12 +15207,12 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>RecordList</name>
     <message>
-        <location filename="../../qml/components/RecordList.qml" line="+18"/>
+        <location filename="../../qml/components/RecordList.qml" line="+19"/>
         <source>Search recordings</source>
         <translation>搜索录制</translation>
     </message>
     <message>
-        <location line="+141"/>
+        <location line="+139"/>
         <source>%1 / %2</source>
         <translation>%1 / %2</translation>
     </message>
@@ -13926,7 +15399,7 @@ Opening the project failed: {error_message}</source>
         <translation>没有符合当前筛选条件的录制</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+16"/>
         <source>Recording Details</source>
         <translation>录制详情</translation>
     </message>
@@ -13976,12 +15449,12 @@ Opening the project failed: {error_message}</source>
         <translation>恢复后，录制及其分析结果会回到本项目。</translation>
     </message>
     <message>
-        <location line="+19"/>
+        <location line="+30"/>
         <source>No recordings in trash</source>
         <translation>回收站中没有录制</translation>
     </message>
     <message>
-        <location line="+59"/>
+        <location line="+74"/>
         <source>Restore</source>
         <translation>恢复</translation>
     </message>
@@ -13989,19 +15462,69 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>RecordingsViewModel</name>
     <message>
-        <location filename="../../viewmodels/recordings_vm.py" line="+59"/>
+        <location filename="../../viewmodels/recordings_vm.py" line="+27"/>
+        <source>RECORDING</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>STATUS</source>
+        <translation>状态</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>ADAPTER</source>
+        <translation>适配器</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>CREATED (UTC)</source>
         <translation>创建时间（UTC）</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="+1"/>
         <source>GAZE ROWS</source>
         <translation>眼动行数</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="+1"/>
         <source>SCENE FRAMES</source>
         <translation>场景帧数</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Imported</source>
+        <translation>已导入</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ready</source>
+        <translation>就绪</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Incomplete</source>
+        <translation>不完整</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Missing</source>
+        <translation>缺失</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>{count} rows</source>
+        <translation>{count} 行</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>{count} frames</source>
+        <translation>{count} 帧</translation>
     </message>
 </context>
 <context>
@@ -14788,7 +16311,7 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>RunMonitorViewModel</name>
     <message>
-        <location filename="../../viewmodels/run_monitor_vm.py" line="+68"/>
+        <location filename="../../viewmodels/run_monitor_vm.py" line="+70"/>
         <location line="+116"/>
         <source>Ready</source>
         <translation>就绪</translation>
@@ -15018,7 +16541,7 @@ Opening the project failed: {error_message}</source>
 <context>
     <name>SettingsAboutSection</name>
     <message>
-        <location filename="../../qml/pages/settings/SettingsAboutSection.qml" line="+19"/>
+        <location filename="../../qml/pages/settings/SettingsAboutSection.qml" line="+24"/>
         <source>Software &amp; Core Foundation</source>
         <translation>软件与核心基础</translation>
     </message>
@@ -15149,6 +16672,180 @@ Opening the project failed: {error_message}</source>
     </message>
 </context>
 <context>
+    <name>SettingsAssistantSection</name>
+    <message>
+        <location filename="../../qml/pages/settings/SettingsAssistantSection.qml" line="+26"/>
+        <source>Processor only</source>
+        <translation>仅用处理器</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>AI assistant</source>
+        <translation>AI 助手</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>AI assist</source>
+        <translation>AI 辅助</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The AI box in the top bar, help importing data from unsupported devices, the local model and docs search. When off, none of these appear and no model is loaded; the settings below are kept. Takes effect at once.</source>
+        <translation>顶栏 AI 对话、辅助导入未支持设备的数据、本地模型与文档检索。关闭后这些入口都不显示，也不加载模型；下面的设置会保留。切换立即生效。</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>External connection</source>
+        <translation>外部连接</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Allow outside AI tools</source>
+        <translation>允许外部 AI 工具连接</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Claude Code, Codex and other MCP tools on this computer can read the project open here while this app runs. They can only read, not change or run anything. Only this computer can connect, and only with the access key.</source>
+        <translation>本软件运行时，这台电脑上的 Claude Code、Codex 等 MCP 工具可以读取这里打开的项目。它们只能读取，不能修改或运行任何内容。只有本机可以连接，并且必须带访问密钥。</translation>
+    </message>
+    <message>
+        <location line="+42"/>
+        <source>Address</source>
+        <translation>地址</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Port</source>
+        <translation>端口</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Access key</source>
+        <translation>访问密钥</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>New key</source>
+        <translation>重新生成</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Copy the configuration for your tool</source>
+        <translation>复制对应工具的配置</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>JSON (other tools)</source>
+        <translation>JSON（其他工具）</translation>
+    </message>
+    <message>
+        <location line="+14"/>
+        <source>Connected tools</source>
+        <translation>已连接的工具</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>Model in use</source>
+        <translation>使用的模型</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Chat model</source>
+        <translation>对话模型</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Answers questions in the AI box and helps with custom device import. Only downloaded models are listed.</source>
+        <translation>回答 AI 对话框里的问题，并辅助自定义设备导入。这里只列出已下载的模型。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>Also load the search model</source>
+        <translation>同时加载检索模型</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Context size</source>
+        <translation>上下文长度</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>How much text the model keeps in mind. Larger sizes use more graphics memory and leave fewer layers on the card.</source>
+        <translation>模型一次能参考的文本量。越大占用的显存越多，能放到显卡上的层数也越少。</translation>
+    </message>
+    <message>
+        <location line="+106"/>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Start</source>
+        <translation>启动</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Stop</source>
+        <translation>停止</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>Local models</source>
+        <translation>本地模型</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>Download source</source>
+        <translation>下载来源</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Automatic</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Hugging Face</source>
+        <translation>Hugging Face</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>ModelScope</source>
+        <translation>ModelScope</translation>
+    </message>
+    <message>
+        <location line="+38"/>
+        <source>Runs the local model. Downloaded once.</source>
+        <translation>用于运行本地模型，只需下载一次。</translation>
+    </message>
+    <message>
+        <location line="+59"/>
+        <source>Recommended</source>
+        <translation>推荐</translation>
+    </message>
+    <message>
+        <location line="+28"/>
+        <source>Test</source>
+        <translation>测试</translation>
+    </message>
+    <message>
+        <location line="-287"/>
+        <source>Graphics memory limit</source>
+        <translation>显存上限</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>The local model uses at most this much memory on the graphics card.</source>
+        <translation>本地模型在显卡上最多占用这么多显存。</translation>
+    </message>
+    <message>
+        <location line="+210"/>
+        <location line="+81"/>
+        <source>Download</source>
+        <translation>下载</translation>
+    </message>
+</context>
+<context>
     <name>SettingsController</name>
     <message>
         <location filename="../../controllers/settings_controller.py" line="+181"/>
@@ -15226,7 +16923,17 @@ Opening the project failed: {error_message}</source>
         <translation>校验未通过：{detail}。未建立关联。</translation>
     </message>
     <message>
-        <location line="+20"/>
+        <location line="+68"/>
+        <source>Saving the external connection settings failed</source>
+        <translation>外部连接设置保存失败</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Saving the AI assist switch failed</source>
+        <translation>AI 辅助开关保存失败</translation>
+    </message>
+    <message>
+        <location line="+12"/>
         <source>Cancelling download…</source>
         <translation>正在取消下载…</translation>
     </message>
@@ -15428,14 +17135,14 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+336"/>
+        <location line="+371"/>
         <location line="+94"/>
         <location line="+127"/>
         <source>Reset defaults</source>
         <translation>恢复默认</translation>
     </message>
     <message>
-        <location line="-544"/>
+        <location line="-579"/>
         <source>New-project default location</source>
         <translation>新建项目默认位置</translation>
     </message>
@@ -15533,7 +17240,7 @@ Opening the project failed: {error_message}</source>
         <translation>尚未导入底图。</translation>
     </message>
     <message>
-        <location line="+42"/>
+        <location line="+54"/>
         <source>How to get a basemap file</source>
         <translation>如何获取底图文件</translation>
     </message>
@@ -15589,13 +17296,43 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+19"/>
-        <source>Reduce motion</source>
-        <translation>减少动画</translation>
+        <source>Animations</source>
+        <translation>动画效果</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Following Windows: animations are off, so only short fades are kept</source>
+        <translation>跟随 Windows：系统已关闭动画，只保留短暂淡入淡出</translation>
     </message>
     <message>
         <location line="+1"/>
-        <source>Turn off decorative page and panel animations</source>
-        <translation>关闭装饰性的页面与面板动画</translation>
+        <source>Following Windows: animations are on</source>
+        <translation>跟随 Windows：系统已开启动画</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No movement or zoom; only short fades are kept</source>
+        <translation>不做位移和缩放，只保留短暂淡入淡出</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>All page and panel animations are on</source>
+        <translation>页面和面板动画全部开启</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Follow system</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Reduced</source>
+        <translation>减弱</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Full</source>
+        <translation>完整</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -15608,12 +17345,12 @@ Opening the project failed: {error_message}</source>
         <translation>首次进入页面时自动显示操作引导；重新打开会恢复所有页面的引导。</translation>
     </message>
     <message>
-        <location line="+7"/>
+        <location line="+17"/>
         <source>Tours are on again. Each page shows its tour the next time you open it, for example Welcome or Overview.</source>
         <translation>新手引导已重新开启。之后打开各页面（例如欢迎页或概览）时会显示该页的引导。</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+23"/>
         <source>Video decoding &amp; External camera</source>
         <translation>视频解码与外部摄像机</translation>
     </message>
@@ -15844,12 +17581,12 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+402"/>
+        <location line="+477"/>
         <source>Checking…</source>
         <translation>检查中…</translation>
     </message>
     <message>
-        <location line="-331"/>
+        <location line="-406"/>
         <source>Ready</source>
         <translation>就绪</translation>
     </message>
@@ -15879,12 +17616,17 @@ Opening the project failed: {error_message}</source>
         <translation>清除关联</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+7"/>
+        <source>Check network</source>
+        <translation>检查网络</translation>
+    </message>
+    <message>
+        <location line="+11"/>
         <source>Batch download</source>
         <translation>批量下载</translation>
     </message>
     <message>
-        <location line="+27"/>
+        <location line="+92"/>
         <source>Download folder</source>
         <translation>下载保存目录</translation>
     </message>
@@ -15914,11 +17656,12 @@ Opening the project failed: {error_message}</source>
     <message>
         <location line="-169"/>
         <location line="+181"/>
+        <location line="+141"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="-173"/>
+        <location line="-314"/>
         <source>Link…</source>
         <translation>关联…</translation>
     </message>
@@ -15953,7 +17696,7 @@ Opening the project failed: {error_message}</source>
         <translation>更换为 GPU 版</translation>
     </message>
     <message>
-        <location line="+73"/>
+        <location line="+82"/>
         <source>Copy</source>
         <translation>复制</translation>
     </message>
@@ -15965,6 +17708,16 @@ Opening the project failed: {error_message}</source>
     <message>
         <location line="+6"/>
         <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Turn off AI assist?</source>
+        <translation>关闭 AI 辅助？</translation>
+    </message>
+    <message>
+        <location line="+21"/>
+        <source>Turn off</source>
         <translation>关闭</translation>
     </message>
 </context>
@@ -16111,7 +17864,7 @@ Opening the project failed: {error_message}</source>
         <translation>AOI 映射 V3 目标掩膜候选与分割</translation>
     </message>
     <message>
-        <location line="+99"/>
+        <location line="+210"/>
         <source>Storage</source>
         <translation>存储</translation>
     </message>
@@ -16359,6 +18112,11 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+1"/>
+        <source>AI assistant</source>
+        <translation>AI 助手</translation>
+    </message>
+    <message>
+        <location line="+1"/>
         <source>Feedback</source>
         <translation>反馈</translation>
     </message>
@@ -16368,34 +18126,34 @@ Opening the project failed: {error_message}</source>
         <translation>关于</translation>
     </message>
     <message>
-        <location line="+82"/>
-        <location line="+451"/>
+        <location line="+87"/>
+        <location line="+711"/>
         <location line="+4"/>
         <source>Standard tier</source>
         <translation>标准档</translation>
     </message>
     <message>
-        <location line="-454"/>
-        <location line="+107"/>
+        <location line="-714"/>
+        <location line="+169"/>
         <location line="+1"/>
         <location line="+2"/>
-        <location line="+200"/>
+        <location line="+396"/>
         <source>Not probed yet</source>
         <translation>尚未探测</translation>
     </message>
     <message>
-        <location line="-293"/>
+        <location line="-551"/>
         <source>Ready — scan a folder or link individual checkpoints.</source>
         <translation>就绪——扫描文件夹或逐个关联权重。</translation>
     </message>
     <message>
-        <location line="+89"/>
-        <location line="+324"/>
+        <location line="+151"/>
+        <location line="+521"/>
         <source>Unknown</source>
         <translation>未知</translation>
     </message>
     <message>
-        <location line="-323"/>
+        <location line="-520"/>
         <source>System RAM</source>
         <translation>系统内存</translation>
     </message>
@@ -16405,31 +18163,172 @@ Opening the project failed: {error_message}</source>
         <translation>未检查</translation>
     </message>
     <message>
-        <location line="+285"/>
-        <location line="+82"/>
+        <location line="+222"/>
+        <source>The network check could not run</source>
+        <translation>网络检查无法运行</translation>
+    </message>
+    <message>
+        <location line="+34"/>
+        <source>ModelScope can be reached, so AI models will download from ModelScope.</source>
+        <translation>可以连接 ModelScope，因此 AI 模型将从 ModelScope 下载。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>Reachable · {ms} ms</source>
+        <translation>可访问 · {ms} ms</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>No network connection</source>
+        <translation>没有网络连接</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check the cable or Wi-Fi. On a company network, ask the administrator whether outside access is blocked.</source>
+        <translation>请检查网线或 Wi-Fi。公司网络请询问管理员是否限制了外网访问。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The computer&apos;s clock is wrong</source>
+        <translation>电脑时间不正确</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Secure connections fail when the date or time is off. Turn on “Set time automatically” in Windows Settings, then retry.</source>
+        <translation>日期或时间不对时，安全连接会失败。请在 Windows 设置里打开“自动设置时间”后重试。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The proxy is inspecting secure connections</source>
+        <translation>代理正在检查加密连接</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Ask the administrator to install the proxy&apos;s root certificate in Windows. HMET never turns certificate checks off.</source>
+        <translation>请联系管理员，把代理的根证书安装到 Windows。HMET 不会关闭证书校验。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Secure connections cannot be verified</source>
+        <translation>无法验证安全连接</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check the system date and whether security software inspects HTTPS traffic, then retry.</source>
+        <translation>请检查系统日期，以及安全软件是否在检查 HTTPS 流量，然后重试。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>GitHub&apos;s certificate cannot be verified</source>
+        <translation>无法验证 GitHub 的证书</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>This computer is missing a root certificate that GitHub uses. Run Windows Update; on a company computer, ask the administrator to install the missing root certificates.</source>
+        <translation>这台电脑缺少 GitHub 使用的根证书。请运行 Windows 更新；公司电脑请联系管理员安装缺少的根证书。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Outside websites cannot be reached</source>
+        <translation>访问外部网络出错</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open github.com and huggingface.co in a browser. If they do not open, check your proxy or network settings. You can also download the files on another computer and link them with Scan folder….</source>
+        <translation>请在浏览器里打开 github.com 和 huggingface.co 检查能否正常访问。打不开时请检查代理或网络设置，也可以在其他电脑上下载文件，再用“扫描文件夹…”链接。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The server is limiting requests: {hosts}</source>
+        <translation>服务器限制了请求：{hosts}</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Wait a few minutes, then retry.</source>
+        <translation>请等几分钟再试。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Some download sites cannot be reached: {hosts}</source>
+        <translation>部分下载站点无法访问：{hosts}</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Open them in a browser to check. Retry later, or download the files on another computer and link them with Scan folder….</source>
+        <translation>请在浏览器里打开这些站点检查。稍后重试，或在其他电脑上下载文件，再用“扫描文件夹…”链接。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>All download sites can be reached</source>
+        <translation>所有下载站点都可以访问</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>If a download still fails, open the log folder and send the latest download log to the developers.</source>
+        <translation>如果下载仍然失败，请打开日志文件夹，把最近一次下载日志发给开发者。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Network check finished</source>
+        <translation>网络检查已完成</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Name lookup failed</source>
+        <translation>域名解析失败</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <location line="+9"/>
+        <source>Connection failed</source>
+        <translation>连接失败</translation>
+    </message>
+    <message>
+        <location line="-7"/>
+        <source>Timed out</source>
+        <translation>超时</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Certificate check failed</source>
+        <translation>证书校验失败</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Secure connection failed</source>
+        <translation>安全连接失败</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Proxy refused the connection</source>
+        <translation>代理拒绝了连接</translation>
+    </message>
+    <message>
+        <location line="+139"/>
+        <location line="+86"/>
         <source>CPU only</source>
         <translation>仅 CPU</translation>
     </message>
     <message>
-        <location line="-49"/>
-        <location line="+21"/>
+        <location line="-53"/>
+        <location line="+22"/>
         <source>High VRAM tier</source>
         <translation>高显存档</translation>
     </message>
     <message>
-        <location line="-21"/>
-        <location line="+15"/>
+        <location line="-22"/>
+        <location line="+16"/>
         <source>CPU mode</source>
         <translation>CPU 模式</translation>
     </message>
     <message>
-        <location line="-11"/>
-        <location line="+45"/>
+        <location line="-12"/>
+        <location line="+49"/>
         <source>CUDA enabled</source>
         <translation>已启用 CUDA</translation>
     </message>
     <message>
-        <location line="-45"/>
+        <location line="-49"/>
         <source>CPU fallback</source>
         <translation>CPU 回退</translation>
     </message>
@@ -16440,18 +18339,18 @@ Opening the project failed: {error_message}</source>
     </message>
     <message>
         <location line="+0"/>
-        <location line="+787"/>
+        <location line="+908"/>
         <source>Available</source>
         <translation>可用</translation>
     </message>
     <message>
-        <location line="-787"/>
-        <location line="+45"/>
+        <location line="-908"/>
+        <location line="+49"/>
         <source>Unavailable</source>
         <translation>不可用</translation>
     </message>
     <message>
-        <location line="-44"/>
+        <location line="-48"/>
         <source>Installed</source>
         <translation>已安装</translation>
     </message>
@@ -16461,12 +18360,12 @@ Opening the project failed: {error_message}</source>
         <translation>PATH 中有 ffmpeg</translation>
     </message>
     <message>
-        <location line="+17"/>
+        <location line="+18"/>
         <source>Compact tier</source>
         <translation>紧凑档</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+25"/>
         <source>System RAM (Total / Free)</source>
         <translation>系统内存（总量 / 可用）</translation>
     </message>
@@ -16506,7 +18405,12 @@ Opening the project failed: {error_message}</source>
         <translation>视频解码与元数据探测</translation>
     </message>
     <message>
-        <location line="+383"/>
+        <location line="+49"/>
+        <source>A local model is running. Turning AI assist off stops it now and clears the current conversation. Downloaded models and saved custom device rules are kept.</source>
+        <translation>本地模型正在运行，关闭 AI 辅助会立即停止它，并清空当前对话。已下载的模型和已保存的自定义设备规则都会保留。</translation>
+    </message>
+    <message>
+        <location line="+439"/>
         <source>Custom folder</source>
         <translation>自定义目录</translation>
     </message>
@@ -16552,11 +18456,12 @@ Opening the project failed: {error_message}</source>
     <message>
         <location line="+109"/>
         <location line="+110"/>
+        <location line="+1326"/>
         <source>Ready</source>
         <translation>已就绪</translation>
     </message>
     <message>
-        <location line="-96"/>
+        <location line="-1422"/>
         <source>Restart HMET to use the new PyTorch.</source>
         <translation>重启 HMET 后即可使用新的 PyTorch。</translation>
     </message>
@@ -16606,7 +18511,7 @@ Opening the project failed: {error_message}</source>
         <translation>未检测到 NVIDIA 显卡，因此使用 CPU 版。视频同步和 AOI 映射可能非常慢，或者无法运行。</translation>
     </message>
     <message>
-        <location line="+138"/>
+        <location line="+150"/>
         <source>Not installed</source>
         <translation>未安装</translation>
     </message>
@@ -16736,13 +18641,13 @@ Opening the project failed: {error_message}</source>
         <translation>选择 GPS 底图目录</translation>
     </message>
     <message>
-        <location line="-1151"/>
-        <location line="+1161"/>
+        <location line="-1273"/>
+        <location line="+1283"/>
         <source>Hardware snapshot refreshed</source>
         <translation>硬件快照已刷新</translation>
     </message>
     <message>
-        <location line="-1728"/>
+        <location line="-2225"/>
         <source>Trained per project from yolo26n-seg.pt</source>
         <translation>按项目以 yolo26n-seg.pt 训练</translation>
     </message>
@@ -16752,12 +18657,12 @@ Opening the project failed: {error_message}</source>
         <translation>在场景视频中查找照片 AOI 的掩膜</translation>
     </message>
     <message>
-        <location line="+564"/>
+        <location line="+939"/>
         <source>Hardware probe failed: {exc}</source>
         <translation>硬件探测失败：{exc}</translation>
     </message>
     <message>
-        <location line="+1162"/>
+        <location line="+1284"/>
         <source>Refreshed just now (Sandbox)</source>
         <translation>刚刚刷新（沙盒）</translation>
     </message>
@@ -16807,17 +18712,384 @@ Opening the project failed: {error_message}</source>
         <translation>选择模型与外部依赖下载目录</translation>
     </message>
     <message>
-        <location line="+107"/>
+        <location line="+110"/>
+        <location line="+416"/>
         <source>Size unknown</source>
         <translation>大小未知</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="-383"/>
         <source>Available: {space}</source>
         <translation>可用空间：{space}</translation>
     </message>
     <message>
-        <location line="+154"/>
+        <location line="+160"/>
+        <source>Hugging Face only</source>
+        <translation>仅 Hugging Face</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>ModelScope only</source>
+        <translation>仅 ModelScope</translation>
+    </message>
+    <message>
+        <location line="+29"/>
+        <source>Light</source>
+        <translation>轻量</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Standard</source>
+        <translation>标准</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Advanced</source>
+        <translation>进阶</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Not recommended</source>
+        <translation>不推荐</translation>
+    </message>
+    <message>
+        <location line="+39"/>
+        <source>A local model is not recommended on this computer</source>
+        <translation>本机不推荐使用本地模型</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Recommended for this computer: {tier} — {model}</source>
+        <translation>本机推荐：{tier} — {model}</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <location line="+248"/>
+        <location line="+174"/>
+        <source>Runs on the processor</source>
+        <translation>在处理器上运行</translation>
+    </message>
+    <message>
+        <location line="-421"/>
+        <source>Partly on the graphics card</source>
+        <translation>部分在显卡上运行</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fully on the graphics card</source>
+        <translation>完全在显卡上运行</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Graphics memory limit: {gb} GB (at most 30% of this card)</source>
+        <translation>显存上限：{gb} GB（最多占用该显卡显存的 30%）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No graphics card memory is used</source>
+        <translation>不占用显卡显存</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This computer has less than 12 GB of memory. A local model is not recommended.</source>
+        <translation>本机内存不足 12 GB，不推荐使用本地模型。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No usable graphics card: the model runs on the processor and answers slowly.</source>
+        <translation>没有可用的显卡：模型在处理器上运行，回答较慢。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Less than 16 GB of memory: answers will be slow.</source>
+        <translation>内存不足 16 GB：回答会较慢。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Not enough free disk space for the recommended model.</source>
+        <translation>磁盘剩余空间不足以存放推荐的模型。</translation>
+    </message>
+    <message>
+        <location line="+24"/>
+        <source>Chat model</source>
+        <translation>对话模型</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Search model (for documentation search)</source>
+        <translation>检索模型（用于文档检索）</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+104"/>
+        <source>Downloaded</source>
+        <translation>已下载</translation>
+    </message>
+    <message>
+        <location line="-104"/>
+        <location line="+104"/>
+        <location line="+152"/>
+        <source>Not downloaded</source>
+        <translation>未下载</translation>
+    </message>
+    <message>
+        <location line="-247"/>
+        <source>Automatic: {source}</source>
+        <translation>自动选择：{source}</translation>
+    </message>
+    <message>
+        <location line="+86"/>
+        <source>llama.cpp runtime (CPU)</source>
+        <translation>llama.cpp 运行时（CPU）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>llama.cpp runtime (Vulkan)</source>
+        <translation>llama.cpp 运行时（Vulkan）</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>llama.cpp runtime</source>
+        <translation>llama.cpp 运行时</translation>
+    </message>
+    <message>
+        <location line="+19"/>
+        <source>The llama.cpp runtime cannot be downloaded in this version.</source>
+        <translation>本版本无法下载 llama.cpp 运行时。</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <location line="+219"/>
+        <source>The local model runtime is not available in this version.</source>
+        <translation>本版本不提供本地模型运行时。</translation>
+    </message>
+    <message>
+        <location line="-217"/>
+        <location line="+51"/>
+        <source>Download the runtime first.</source>
+        <translation>请先下载运行时。</translation>
+    </message>
+    <message>
+        <location line="-49"/>
+        <source>Download this model first.</source>
+        <translation>请先下载此模型。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <location line="+87"/>
+        <source>Test failed</source>
+        <translation>测试失败</translation>
+    </message>
+    <message>
+        <location line="-80"/>
+        <source>Testing. Loading the model can take a minute.</source>
+        <translation>正在测试，加载模型可能需要一分钟。</translation>
+    </message>
+    <message>
+        <location line="+38"/>
+        <source>The model file is missing. Download it again.</source>
+        <translation>找不到模型文件，请重新下载。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The runtime stopped while loading the model. See the log.</source>
+        <translation>运行时在加载模型时停止了，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The runtime did not become ready in time. See the log.</source>
+        <translation>运行时未能按时就绪，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The model needs more graphics memory than the limit. Lower the limit to run it on the processor or choose a smaller model.</source>
+        <translation>模型需要的显存超过上限。请降低上限以改用处理器运行，或选择较小的模型。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>No free local port was found. Close other programs and try again.</source>
+        <translation>找不到可用的本地端口，请关闭其他程序后重试。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The model server returned an error. See the log.</source>
+        <translation>模型服务返回了错误，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The model server did not answer. See the log.</source>
+        <translation>模型服务没有响应，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The model server sent an unexpected answer. See the log.</source>
+        <translation>模型服务返回了无法识别的结果，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The test failed. See the log.</source>
+        <translation>测试失败，请查看日志。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>The model gave an empty reply.</source>
+        <translation>模型没有返回内容。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <location line="+174"/>
+        <source>Graphics card layers: {n} of {total}</source>
+        <translation>显卡承载的层数：{n} / {total}</translation>
+    </message>
+    <message>
+        <location line="-168"/>
+        <source>Graphics memory used: {used} MiB (limit {cap} MiB)</source>
+        <translation>显存占用：{used} MiB（上限 {cap} MiB）</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Graphics memory used: estimated {used} MiB (limit {cap} MiB)</source>
+        <translation>显存占用：估计 {used} MiB（上限 {cap} MiB）</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Speed: {tps:.1f} tokens/s</source>
+        <translation>速度：{tps:.1f} tokens/s</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <location line="+171"/>
+        <source>Load time: {sec:.1f} s</source>
+        <translation>加载时间：{sec:.1f} 秒</translation>
+    </message>
+    <message>
+        <location line="-168"/>
+        <source>The model answered</source>
+        <translation>模型已回答</translation>
+    </message>
+    <message>
+        <location line="+57"/>
+        <source>No search model in the catalogue.</source>
+        <translation>模型目录里没有检索模型。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>{model} is not downloaded; Start loads the chat model only.</source>
+        <translation>{model} 尚未下载，启动时只加载对话模型。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>{model}, for documentation search. Uses a little more memory.</source>
+        <translation>{model}，用于文档检索，会多占一些内存。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>{n}K tokens</source>
+        <translation>{n}K tokens</translation>
+    </message>
+    <message>
+        <location line="+52"/>
+        <source>Turn on AI assist above to start the model.</source>
+        <translation>先打开上方的 AI 辅助，才能启动模型。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Download the llama.cpp runtime first.</source>
+        <translation>请先下载 llama.cpp 运行时。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Download a chat model first.</source>
+        <translation>请先下载一个对话模型。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Wait for the model test to finish.</source>
+        <translation>请等模型测试结束。</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Ready: {model}</source>
+        <translation>已就绪：{model}</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>Graphics memory used: about {used} MiB</source>
+        <translation>显存占用：约 {used} MiB</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Context: {n}K tokens</source>
+        <translation>上下文：{n}K tokens</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Search model loaded: {model}</source>
+        <translation>已加载检索模型：{model}</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The search model did not start; documentation search uses keywords only.</source>
+        <translation>检索模型没有启动，文档检索只按关键词匹配。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Loading {model} into memory. This can take a minute.</source>
+        <translation>正在把 {model} 加载到内存，可能需要一分钟。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Loading</source>
+        <translation>加载中</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The model did not start</source>
+        <translation>模型没有启动</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not loaded</source>
+        <translation>未加载</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Stopped</source>
+        <translation>已停止</translation>
+    </message>
+    <message>
+        <location line="+138"/>
+        <source>Stopped to free the graphics card for another task. Start it again when that task ends.</source>
+        <translation>为了把显卡让给其他任务，模型已停止。该任务结束后可以再次启动。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>The model stopped on its own. See the log, then start it again.</source>
+        <translation>模型意外停止。请查看日志后再次启动。</translation>
+    </message>
+    <message>
+        <location line="+17"/>
+        <source>This model is not in the catalogue.</source>
+        <translation>该模型不在目录中。</translation>
+    </message>
+    <message>
+        <location line="-449"/>
+        <location line="+452"/>
+        <source>Model downloads are not available in the sandbox.</source>
+        <translation>沙盒环境中不能下载模型。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>This model cannot be downloaded in this version.</source>
+        <translation>当前版本无法下载该模型。</translation>
+    </message>
+    <message>
+        <location line="+114"/>
         <source>The agreement could not be recorded, so nothing was downloaded.</source>
         <translation>无法保存同意记录，所以没有开始下载。</translation>
     </message>
@@ -16827,7 +19099,27 @@ Opening the project failed: {error_message}</source>
         <translation>该可选项未集成推理源码，已禁用一键下载。</translation>
     </message>
     <message>
-        <location line="+125"/>
+        <location line="-805"/>
+        <source>Models run on this computer and nothing is uploaded. Downloading and choosing models does not start anything; only Start loads them.</source>
+        <translation>模型在本机运行，不会上传任何内容。下载和选择模型不会启动任何东西，只有点击“启动”才会加载。</translation>
+    </message>
+    <message>
+        <location line="+448"/>
+        <source>Recommended {model} is not downloaded</source>
+        <translation>推荐的 {model} 尚未下载</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Automatic ({model})</source>
+        <translation>自动（{model}）</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Automatic</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <location line="+477"/>
         <source>Feedback link copied to clipboard</source>
         <translation>反馈链接已复制到剪贴板</translation>
     </message>
@@ -16882,7 +19174,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>ShellAlertOverlay</name>
     <message>
-        <location filename="../../qml/shell/ShellAlertOverlay.qml" line="+218"/>
+        <location filename="../../qml/shell/ShellAlertOverlay.qml" line="+206"/>
         <source>Close</source>
         <translation>关闭</translation>
     </message>
@@ -16891,12 +19183,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     <name>ShellController</name>
     <message>
         <location filename="../../shell/shell_adapter.py" line="+36"/>
-        <location filename="../../shell/shell_controller.py" line="+1012"/>
+        <location filename="../../shell/shell_controller.py" line="+1066"/>
         <source>Open or create a project before entering this workspace.</source>
         <translation>请先打开或创建一个项目，才能进入此工作区。</translation>
     </message>
     <message>
-        <location filename="../../shell/shell_controller.py" line="-977"/>
+        <location filename="../../shell/shell_controller.py" line="-1031"/>
         <location line="+3"/>
         <source>Project</source>
         <translation>项目</translation>
@@ -17033,7 +19325,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>导出当前结果</translation>
     </message>
     <message>
-        <location line="+513"/>
+        <location line="+562"/>
         <source>Waiting to download</source>
         <translation>等待下载</translation>
     </message>
@@ -17133,7 +19425,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>下载失败</translation>
     </message>
     <message>
-        <location line="+31"/>
+        <location line="+32"/>
         <source>Stopping downloads…</source>
         <translation>正在停止下载…</translation>
     </message>
@@ -17208,7 +19500,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>PyTorch 已安装，重启 HMET 后生效。</translation>
     </message>
     <message>
-        <location line="+288"/>
+        <location line="+292"/>
         <source>No tasks</source>
         <translation>无任务</translation>
     </message>
@@ -17314,7 +19606,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>StatisticsPage</name>
     <message>
-        <location filename="../../qml/pages/StatisticsPage.qml" line="+133"/>
+        <location filename="../../qml/pages/StatisticsPage.qml" line="+200"/>
         <source>Export</source>
         <translation>导出</translation>
     </message>
@@ -17384,7 +19676,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>返回数据集</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+24"/>
         <source>Total · %1</source>
         <translation>总计 · %1</translation>
     </message>
@@ -17404,18 +19696,18 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>受阻 · %1</translation>
     </message>
     <message>
-        <location line="+11"/>
+        <location line="+8"/>
         <source>Select all ready</source>
         <translation>全选就绪项</translation>
     </message>
     <message>
         <location line="+8"/>
-        <location line="+599"/>
+        <location line="+580"/>
         <source>Clear</source>
         <translation>清除</translation>
     </message>
     <message>
-        <location line="-566"/>
+        <location line="-540"/>
         <source>Retry</source>
         <translation>重试</translation>
     </message>
@@ -17446,26 +19738,30 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+1"/>
+        <location line="+122"/>
         <source>Events</source>
         <translation>事件</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-121"/>
+        <location line="+131"/>
         <source>Sync / Source</source>
         <translation>同步 / 来源</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-130"/>
+        <location line="+139"/>
         <source>AOI Review</source>
         <translation>AOI 复核</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-138"/>
+        <location line="+147"/>
         <source>Epoch Review</source>
         <translation>Epoch 复核</translation>
     </message>
     <message>
-        <location line="+1"/>
+        <location line="-146"/>
         <source>Eligibility &amp; Blocking Stage</source>
         <translation>资格与受阻阶段</translation>
     </message>
@@ -17485,7 +19781,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>被试：%1</translation>
     </message>
     <message>
-        <location line="+119"/>
+        <location line="+85"/>
         <source>✓ All Checked</source>
         <translation>✓ 全部通过</translation>
     </message>
@@ -17496,11 +19792,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+0"/>
+        <location line="+12"/>
         <source>Blocked</source>
         <translation>受阻</translation>
     </message>
     <message>
-        <location line="+23"/>
+        <location line="+19"/>
         <source>Go to Epoch</source>
         <translation>前往 Epoch</translation>
     </message>
@@ -17588,7 +19885,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>StatisticsViewModel</name>
     <message>
-        <location filename="../../viewmodels/statistics_vm.py" line="+234"/>
+        <location filename="../../viewmodels/statistics_vm.py" line="+236"/>
         <source>Data sources</source>
         <translation>数据来源</translation>
     </message>
@@ -17881,6 +20178,874 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
 </context>
 <context>
+    <name>StreamBatchDialog</name>
+    <message>
+        <location filename="../../qml/pages/StreamBatchDialog.qml" line="+17"/>
+        <source>Apply to other recordings · %1</source>
+        <translation>套用到其他录制 · %1</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Finds the file in each recording by its name and reads it with the same columns, units and time matching. The check only reads files.</source>
+        <translation>按文件名在每份录制里找文件，用同样的列、单位和对时方式读取。检查只读文件，不改录制。</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Data kind</source>
+        <translation>数据类型</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>GPS</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>IMU</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>External events</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+26"/>
+        <source>Where to look</source>
+        <translation>在哪里找</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Each recording&apos;s folder</source>
+        <translation>每份录制的文件夹</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>The data folder</source>
+        <translation>数据目录下</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>File name rule</source>
+        <translation>文件名规则</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Search again</source>
+        <translation>重新查找</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>{participant} becomes each recording&apos;s participant ID and * matches any characters. ** and .. are not allowed.</source>
+        <translation>{participant} 换成每份录制的参与者编号，* 代表任意字符。不能用 ** 或 ..。</translation>
+    </message>
+    <message>
+        <location line="+16"/>
+        <source>Also apply to recordings imported later</source>
+        <translation>以后导入的新录制也自动套用</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Only recordings without this data get it. Files that fail the check, overlap too little or have an odd sample rate are skipped; device files and your own choices are never replaced.</source>
+        <translation>只给还没有这种数据的录制绑定。检查被拦下、重叠太少或采样率不对时跳过，不会替换设备自带文件或你手动的选择。</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Recording</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Participant</source>
+        <translation>参与者</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Now</source>
+        <translation>现在</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>File found</source>
+        <translation>找到的文件</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Check</source>
+        <translation>检查</translation>
+    </message>
+    <message>
+        <location line="+98"/>
+        <source>Not found</source>
+        <translation>没找到</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Choose…</source>
+        <translation>手动选择…</translation>
+    </message>
+    <message>
+        <location line="+41"/>
+        <source>Only recordings with no file or a missing file are ticked. Tick others yourself to replace their file.</source>
+        <translation>默认只勾选“没有”或“文件丢失”的录制。替换现有文件要你自己勾选。</translation>
+    </message>
+    <message>
+        <location line="+25"/>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Save rule only</source>
+        <translation>只保存规则</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Binding…</source>
+        <translation>正在绑定…</translation>
+    </message>
+</context>
+<context>
+    <name>StreamBindingDialog</name>
+    <message>
+        <location filename="../../qml/pages/StreamBindingDialog.qml" line="+19"/>
+        <source>Bind extra data to %1</source>
+        <translation>为 %1 绑定附加数据</translation>
+    </message>
+    <message>
+        <location line="+33"/>
+        <source>Data kind</source>
+        <translation>数据类型</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>GPS</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>IMU</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>External events</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>External video</source>
+        <translation>外部视频</translation>
+    </message>
+    <message>
+        <location line="+46"/>
+        <source>Choose the video file</source>
+        <translation>选择视频文件</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Files in this recording&apos;s folder</source>
+        <translation>这份录制文件夹里的文件</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Pick a video stored outside the project folder. It is linked, not copied.</source>
+        <translation>选一个放在项目文件夹外的视频。只记录位置，不复制。</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Looking at the files…</source>
+        <translation>正在查看文件…</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>No unused file of this kind was found in the recording folder. Use Browse to pick one elsewhere.</source>
+        <translation>录制文件夹里没有可用的这类文件。点“浏览…”从别处选。</translation>
+    </message>
+    <message>
+        <location line="+50"/>
+        <source>Browse…</source>
+        <translation>浏览…</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Field</source>
+        <translation>字段</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Column in the file</source>
+        <translation>文件中的列</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Unit</source>
+        <translation>单位</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Example</source>
+        <translation>示例</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Match</source>
+        <translation>匹配</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Choose a column</source>
+        <translation>选择列</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Choose a unit</source>
+        <translation>选择单位</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Still needed</source>
+        <translation>还缺</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>How do the file&apos;s times match the recording?</source>
+        <translation>文件里的时间怎么和录制对上？</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Both use real date and time</source>
+        <translation>两边都是真实日期时间</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Matched by clock time. Needs the recording&apos;s start time.</source>
+        <translation>按钟表时间对齐，需要录制的开始时间。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Same clock as the recording</source>
+        <translation>和录制用同一个时钟</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Times count from the same start as the eye tracker.</source>
+        <translation>时间和眼动仪从同一起点开始计。</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Enter the recording&apos;s start time</source>
+        <translation>手动填写录制开始时间</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Use when the recording has no real start time.</source>
+        <translation>录制没有真实开始时间时使用。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>This recording has no real start time; choose another way.</source>
+        <translation>这份录制没有真实开始时间，请选别的方式。</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>This recording has no real start time, so matching by date and time is not available.</source>
+        <translation>这份录制没有真实开始时间，不能按日期时间对齐。</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <source>Recording start (date and time, with time zone)</source>
+        <translation>录制开始时间（日期时间，带时区）</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>Then shift everything by (ms, may be negative)</source>
+        <translation>再整体平移（毫秒，可填负数）</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Enter a number</source>
+        <translation>请填数字</translation>
+    </message>
+    <message>
+        <location line="+23"/>
+        <source>Recording</source>
+        <translation>录制</translation>
+    </message>
+    <message>
+        <location line="+9"/>
+        <location line="+173"/>
+        <source>File</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <location line="-149"/>
+        <source>Reading the file&apos;s times…</source>
+        <translation>正在读取文件里的时间…</translation>
+    </message>
+    <message>
+        <location line="+31"/>
+        <source>Checking the file against the recording…</source>
+        <translation>正在对照录制检查文件…</translation>
+    </message>
+    <message>
+        <location line="+119"/>
+        <source>Frame size</source>
+        <translation>画面尺寸</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Video length</source>
+        <translation>视频时长</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Recording length</source>
+        <translation>录制时长</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <source>The video is lined up with the recording later, on the Sync page.</source>
+        <translation>视频和录制的对齐稍后在“同步”页完成。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
+        <source>These results were made with the current data</source>
+        <translation>这些结果用的是现在的数据</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Mark them out of date and bind the new file</source>
+        <translation>把它们标为过期，并绑定新文件</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Then apply the same settings to other recordings</source>
+        <translation>完成后把同样的设置套用到其他录制</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Back</source>
+        <translation>上一步</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>Reading…</source>
+        <translation>正在读取…</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Next</source>
+        <translation>下一步</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>Binding…</source>
+        <translation>正在绑定…</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Bind</source>
+        <translation>绑定</translation>
+    </message>
+</context>
+<context>
+    <name>StreamBindingViewModel</name>
+    <message>
+        <location filename="../../viewmodels/stream_binding_vm.py" line="+170"/>
+        <source>GPS</source>
+        <translation>GPS</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>IMU</source>
+        <translation>IMU</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>External events</source>
+        <translation>外部事件</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>External video</source>
+        <translation>外部视频</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Time</source>
+        <translation>时间</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Latitude</source>
+        <translation>纬度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Longitude</source>
+        <translation>经度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Speed</source>
+        <translation>速度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Heading</source>
+        <translation>航向</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Altitude</source>
+        <translation>海拔</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Position accuracy</source>
+        <translation>定位精度</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Event name</source>
+        <translation>事件名称</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Duration</source>
+        <translation>持续时间</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Rotation %1</source>
+        <translation>角速度 %1</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Acceleration %1</source>
+        <translation>加速度 %1</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Seconds</source>
+        <translation>秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Milliseconds</source>
+        <translation>毫秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Microseconds</source>
+        <translation>微秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Nanoseconds</source>
+        <translation>纳秒</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>ISO date and time</source>
+        <translation>ISO 日期时间</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>degrees</source>
+        <translation>度</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>metres</source>
+        <translation>米</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>text</source>
+        <translation>文本</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>GPS Epochs</source>
+        <translation>GPS 分段</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Epochs made from events</source>
+        <translation>由事件生成的分段</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>gaze mapping runs</source>
+        <translation>注视映射结果</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>sync results</source>
+        <translation>同步结果</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>No rows could be read</source>
+        <translation>读不出任何行</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Check the time column and its unit.</source>
+        <translation>检查时间列和它的单位。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>No row falls inside the recording</source>
+        <translation>没有一行落在录制时间内</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Usually the time unit or the way the clocks match is wrong. Go back and try another one.</source>
+        <translation>通常是时间单位或对时方式不对。返回上一步换一种试试。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Less than half of the rows fall inside the recording</source>
+        <translation>不到一半的行落在录制时间内</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Fine when the file is longer than the recording; otherwise check how the clocks match.</source>
+        <translation>文件比录制长时属正常；否则请检查对时方式。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>The sample rate looks wrong</source>
+        <translation>采样率看起来不对</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Check the time unit of the time column.</source>
+        <translation>检查时间列的单位。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Some times are out of order</source>
+        <translation>有些时间顺序颠倒</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Rows are kept in file order.</source>
+        <translation>各行按文件里的顺序保留。</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The times have no time zone</source>
+        <translation>时间没有时区</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>They are read as UTC. If the device wrote local time, shift them in the time step.</source>
+        <translation>按 UTC 读取。如果设备写的是本地时间，请在“时间”一步平移。</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>From the device</source>
+        <translation>设备自带</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Bound by hand</source>
+        <translation>手动绑定</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>None</source>
+        <translation>没有</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Unbound</source>
+        <translation>已解绑</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>File missing</source>
+        <translation>文件丢失</translation>
+    </message>
+    <message>
+        <location line="+105"/>
+        <location line="+794"/>
+        <source>Choose the %1 file</source>
+        <translation>选择 %1 文件</translation>
+    </message>
+    <message>
+        <location line="-793"/>
+        <location line="+794"/>
+        <source>Data files (%1)</source>
+        <translation>数据文件 (%1)</translation>
+    </message>
+    <message>
+        <location line="-732"/>
+        <source>The file cannot be read.</source>
+        <translation>读不了这个文件。</translation>
+    </message>
+    <message>
+        <location line="+198"/>
+        <source>The binding could not be saved.</source>
+        <translation>绑定没能保存。</translation>
+    </message>
+    <message>
+        <location line="+10"/>
+        <source>%1 bound to %2.</source>
+        <translation>已为 %2 绑定 %1。</translation>
+    </message>
+    <message>
+        <location line="+20"/>
+        <source>%1 from the device, unbound</source>
+        <translation>设备自带的 %1，已解绑</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Looks like %1</source>
+        <translation>像是 %1</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Not read</source>
+        <translation>未读取</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Not clear</source>
+        <translation>看不出</translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <source>Not used</source>
+        <translation>不使用</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>Check</source>
+        <translation>需核对</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>comma</source>
+        <translation>逗号</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>tab</source>
+        <translation>制表符</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>semicolon</source>
+        <translation>分号</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>bar</source>
+        <translation>竖线</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1 separated · %2 · header on line %3 · %4 columns</source>
+        <translation>%1分隔 · %2 · 表头在第 %3 行 · %4 列</translation>
+    </message>
+    <message>
+        <location line="+30"/>
+        <source>Rows read</source>
+        <translation>读到的行</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Inside the recording</source>
+        <translation>在录制内</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Share of rows inside</source>
+        <translation>在录制内的比例</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Recording covered</source>
+        <translation>录制覆盖</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Sample rate</source>
+        <translation>采样率</translation>
+    </message>
+    <message>
+        <location line="+7"/>
+        <source>The times overlap the recording</source>
+        <translation>时间和录制有重叠</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>The sample rate is plausible</source>
+        <translation>采样率合理</translation>
+    </message>
+    <message>
+        <location line="+15"/>
+        <source>Recording time (s)</source>
+        <translation>录制时间（秒）</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1 of %2 rows fall inside the recording.</source>
+        <translation>%2 行中有 %1 行落在录制内。</translation>
+    </message>
+    <message>
+        <location line="+27"/>
+        <location line="+1"/>
+        <source>1 Choose file</source>
+        <translation>1 选择文件</translation>
+    </message>
+    <message>
+        <location line="-1"/>
+        <source>2 Check and save</source>
+        <translation>2 检查并保存</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>2 Columns</source>
+        <translation>2 列</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>3 Time</source>
+        <translation>3 时间</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>4 Check and save</source>
+        <translation>4 检查并保存</translation>
+    </message>
+    <message>
+        <location line="+44"/>
+        <source>Unbind %1 from %2?</source>
+        <translation>解除 %2 的 %1 绑定？</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>The analysis stops using this file. The file itself is not deleted, and you can bind it again later.</source>
+        <translation>分析不再使用这个文件。文件本身不会删除，以后可以再绑定。</translation>
+    </message>
+    <message>
+        <location line="+66"/>
+        <source>The stream could not be unbound.</source>
+        <translation>没能解除绑定。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>%1 unbound from %2.</source>
+        <translation>已解除 %2 的 %1 绑定。</translation>
+    </message>
+    <message>
+        <location line="+115"/>
+        <source>Bind a %1 file in one recording first. Its file name, columns and time settings become the rule.</source>
+        <translation>先在一份录制里绑定 %1 文件，它的文件名、列和对时设置会成为规则。</translation>
+    </message>
+    <message>
+        <location line="+164"/>
+        <source>Rule for %1 saved.</source>
+        <translation>%1 规则已保存。</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>The files could not be bound.</source>
+        <translation>文件没能绑定。</translation>
+    </message>
+    <message>
+        <location line="+8"/>
+        <source>%1 bound, %2 failed: %3</source>
+        <translation>绑定 %1 份，%2 份失败：%3</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>%1 recording(s) bound.</source>
+        <translation>已绑定 %1 份录制。</translation>
+    </message>
+    <message>
+        <location line="+18"/>
+        <source>Can bind</source>
+        <translation>可以绑定</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Warning</source>
+        <translation>有提醒</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Blocked</source>
+        <translation>被拦下</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Unchanged</source>
+        <translation>不变</translation>
+    </message>
+    <message>
+        <location line="+0"/>
+        <source>This file is bound already</source>
+        <translation>已经绑定的就是这个文件</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Error</source>
+        <translation>出错</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>%1 files found; check the one chosen</source>
+        <translation>找到 %1 个文件，已选第一个，请确认</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>replaces the file used now</source>
+        <translation>会替换现在用的文件</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>%1 will be marked out of date</source>
+        <translation>%1 会标为过期</translation>
+    </message>
+    <message>
+        <location line="+36"/>
+        <source>Checking %1 of %2…</source>
+        <translation>正在检查第 %1 / %2 份…</translation>
+    </message>
+    <message>
+        <location line="+1"/>
+        <source>Binding %1 of %2…</source>
+        <translation>正在绑定第 %1 / %2 份…</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>Found %1 · can bind %2 · warnings %3 · blocked %4 · not found %5</source>
+        <translation>找到 %1 份 · 可以绑定 %2 · 有提醒 %3 · 被拦下 %4 · 没找到 %5</translation>
+    </message>
+    <message>
+        <location line="+5"/>
+        <source>Bind %1 recording(s)</source>
+        <translation>绑定 %1 份录制</translation>
+    </message>
+</context>
+<context>
     <name>SyncAlignmentModel</name>
     <message>
         <location filename="../../viewmodels/sync_alignment_model.py" line="+101"/>
@@ -18012,7 +21177,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>第 %1 帧</translation>
     </message>
     <message>
-        <location line="+102"/>
+        <location line="+126"/>
         <source>Time alignment</source>
         <translation>时间对齐</translation>
     </message>
@@ -18022,12 +21187,17 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>置信度</translation>
     </message>
     <message>
-        <location line="-28"/>
+        <location line="-53"/>
         <source>Alignment result</source>
         <translation>对齐结果</translation>
     </message>
     <message>
-        <location line="+80"/>
+        <location line="+24"/>
+        <source>Not aligned yet. Choose a range in step 1 below and run the alignment; the time offset and its confidence appear here.</source>
+        <translation>尚未对齐。在下方第 1 步选择对齐范围并运行，时间偏移和置信度会显示在这里。</translation>
+    </message>
+    <message>
+        <location line="+81"/>
         <source>Alignment range</source>
         <translation>对齐范围</translation>
     </message>
@@ -18210,12 +21380,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>保留全部样本</translation>
     </message>
     <message>
-        <location line="+18"/>
+        <location line="+28"/>
         <source>The selected method maps fixations only. Saccades get no coordinates.</source>
         <translation>所选方法只映射注视点，扫视不会获得坐标。</translation>
     </message>
     <message>
-        <location line="+9"/>
+        <location line="+10"/>
         <source>Other methods</source>
         <translation>其他方法</translation>
     </message>
@@ -18350,7 +21520,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>FP16 需要 NVIDIA 显卡；没有时自动使用 FP32。</translation>
     </message>
     <message>
-        <location line="-666"/>
+        <location line="-701"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -18792,23 +21962,23 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     <name>SyncViewModel</name>
     <message>
         <location filename="../../viewmodels/sync_vm.py" line="+69"/>
-        <location line="+1628"/>
+        <location line="+1632"/>
         <source>Not run</source>
         <translation>未运行</translation>
     </message>
     <message>
-        <location line="-1627"/>
+        <location line="-1631"/>
         <source>Running</source>
         <translation>运行中</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1641"/>
+        <location line="+1645"/>
         <source>Completed</source>
         <translation>已完成</translation>
     </message>
     <message>
-        <location line="-1640"/>
+        <location line="-1644"/>
         <source>Failed</source>
         <translation>失败</translation>
     </message>
@@ -18884,17 +22054,17 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+538"/>
+        <location line="+540"/>
         <source>External gaze transfer completed</source>
         <translation>外部注视转移已完成</translation>
     </message>
     <message>
-        <location line="-537"/>
+        <location line="-539"/>
         <source>The mapping environment is unavailable.</source>
         <translation>映射环境不可用。</translation>
     </message>
     <message>
-        <location line="+139"/>
+        <location line="+141"/>
         <location line="+882"/>
         <source>Not aligned yet</source>
         <translation>尚未对齐</translation>
@@ -19040,12 +22210,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+1390"/>
+        <location line="+1392"/>
         <source>Building the external analysis source…</source>
         <translation>正在构建外部分析源…</translation>
     </message>
     <message>
-        <location line="-1378"/>
+        <location line="-1380"/>
         <source>Created</source>
         <translation>已创建</translation>
     </message>
@@ -19091,12 +22261,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location line="+1048"/>
+        <location line="+1050"/>
         <source>Cancelling alignment…</source>
         <translation>正在取消对齐…</translation>
     </message>
     <message>
-        <location line="-1046"/>
+        <location line="-1048"/>
         <source>{message} The first read of a long video can take a few minutes</source>
         <translation>{message} 首次读取长视频可能需要几分钟</translation>
     </message>
@@ -19126,7 +22296,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>对齐已取消</translation>
     </message>
     <message>
-        <location line="+181"/>
+        <location line="+183"/>
         <source>Choose the external camera video</source>
         <translation>选择外部摄像机视频</translation>
     </message>
@@ -19406,12 +22576,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>无数据行</translation>
     </message>
     <message>
-        <location line="+79"/>
+        <location line="+85"/>
         <source>Cols %1–%2 / %3</source>
         <translation>列 %1–%2 / %3</translation>
     </message>
     <message>
-        <location line="+339"/>
+        <location line="+371"/>
         <source> · Drag or Shift+Wheel</source>
         <translation> · 拖动或 Shift+滚轮</translation>
     </message>
@@ -19444,12 +22614,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>TaskCentreList</name>
     <message>
-        <location filename="../../qml/components/TaskCentreList.qml" line="+18"/>
+        <location filename="../../qml/components/TaskCentreList.qml" line="+20"/>
         <source>No tasks running</source>
         <translation>没有正在运行的任务</translation>
     </message>
     <message>
-        <location line="+318"/>
+        <location line="+305"/>
         <source>Skip this item</source>
         <translation>跳过这一项</translation>
     </message>
@@ -19492,7 +22662,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>没有正在运行的任务</translation>
     </message>
     <message>
-        <location line="+46"/>
+        <location line="+82"/>
         <source>Retry failed items</source>
         <translation>重试失败项</translation>
     </message>
@@ -19500,7 +22670,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>TaskHistory</name>
     <message>
-        <location filename="../../shell/shell_controller.py" line="-829"/>
+        <location filename="../../shell/shell_controller.py" line="-856"/>
         <source>{h} h {m} min</source>
         <translation>{h} 小时 {m} 分</translation>
     </message>
@@ -19738,7 +22908,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>V01ImportAdapter</name>
     <message>
-        <location filename="../../../infrastructure/v01/import_adapter.py" line="+73"/>
+        <location filename="../../../infrastructure/v01/import_adapter.py" line="+76"/>
         <source>Blocking issues</source>
         <translation>阻断项</translation>
     </message>
@@ -19748,7 +22918,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>警告</translation>
     </message>
     <message>
-        <location line="+120"/>
+        <location line="+124"/>
         <source>Import failed</source>
         <translation>导入失败</translation>
     </message>
@@ -20281,7 +23451,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>许可证</translation>
     </message>
     <message>
-        <location line="+24"/>
+        <location line="+26"/>
         <source>Opening project</source>
         <translation>正在打开项目</translation>
     </message>
@@ -20289,7 +23459,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
 <context>
     <name>WelcomeViewModel</name>
     <message>
-        <location filename="../../viewmodels/welcome_vm.py" line="+201"/>
+        <location filename="../../viewmodels/welcome_vm.py" line="+212"/>
         <source>Opening project…</source>
         <translation>正在打开项目…</translation>
     </message>
@@ -20413,7 +23583,7 @@ This data source is not in the catalogue; select an available source before savi
 <context>
     <name>_OverviewText</name>
     <message numerus="yes">
-        <location filename="../../viewmodels/overview_vm.py" line="-1195"/>
+        <location filename="../../viewmodels/overview_vm.py" line="-1309"/>
         <source>%n run(s)</source>
         <translation>
             <numerusform>%n 次运行</numerusform>
@@ -20423,7 +23593,7 @@ This data source is not in the catalogue; select an available source before savi
 <context>
     <name>_SandboxPhotoModelFlow</name>
     <message>
-        <location filename="../../ui_sandbox.py" line="+1949"/>
+        <location filename="../../ui_sandbox.py" line="+2126"/>
         <source>Sandbox: the photo model status could not be read.</source>
         <translation>沙盒：无法读取照片 YOLO 模型的状态。</translation>
     </message>
@@ -20442,17 +23612,17 @@ This data source is not in the catalogue; select an available source before savi
 <context>
     <name>_SplashProgressBar</name>
     <message>
-        <location filename="../../windows/splash_screen.py" line="+421"/>
+        <location filename="../../windows/splash_screen.py" line="+499"/>
         <source>Head-mounted eye-tracking video analysis tool</source>
         <translation>头戴式眼动视频分析工具</translation>
     </message>
     <message>
-        <location line="+8"/>
+        <location line="+22"/>
         <source>Starting HMET Analyzer…</source>
         <translation>正在启动 HMET Analyzer…</translation>
     </message>
     <message>
-        <location line="+101"/>
+        <location line="+110"/>
         <source>Opening workspace…</source>
         <translation>正在进入工作台…</translation>
     </message>

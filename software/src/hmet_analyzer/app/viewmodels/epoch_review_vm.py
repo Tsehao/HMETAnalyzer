@@ -235,6 +235,8 @@ class EpochReviewViewModel(GpsEpochViewModel):
         Blink, saccade, AOI and "needs review" rows say nothing about whether an
         interval's boundaries are right, so the review page leaves them out.
         """
+        if self._defer_until_shown("timeline_lanes", self._rebuild_timeline_lanes):
+            return
         lanes = build_event_lanes(self._timeline_events)[:1]
         fixation_blocks: list[list[float]] = []
         for fixation in self._timeline_fixations:

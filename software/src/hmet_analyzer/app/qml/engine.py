@@ -77,9 +77,11 @@ def configure_engine(engine: QQmlEngine) -> QQmlEngine:
     """Add the HMET import path, icon provider and Python QML types.
 
     Also registers the engine for language switches, so its ``qsTr()``
-    bindings follow the Settings language choice.
+    bindings follow the Settings language choice, and for the reduced-motion
+    choice, so its ``Theme.reduceMotion`` follows Settings and Windows.
     """
     from hmet_analyzer.app.i18n.runtime import register_engine
+    from hmet_analyzer.app.qml.motion_preference import register_motion_engine
     from hmet_analyzer.app.theme.fonts import (
         install_font_substitutions,
         register_bundled_fonts,
@@ -89,6 +91,7 @@ def configure_engine(engine: QQmlEngine) -> QQmlEngine:
     install_font_substitutions()
     engine.addImportPath(str(QML_DIR))
     register_engine(engine)
+    register_motion_engine(engine)
     if engine.imageProvider("icon") is None:
         engine.addImageProvider("icon", IconImageProvider())
     from hmet_analyzer.app.qml import items
@@ -98,7 +101,11 @@ def configure_engine(engine: QQmlEngine) -> QQmlEngine:
 
 
 def set_reduce_motion(engine: QQmlEngine, enabled: bool) -> None:
-    """Set ``Theme.reduceMotion`` on the engine's Theme singleton."""
+    """Set ``Theme.reduceMotion`` on one engine only (gallery / tests).
+
+    The app uses :func:`hmet_analyzer.app.qml.motion_preference.set_motion_mode`,
+    which reaches every registered engine.
+    """
     theme = engine.singletonInstance("Theme", "Theme")
     if theme is not None:
         theme.setProperty("reduceMotion", bool(enabled))

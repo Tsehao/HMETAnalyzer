@@ -138,6 +138,13 @@ Rectangle {
             }
         }
 
+        // M10: the terms fade in once the height is half open and out early on close.
+        ContentReveal {
+            target: bodyCol
+            shown: root.expanded
+            duration: Theme.motion.page
+        }
+
         Column {
             id: bodyCol
             x: 12

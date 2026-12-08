@@ -78,7 +78,7 @@ Item {
                 anchors.centerIn: parent
                 width: 8
                 height: 8
-                radius: 4
+                radius: height / 2
                 color: root.swatchColor
             }
         }

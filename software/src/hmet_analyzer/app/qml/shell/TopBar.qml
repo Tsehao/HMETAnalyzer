@@ -68,21 +68,33 @@ Rectangle {
             visible: shell.notice !== ""
             anchors.verticalCenter: parent.verticalCenter
             height: 28
-            width: noticeText.width + 20
+            width: noticeRow.implicitWidth + 20
             radius: Theme.rMd
-            color: shell.noticeTone === "error" ? Theme.dangerSubtle : Theme.primarySubtle
-            Text {
-                id: noticeText
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 10
-                width: Math.min(implicitWidth, 420)
-                text: shell.notice
-                elide: Text.ElideRight
-                color: shell.noticeTone === "error" ? Theme.danger : Theme.textPrimary
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fsLabel
-                font.weight: Font.Medium
+            color: Theme.bgSurface
+            border.width: 1
+            border.color: Theme.borderDefault
+            Row {
+                id: noticeRow
+                anchors.centerIn: parent
+                spacing: 6
+                Icon {
+                    visible: shell.noticeTone === "error"
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "alert"
+                    size: 13
+                    color: Theme.danger
+                }
+                Text {
+                    id: noticeText
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(implicitWidth, 420)
+                    text: shell.notice
+                    elide: Text.ElideRight
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsLabel
+                    font.weight: Font.Medium
+                }
             }
         }
 
@@ -152,54 +164,13 @@ Rectangle {
             }
         }
 
-        // Command-palette entry (Ctrl K). Visual only in Q3: the palette itself is not built yet.
-        // TODO(Q-palette): wire to the command palette and Ctrl K shortcut.
-        Rectangle {
-            id: search
-            width: 280
-            height: 34
-            radius: Theme.rMd
-            color: Theme.bgSubtle
+        // AI assist on: the AI ask field (AskField.qml). Off: the plain search field, as before.
+        // Only one of them exists at a time.
+        Loader {
+            id: searchSlot
+            objectName: "searchSlot"
             anchors.verticalCenter: parent.verticalCenter
-
-            Icon {
-                x: 10
-                anchors.verticalCenter: parent.verticalCenter
-                name: "search"
-                size: 14
-                color: Theme.textMuted
-            }
-            Text {
-                x: 32
-                anchors.verticalCenter: parent.verticalCenter
-                width: search.width - 32 - kbdSearch.width - 18
-                text: shell.strings.search
-                elide: Text.ElideRight
-                color: Theme.textMuted
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fsControl
-            }
-            Rectangle {
-                id: kbdSearch
-                anchors.right: parent.right
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: kbdSearchText.implicitWidth + 10
-                height: 18
-                radius: 4
-                color: Theme.bgSurface
-                border.width: 1
-                border.color: Theme.borderDefault
-                Text {
-                    id: kbdSearchText
-                    anchors.centerIn: parent
-                    text: "Ctrl K"
-                    font.family: Theme.fontMono
-                    font.pixelSize: 11
-                    font.weight: Theme.weightSemibold
-                    color: Theme.textMuted
-                }
-            }
+            sourceComponent: shell.aiEnabled ? askFieldComponent : plainSearchComponent
         }
 
         // Task centre button (mockup .task-center). Opens the popup panel hosted by ShellView.
@@ -277,5 +248,69 @@ Rectangle {
     function toggleTasks(item) {
         const p = item.mapToItem(null, 0, 0)
         shell.toggleTaskCentre(p.x, p.y, item.width, item.height)
+    }
+
+    // Ctrl K with AI assist on and no conversation yet (ShellView): put the caret in the ask field.
+    function focusAsk() {
+        if (searchSlot.item && searchSlot.item.focusInput)
+            searchSlot.item.focusInput()
+    }
+
+    Component {
+        id: askFieldComponent
+        AskField {}
+    }
+
+    // Command-palette entry (Ctrl K). Visual only in Q3: the palette itself is not built yet.
+    // TODO(Q-palette): wire to the command palette and Ctrl K shortcut.
+    Component {
+        id: plainSearchComponent
+        Rectangle {
+            id: search
+            objectName: "plainSearchField"
+            width: 280
+            height: 34
+            radius: Theme.rMd
+            color: Theme.bgSubtle
+
+            Icon {
+                x: 10
+                anchors.verticalCenter: parent.verticalCenter
+                name: "search"
+                size: 14
+                color: Theme.textMuted
+            }
+            Text {
+                x: 32
+                anchors.verticalCenter: parent.verticalCenter
+                width: search.width - 32 - kbdSearch.width - 18
+                text: shell.strings.search
+                elide: Text.ElideRight
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsControl
+            }
+            Rectangle {
+                id: kbdSearch
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: kbdSearchText.implicitWidth + 10
+                height: 18
+                radius: Theme.rXs
+                color: Theme.bgSurface
+                border.width: 1
+                border.color: Theme.borderDefault
+                Text {
+                    id: kbdSearchText
+                    anchors.centerIn: parent
+                    text: "Ctrl K"
+                    font.family: Theme.fontMono
+                    font.pixelSize: 11
+                    font.weight: Theme.weightSemibold
+                    color: Theme.textMuted
+                }
+            }
+        }
     }
 }

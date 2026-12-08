@@ -607,19 +607,31 @@ Item {
                 width: parent.width - 2 * Theme.sp4
                 spacing: Theme.sp2
 
-                Text {
+                RowLayout {
                     width: parent.width
-                    objectName: "eventsStatusText"
-                    text: root.vm.error !== "" ? root.vm.error
-                          : (root.vm.taskCancelling ? root.vm.taskStatusText
-                          : root.vm.taskRunning ? qsTr("Detecting events…")
-                                                 : qsTr("Settings are checked when detection starts"))
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 4
-                    elide: Text.ElideRight
-                    color: root.vm.error !== "" ? Theme.danger : Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
+                    spacing: 6
+                    Icon {
+                        visible: root.vm.error !== ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.danger
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        objectName: "eventsStatusText"
+                        text: root.vm.error !== "" ? root.vm.error
+                              : (root.vm.taskCancelling ? root.vm.taskStatusText
+                              : root.vm.taskRunning ? qsTr("Detecting events…")
+                                                     : qsTr("Settings are checked when detection starts"))
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 4
+                        elide: Text.ElideRight
+                        color: root.vm.error !== "" ? Theme.textPrimary : Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
                 }
 
                 RunButton {

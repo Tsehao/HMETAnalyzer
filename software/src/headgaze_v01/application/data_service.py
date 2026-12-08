@@ -158,19 +158,30 @@ class DataService:
         if not recording_dir.exists():
             return total
 
-        for root, dirs, files in os.walk(recording_dir, followlinks=False):
-            root_path = Path(root)
-            # A recording package is owned by the workspace.  Do not traverse
-            # a symlinked directory that could point outside that package.
-            dirs[:] = [name for name in dirs if not (root_path / name).is_symlink()]
-            for name in files:
-                path = root_path / name
-                try:
-                    total += path.lstat().st_size
-                except OSError:
-                    # A partially written or concurrently removed artifact
-                    # should not make the entire recording list unavailable.
-                    continue
+        # ``os.scandir`` entries carry their stat data on Windows, so this
+        # costs one directory read per folder instead of one call per file.
+        # It runs in a worker while a project opens; less Python here leaves
+        # more time for the GUI thread.
+        pending = [os.fspath(recording_dir)]
+        while pending:
+            try:
+                with os.scandir(pending.pop()) as entries:
+                    for entry in entries:
+                        try:
+                            if entry.is_symlink():
+                                # A recording package is owned by the workspace.
+                                # Count a link itself, never what it points to.
+                                total += entry.stat(follow_symlinks=False).st_size
+                            elif entry.is_dir(follow_symlinks=False):
+                                pending.append(entry.path)
+                            else:
+                                total += entry.stat(follow_symlinks=False).st_size
+                        except OSError:
+                            # A partially written or concurrently removed artifact
+                            # should not make the entire recording list unavailable.
+                            continue
+            except OSError:
+                continue
         return total
 
     def _manifest_to_detail(

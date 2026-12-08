@@ -23,6 +23,7 @@ class ImportViewModel(PageViewModel):
     sourceChanged = Signal()
     inspectionChanged = Signal()
     taskChanged = Signal()
+    adaptersChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -32,6 +33,7 @@ class ImportViewModel(PageViewModel):
             {"text": "MindLink (AdHawk)", "value": "mindlink"},
             {"text": self.tr("Auto-detect"), "value": "auto"},
         ]
+        self._builtin_adapter_count = len(self._adapters)
         self._adapter_id = "sol_glasses"
         self._detected_adapter_id: str | None = None
         self._source_path = ""
@@ -154,7 +156,20 @@ class ImportViewModel(PageViewModel):
     # ------------------------------------------------------------------
     # QML properties
     # ------------------------------------------------------------------
-    @Property("QVariantList", constant=True)
+    def set_custom_devices(self, names: dict[str, str]) -> None:
+        """Saved custom devices (adapter id -> display name), listed after the built-in ones."""
+        custom = [
+            {"text": name, "value": adapter_id}
+            for adapter_id, name in sorted(names.items(), key=lambda item: item[1].casefold())
+        ]
+        self._adapters = self._adapters[: self._builtin_adapter_count] + custom
+        if self._adapter_id not in {item["value"] for item in self._adapters}:
+            self._adapter_id = "sol_glasses"
+            self.sourceChanged.emit()
+        self.adaptersChanged.emit()
+        self.sourceChanged.emit()
+
+    @Property("QVariantList", notify=adaptersChanged)
     def adapters(self) -> list[dict[str, str]]:
         return self._adapters
 

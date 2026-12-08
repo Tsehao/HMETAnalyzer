@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from hmet_analyzer.app.i18n.runtime import language_notifier, refresh_text_properties
+from hmet_analyzer.app.qml import page_motion
 from hmet_analyzer.app.qml.engine import QML_DIR, configure_engine
 from hmet_analyzer.infrastructure.logging.logger import log_event
 
@@ -46,6 +47,10 @@ class QmlPageHost(QQuickWidget):
         self._key_filter_app: QObject | None = None
         self.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         self.setClearColor(_CANVAS_COLOR)
+        hold = getattr(view_model, "hold_notifies_while_hidden", None)
+        if callable(hold):
+            # Opt-in view-models keep a hidden page's QML still (viewmodels/_base.py).
+            hold()
         self.setInitialProperties({"vm": view_model})
         language_notifier().changed.connect(self._on_language_changed)
         self.setSource(QUrl.fromLocalFile(str(qml_path)))
@@ -126,6 +131,8 @@ class QmlPageHost(QQuickWidget):
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         super().showEvent(event)
+        # A4 page enter: starts at its first-frame values before anything is drawn.
+        page_motion.play_enter(self, spontaneous=event.spontaneous())
         self._notify_page_visible(True)
         self._install_page_key_filter()
         # A window restore is spontaneous; only real navigation counts as entering.
@@ -135,6 +142,8 @@ class QmlPageHost(QQuickWidget):
 
     def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
         super().hideEvent(event)
+        # Leaving mid-motion: back at rest, so the next visit starts cleanly.
+        page_motion.reset(self)
         self._notify_page_visible(False)
         self._remove_page_key_filter()
 

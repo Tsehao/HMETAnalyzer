@@ -75,7 +75,13 @@ Item {
                     currentRow: root.vm.selectedRow
                     columnWidths: [230, 104, 110, 190, 120]
                     emptyText: qsTr("No recordings match the current filter")
-                    onRowClicked: function(row) { root.vm.selectRow(row) }
+                    onRowClicked: function(row) {
+                        // The drawer's title starts from this row's name (falls back to the slide
+                        // when the row is not fully in view). The row already shown does not replay it.
+                        if (!(detailDrawer.opened && row === root.vm.selectedRow))
+                            detailDrawer.titleFrom(recordTable, recordTable.rowTextRect(row))
+                        root.vm.selectRow(row)
+                    }
                 }
             }
         }
@@ -129,7 +135,7 @@ Item {
                 Item { Layout.fillWidth: true }
                 Button {
                     text: qsTr("Delete recording")
-                    variant: "danger"
+                    variant: "danger-outline"
                     size: "sm"
                     onClicked: root.vm.deleteSelected()
                 }
@@ -156,14 +162,25 @@ Item {
                 font.pixelSize: Theme.fsCaption
             }
 
-            Text {
+            RowLayout {
                 width: parent.width
                 visible: root.vm.trashError !== ""
-                wrapMode: Text.WordWrap
-                text: root.vm.trashError
-                color: Theme.danger
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fsCaption
+                spacing: 6
+                Icon {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
+                    name: "alert"
+                    size: 13
+                    color: Theme.danger
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: root.vm.trashError
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsCaption
+                }
             }
 
             Text {
@@ -175,15 +192,19 @@ Item {
                 font.pixelSize: Theme.fsLabel
             }
 
-            Repeater {
-                model: root.vm.trashItems
+            KeyedColumn {
+                id: trashList
+                width: parent.width
+                visible: height > 0
+                rowSpacing: Theme.sp3
+                rows: root.vm.trashItems
+                keyField: "trashId"
 
-                Rectangle {
+                delegate: Rectangle {
                     id: trashRow
                     required property var modelData
-                    required property int index
 
-                    width: parent.width
+                    width: trashList.width
                     height: trashRowLayout.implicitHeight + 2 * Theme.sp3
                     radius: Theme.rMd
                     color: Theme.bgSurface
@@ -216,14 +237,25 @@ Item {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fsCaption
                             }
-                            Text {
+                            RowLayout {
                                 width: parent.width
                                 visible: trashRow.modelData.reason !== ""
-                                wrapMode: Text.WordWrap
-                                text: trashRow.modelData.reason
-                                color: Theme.danger
-                                font.family: Theme.fontFamily
-                                font.pixelSize: Theme.fsCaption
+                                spacing: 6
+                                Icon {
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.topMargin: 2
+                                    name: "alert"
+                                    size: 13
+                                    color: Theme.danger
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: trashRow.modelData.reason
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fsCaption
+                                }
                             }
                         }
 
@@ -233,7 +265,7 @@ Item {
                             size: "sm"
                             enabled: trashRow.modelData.canRestore && root.vm.restoringTrashId === ""
                             loading: root.vm.restoringTrashId === trashRow.modelData.trashId
-                            onClicked: root.vm.restoreTrashItem(trashRow.index)
+                            onClicked: root.vm.restoreTrashItem(trashList.indexOfKey(trashRow.modelData.trashId))
                         }
                     }
                 }

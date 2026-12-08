@@ -55,7 +55,7 @@ Item {
             target: host
             property: "opacity"
             to: 0
-            duration: Theme.dur(Theme.motion.instant)
+            duration: Theme.fade(Theme.motion.instant)
             easing.type: Easing.Linear
         }
         ScriptAction { script: root.applyPage() }
@@ -66,7 +66,7 @@ Item {
                 property: "opacity"
                 from: 0
                 to: 1
-                duration: Theme.dur(Theme.motion.page)
+                duration: Theme.fade(Theme.motion.page)
                 easing.type: Easing.Bezier
                 easing.bezierCurve: Theme.easing.decelerate
             }
@@ -75,7 +75,7 @@ Item {
                 property: "y"
                 from: 8
                 to: 0
-                duration: Theme.dur(Theme.motion.page)
+                duration: Theme.move(Theme.motion.page)
                 easing.type: Easing.Bezier
                 easing.bezierCurve: Theme.easing.decelerate
             }

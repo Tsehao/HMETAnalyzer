@@ -557,6 +557,35 @@ def robocopy_tree(source: Path, dest: Path) -> None:
         )
 
 
+KNOWLEDGE_DOC_NAMES = (
+    "DATA_FORMAT.md",
+    "DATA_FORMAT.zh-CN.md",
+    "USER_GUIDE.md",
+    "USER_GUIDE.zh-CN.md",
+    "CHANGELOG.md",
+    "CHANGELOG.zh-CN.md",
+)
+
+
+def stage_knowledge_files() -> None:
+    """Copy the AI assistant's knowledge sources next to the exe (full and slim builds).
+
+    The docs index reads ``<exe dir>/docs`` and the folders under ``<exe dir>/assets/knowledge``
+    (device_notes, software, faq, eye_tracking). The ``eval`` test questions are not shipped.
+    """
+    docs_dst = dev_env.validate_managed_path(APP_DIST / "docs")
+    docs_dst.mkdir(parents=True, exist_ok=True)
+    for name in KNOWLEDGE_DOC_NAMES:
+        doc_src = PROJECT_ROOT.parent / "docs" / name
+        if doc_src.is_file():
+            shutil.copy2(doc_src, dev_env.validate_managed_path(docs_dst / name))
+    for folder in ("device_notes", "software", "faq", "eye_tracking"):
+        folder_src = ASSETS_ROOT / "knowledge" / folder
+        if folder_src.is_dir():
+            folder_dst = dev_env.validate_managed_path(APP_DIST / "assets" / "knowledge" / folder)
+            shutil.copytree(folder_src, folder_dst, dirs_exist_ok=True)
+
+
 def stage_resources(
     ffmpeg: Path | None,
     ffprobe: Path | None,
@@ -583,6 +612,10 @@ def stage_resources(
             (
                 SYNC_MAPPING_ROOT / "MODEL_ASSETS_MANIFEST.json",
                 sync_dst / "MODEL_ASSETS_MANIFEST.json",
+            ),
+            (
+                ASSETS_ROOT / "LLM_MODEL_CATALOG.json",
+                assets_dst / "LLM_MODEL_CATALOG.json",
             ),
         ):
             if src_manifest.is_file():
@@ -611,6 +644,8 @@ def stage_resources(
         robocopy_tree(ASSETS_ROOT, APP_DIST / "assets")
         print("Staging materials/sync_mapping/ ...", flush=True)
         robocopy_tree(SYNC_MAPPING_ROOT, APP_DIST / "materials" / "sync_mapping")
+
+    stage_knowledge_files()
 
     if without_third_party_assets:
         # Slim build: ffmpeg/ffprobe are downloaded in-app, so no bin/ folder is staged.

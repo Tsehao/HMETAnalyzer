@@ -184,7 +184,7 @@ Item {
                                     readonly property bool drawLocked: (modelData.id === "circle" || modelData.id === "polygon") && !root.vm.hasValidDesign
                                     readonly property bool active: root.vm.activeTool === modelData.id
                                     height: 24
-                                    radius: 4
+                                    radius: Theme.rSm
                                     implicitWidth: toolTxt.implicitWidth + 14
                                     opacity: drawLocked ? 0.42 : 1.0
                                     color: active ? Theme.primarySubtle : (!drawLocked && toolHover.hovered ? Theme.bgSubtle : "transparent")
@@ -235,7 +235,7 @@ Item {
 
                             Rectangle {
                                 height: 24
-                                radius: 4
+                                radius: Theme.rSm
                                 implicitWidth: undoTxt.implicitWidth + 12
                                 color: undoHover.hovered ? Theme.bgSubtle : "transparent"
                                 Text {
@@ -259,16 +259,27 @@ Item {
 
                             Rectangle {
                                 height: 24
-                                radius: 4
-                                implicitWidth: delTxt.implicitWidth + 12
+                                radius: Theme.rSm
+                                implicitWidth: delRow.implicitWidth + 12
                                 color: delHover.hovered ? Theme.bgSubtle : "transparent"
-                                Text {
-                                    id: delTxt
+                                Row {
+                                    id: delRow
                                     anchors.centerIn: parent
-                                    text: mapItem.drawingVertexCount > 0 ? qsTr("Cancel") : qsTr("Del")
-                                    color: mapItem.drawingVertexCount > 0 || root.vm.selectedZoneId !== "" ? Theme.danger : Theme.textMuted
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: Theme.fsCaption
+                                    spacing: 4
+                                    Icon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: mapItem.drawingVertexCount > 0 ? "x" : "trash"
+                                        size: 12
+                                        color: mapItem.drawingVertexCount > 0 || root.vm.selectedZoneId !== "" ? Theme.danger : Theme.textMuted
+                                    }
+                                    Text {
+                                        id: delTxt
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: mapItem.drawingVertexCount > 0 ? qsTr("Cancel") : qsTr("Del")
+                                        color: mapItem.drawingVertexCount > 0 || root.vm.selectedZoneId !== "" ? Theme.textPrimary : Theme.textMuted
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: Theme.fsCaption
+                                    }
                                 }
                                 HoverHandler { id: delHover }
                                 TapHandler {
@@ -356,9 +367,9 @@ Item {
                             anchors.centerIn: parent
                             spacing: 6
                             Rectangle {
-                                width: 8; height: 8; radius: 4
+                                width: 8; height: 8; radius: height / 2
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: !root.vm.hasValidDesign ? "#DC2626"
+                                color: !root.vm.hasValidDesign ? Theme.danger
                                      : (root.vm.activeTool === "circle" ? "#2F7A99"
                                      : (root.vm.activeTool === "polygon" ? "#5E9BB8"
                                      : (root.vm.activeTool === "edit" ? "#3E8E85" : Theme.textMuted)))
@@ -556,9 +567,9 @@ Item {
                     visible: !root.vm.hasValidDesign
                     implicitHeight: lockedGateCol.implicitHeight + 20
                     radius: Theme.rMd
-                    color: "#FEF3C7"
+                    color: Theme.bgSubtle
                     border.width: 1
-                    border.color: "#F59E0B"
+                    border.color: Theme.borderDefault
 
                     Column {
                         id: lockedGateCol
@@ -566,19 +577,30 @@ Item {
                         anchors.margins: 10
                         spacing: 8
 
-                        Text {
+                        Row {
                             width: parent.width
-                            text: qsTr("Step 1 · Define Factors & Levels first")
-                            color: "#92400E"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fsLabel
-                            font.weight: Font.DemiBold
+                            spacing: 6
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "alert"
+                                size: 14
+                                color: Theme.warning
+                            }
+                            Text {
+                                width: parent.width - 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Step 1 · Define Factors & Levels first")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsLabel
+                                font.weight: Font.DemiBold
+                            }
                         }
                         Text {
                             width: parent.width
                             wrapMode: Text.WordWrap
                             text: qsTr("Drawing starts once a factor has a level. Add them with + at the bottom of the two lists below; Frame Epoch uses the same ones, coded A1, A2, B1…")
-                            color: "#78350F"
+                            color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
                         }
@@ -787,6 +809,7 @@ Item {
                             spacing: 3
                             Text { text: qsTr("Factor"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                             Select {
+                                id: zoneFactorSelect
                                 width: parent.width
                                 model: root.vm.factorOptions
                                 currentIndex: root.optionIndexForValue(root.vm.factorOptions, selectedEditor.zoneData.factor_id)
@@ -803,7 +826,10 @@ Item {
                                         root.vm.updateSelectedZoneBinding(opts[idx].value, "")
                                 }
                                 onAddRequested: (name) => root.vm.addFactor(name, "zone")
-                                onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                                onRemoveRequested: (idx) => {
+                                    designRemovalDialog.setOrigin(zoneFactorSelect)
+                                    root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                                }
                             }
                         }
 
@@ -813,6 +839,7 @@ Item {
                             spacing: 3
                             Text { text: qsTr("Level"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                             Select {
+                                id: zoneLevelSelect
                                 width: parent.width
                                 enabled: String(selectedEditor.zoneData.factor_id || "") !== ""
                                 model: root.vm.levelOptionsForSelectedZone
@@ -826,7 +853,10 @@ Item {
                                 addPlaceholder: qsTr("Level name, e.g. Highway")
                                 removeTooltip: qsTr("Remove level")
                                 onAddRequested: (name) => root.vm.addLevel(String(selectedEditor.zoneData.factor_id || ""), name, "zone")
-                                onRemoveRequested: (idx) => root.vm.removeLevel(String(selectedEditor.zoneData.factor_id || ""), root.vm.levelOptionsForSelectedZone[idx].value)
+                                onRemoveRequested: (idx) => {
+                                    designRemovalDialog.setOrigin(zoneLevelSelect)
+                                    root.vm.removeLevel(String(selectedEditor.zoneData.factor_id || ""), root.vm.levelOptionsForSelectedZone[idx].value)
+                                }
                                 onActivated: (idx) => {
                                     const opts = root.vm.levelOptionsForSelectedZone
                                     if (idx >= 0 && idx < opts.length) {
@@ -1073,9 +1103,13 @@ Item {
                                     root.vm.selectFactor(opts[idx].value)
                             }
                             onAddRequested: (name) => root.vm.addFactor(name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(bindFactorSelect)
+                                root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            }
                         }
                         Select {
+                            id: bindLevelSelect
                             Layout.fillWidth: true
                             Layout.preferredWidth: 1
                             size: "sm"
@@ -1096,7 +1130,10 @@ Item {
                                     root.vm.selectLevel(opts[idx].value)
                             }
                             onAddRequested: (name) => root.vm.addLevel(root.vm.selectedFactorId, name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(bindLevelSelect)
+                                root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            }
                         }
                     }
                 }
@@ -1167,7 +1204,10 @@ Item {
                             addPlaceholder: qsTr("Factor name, e.g. Road type")
                             removeTooltip: qsTr("Remove factor")
                             onAddRequested: (name) => root.vm.addFactor(name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(manualFactorSelect)
+                                root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            }
                             onActivated: (idx) => {
                                 const opts = root.vm.factorOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -1181,6 +1221,7 @@ Item {
                         spacing: wb.controlLabelGap
                         Text { text: qsTr("Level"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption }
                         Select {
+                            id: manualLevelSelect
                             width: parent.width
                             size: "sm"
                             enabled: root.vm.selectedFactorId !== ""
@@ -1195,7 +1236,10 @@ Item {
                             addPlaceholder: qsTr("Level name, e.g. Highway")
                             removeTooltip: qsTr("Remove level")
                             onAddRequested: (name) => root.vm.addLevel(root.vm.selectedFactorId, name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(manualLevelSelect)
+                                root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            }
                             onActivated: (idx) => {
                                 const opts = root.vm.levelOptions
                                 if (idx >= 0 && idx < opts.length)
@@ -1287,6 +1331,7 @@ Item {
 
     // A factor or level that saved work uses: list what its removal releases.
     DesignRemovalDialog {
+        id: designRemovalDialog
         prompt: root.vm.removalPrompt
         onConfirmed: root.vm.confirmDesignRemoval()
         onCancelled: root.vm.cancelDesignRemoval()

@@ -13,18 +13,21 @@ COLORS: dict[str, dict[str, str]] = {
         "border-strong": "#CDD1D6",
         "text-primary": "#111827",
         "text-secondary": "#4B5563",
-        "text-muted": "#9CA3AF",
+        "text-muted": "#6B7280",
+        "text-disabled": "#9CA3AF",
         "text-on-primary": "#FFFFFF",
         "primary": "#1F2937",
         "primary-hover": "#374151",
         "primary-subtle": "#EEF0F3",
         "primary-border": "#CBD2DA",
-        "success": "#3D6A8C",
-        "success-subtle": "#EDF3F8",
-        "warning": "#D97706",
-        "warning-subtle": "#FFFBEB",
-        "danger": "#DC2626",
-        "danger-subtle": "#FEF2F2",
+        "success": "#107C10",
+        "success-subtle": "#F1F8F1",
+        "warning": "#BC4B09",
+        "warning-subtle": "#FDF6F0",
+        "warning-text": "#BC4B09",
+        "text-on-warning": "#242424",
+        "danger": "#C50F1F",
+        "danger-subtle": "#FDF3F4",
         "stage-bg": "#0B0F14",
         "data-fixation": "#1F7A63",
         "data-saccade": "#F59E0B",
@@ -64,16 +67,18 @@ SPACE = {
 }
 
 RADIUS = {
+    "r-xs": 4,
     "r-sm": 6,
     "r-md": 8,
     "r-lg": 12,
+    "r-pill": 999,
 }
 
 SIZE = {
     "sidebar-w": 176,
     "sidebar-w-collapsed": 64,
     "topbar-h": 52,
-    "records-w": 176,
+    "records-w": 200,
     "inspector-w": 320,
 }
 
@@ -98,6 +103,8 @@ MOTION_MS = {
     "motion-stagger-max": 8,
     "motion-toast-hide": 4000,
     "motion-done-reset": 1500,
+    "motion-fade-reduced": 150,
+    "motion-trail": 280,
 }
 
 EASING = {
@@ -106,4 +113,5 @@ EASING = {
     "ease-accelerate": [0.4, 0, 1, 1],
     "ease-emphasized": [0.3, 0, 0, 1],
     "ease-spring": [0.34, 1.35, 0.64, 1],
+    "ease-expand": [0.32, 0.72, 0, 1],
 }

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 import numpy as np
+from headgaze_v01.infrastructure.cuda_memory import notify_gpu_workload_starting
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +200,9 @@ class PretrainedYoloProvider:
         pending_items = list(pending.items())
 
         if pending_items:
+            if self._detector_backend is None:
+                # Ultralytics picks CUDA itself when it is available.
+                notify_gpu_workload_starting("photo_yolo")
             if self._detector_backend is not None:
                 for idx, img in pending_items:
                     self.predict_frame(

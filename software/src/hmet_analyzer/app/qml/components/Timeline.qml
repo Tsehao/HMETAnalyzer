@@ -179,7 +179,7 @@ Column {
                     required property var modelData
                     spacing: 4
                     Rectangle {
-                        width: 8; height: 8; radius: 4
+                        width: 8; height: 8; radius: height / 2
                         anchors.verticalCenter: parent.verticalCenter
                         color: modelData.color
                     }
@@ -258,7 +258,7 @@ Column {
             Rectangle {
                 x: -4
                 y: -2
-                width: 10; height: 10; radius: 5
+                width: 10; height: 10; radius: height / 2
                 color: Theme.primary
             }
         }

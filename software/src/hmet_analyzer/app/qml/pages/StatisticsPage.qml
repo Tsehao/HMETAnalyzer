@@ -16,39 +16,106 @@ Item {
 
     required property var vm
 
-    // Status pills: white fill, colour only on the border and text (no tinted fill).
-    // Cool sage for ready, cool wine for missing, muted amber for partial.
-    readonly property color okFg: "#2F6B5C"
-    readonly property color okBorder: "#A9CBBF"
-    readonly property color warnFg: "#8A5A12"
-    readonly property color warnBorder: "#E3CC9C"
-    readonly property color errFg: "#9A3F51"
-    readonly property color errBorder: "#DDB7C0"
+    // Status colors for Fluent 2 icons and dots; table text stays neutral.
+    readonly property color okFg: Theme.success
+    readonly property color okBorder: Theme.borderDefault
+    readonly property color warnFg: Theme.warning
+    readonly property color warnBorder: Theme.borderDefault
+    readonly property color errFg: Theme.danger
+    readonly property color errBorder: Theme.borderDefault
 
-    function stageBg(state) {
-        if (state === "pending") return Theme.bgSubtle
-        return Theme.bgSurface
+    // Shared floating explanation card for non-OK stage cells and Blocked status.
+    property string _tipTitle: ""
+    property string _tipBody: ""
+    property point _tipAnchor: Qt.point(0, 0)
+    property real _tipTargetHeight: 0
+
+    function showTip(item, title, body) {
+        if (!item || (title === "" && body === "")) {
+            hideTip()
+            return
+        }
+        _tipAnchor = item.mapToItem(root, 0, 0)
+        _tipTargetHeight = item.height
+        _tipTitle = title
+        _tipBody = body
     }
 
-    function stageBorder(state) {
-        if (state === "ok") return root.okBorder
-        if (state === "warn") return root.warnBorder
-        if (state === "pending") return Theme.borderDefault
-        return root.errBorder
+    function hideTip() {
+        _tipTitle = ""
+        _tipBody = ""
     }
 
-    function stageFg(state) {
-        if (state === "ok") return root.okFg
-        if (state === "warn") return root.warnFg
-        if (state === "pending") return Theme.textMuted
-        return root.errFg
-    }
+    component StageCell: Item {
+        id: sc
+        property string state: "ok"
+        property string label: ""
+        property bool severeError: false
+        property string tipTitle: ""
+        property string tipBody: ""
 
-    function stageGlyph(state) {
-        if (state === "ok") return "✓ "
-        if (state === "warn") return "⚠ "
-        if (state === "pending") return "… "
-        return "✕ "
+        readonly property bool isOk: state === "ok"
+        readonly property bool isPending: state === "pending"
+        readonly property bool hasTip: !isOk && !isPending && (tipTitle !== "" || tipBody !== "")
+
+        height: 26
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.rSm
+            color: sc.hasTip && scHover.hovered ? Theme.bgHover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.motion.instant } }
+        }
+
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 4
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            spacing: 6
+
+            // Passed and pending cells have no icon; non-OK cells get a crisp 16px Fluent geometric icon.
+            Rectangle {
+                visible: !sc.isOk && !sc.isPending
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: 16
+                radius: 8
+                color: sc.severeError ? Theme.danger
+                     : sc.state === "warn" ? Theme.warning
+                     : "transparent"
+                border.width: (!sc.severeError && sc.state !== "warn") ? 1.5 : 0
+                border.color: Theme.warning
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: sc.severeError ? "x" : sc.state === "warn" ? "alert" : "minus"
+                    size: (!sc.severeError && sc.state !== "warn") ? 9 : 10
+                    color: (!sc.severeError && sc.state !== "warn") ? Theme.warning : Theme.textOnPrimary
+                }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: (!sc.isOk && !sc.isPending) ? (parent.width - 22) : parent.width
+                elide: Text.ElideRight
+                text: sc.label
+                color: sc.isPending ? Theme.textMuted : sc.isOk ? Theme.textSecondary : Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsMicro
+                font.weight: sc.severeError ? Theme.weightSemibold : (sc.isOk ? Theme.weightRegular : Theme.weightMedium)
+            }
+        }
+
+        HoverHandler {
+            id: scHover
+            enabled: sc.hasTip
+            onHoveredChanged: {
+                if (hovered) root.showTip(sc, sc.tipTitle, sc.tipBody)
+                else root.hideTip()
+            }
+        }
     }
 
     function optionIndex(opts, val) {
@@ -178,7 +245,8 @@ Item {
             Button {
                 id: nextStepButton
                 text: root.vm.activeStep < 3 ? qsTr("Next step →") : qsTr("Back to Dataset")
-                variant: "primary"
+                // Advancing the wizard is the main action; going back is navigation.
+                variant: root.vm.activeStep < 3 ? "primary" : "secondary"
                 size: "sm"
                 onClicked: root.vm.setStep(root.vm.activeStep < 3 ? root.vm.activeStep + 1 : 2)
             }
@@ -202,14 +270,11 @@ Item {
 
                 Badge { text: qsTr("Total · %1").arg(root.vm.totalSourceCount); tone: "neutral" }
                 Badge { text: qsTr("Ready · %1").arg(root.vm.readySourceCount); tone: "success" }
-                Badge { text: qsTr("Included · %1").arg(root.vm.includedSourceCount); tone: "primary" }
+                Badge { text: qsTr("Included · %1").arg(root.vm.includedSourceCount); tone: "info" }
                 Badge {
                     visible: root.vm.blockedSourceCount > 0
                     text: qsTr("Blocked · %1").arg(root.vm.blockedSourceCount)
                     tone: "danger"
-                    fgColor: root.errFg
-                    tintColor: Theme.bgSurface
-                    borderColor: root.errBorder
                 }
 
                 Item { Layout.fillWidth: true }
@@ -247,12 +312,19 @@ Item {
                     id: errRow
                     anchors.fill: parent
                     anchors.margins: 10
-                    spacing: Theme.sp3
+                    spacing: Theme.sp2
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 15
+                        color: Theme.danger
+                    }
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: root.vm.sourcesError
-                        color: root.errFg
+                        color: Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsLabel
                     }
@@ -310,11 +382,11 @@ Item {
                             spacing: Theme.sp2
 
                             Text { Layout.preferredWidth: 52; text: qsTr("Include"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
-                            Text { Layout.preferredWidth: 168; text: qsTr("Recording"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
-                            Text { Layout.preferredWidth: 88; text: qsTr("Events"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
-                            Text { Layout.preferredWidth: 96; text: qsTr("Sync / Source"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
-                            Text { Layout.preferredWidth: 92; text: qsTr("AOI Review"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
-                            Text { Layout.preferredWidth: 112; text: qsTr("Epoch Review"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
+                            Text { Layout.preferredWidth: 164; text: qsTr("Recording"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
+                            Text { Layout.preferredWidth: 96; text: qsTr("Events"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
+                            Text { Layout.preferredWidth: 104; text: qsTr("Sync / Source"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
+                            Text { Layout.preferredWidth: 100; text: qsTr("AOI Review"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
+                            Text { Layout.preferredWidth: 116; text: qsTr("Epoch Review"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
                             Text { Layout.fillWidth: true; text: qsTr("Eligibility & Blocking Stage"); color: Theme.textSecondary; font.family: Theme.fontFamily; font.pixelSize: Theme.fsCaption; font.weight: Font.DemiBold }
                         }
                     }
@@ -377,7 +449,7 @@ Item {
                                 border.width: 1
                                 border.color: modelData.included
                                               ? Theme.primaryBorder
-                                              : (modelData.ready ? Theme.borderDefault : root.errBorder)
+                                              : Theme.borderDefault
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -407,7 +479,7 @@ Item {
 
                                     // 2. Recording + Participant
                                     Column {
-                                        Layout.preferredWidth: 168
+                                        Layout.preferredWidth: 164
                                         spacing: 2
                                         Text {
                                             width: parent.width
@@ -428,126 +500,100 @@ Item {
                                         }
                                     }
 
-                                    // 3. Events check pill
-                                    Item {
-                                        Layout.preferredWidth: 88
-                                        height: 26
-                                        Rectangle {
-                                            width: parent.width
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            radius: 4
-                                            color: root.stageBg(modelData.eventsState)
-                                            border.width: 1
-                                            border.color: root.stageBorder(modelData.eventsState)
-                                            Text {
-                                                anchors.centerIn: parent
-                                                width: parent.width - 8
-                                                horizontalAlignment: Text.AlignHCenter
-                                                elide: Text.ElideRight
-                                                text: root.stageGlyph(modelData.eventsState) + (modelData.eventsLabel || "")
-                                                color: root.stageFg(modelData.eventsState)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsMicro
-                                                font.weight: Theme.weightSemibold
-                                            }
-                                        }
-                                    }
-
-                                    // 4. Sync / Source check pill
-                                    Item {
+                                    // 3. Events check (text-only when ok, geometric icon + neutral hover explanation when missing)
+                                    StageCell {
                                         Layout.preferredWidth: 96
-                                        height: 26
-                                        Rectangle {
-                                            width: parent.width
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            radius: 4
-                                            color: root.stageBg(modelData.sourceState)
-                                            border.width: 1
-                                            border.color: root.stageBorder(modelData.sourceState)
-                                            Text {
-                                                anchors.centerIn: parent
-                                                width: parent.width - 8
-                                                horizontalAlignment: Text.AlignHCenter
-                                                elide: Text.ElideRight
-                                                text: root.stageGlyph(modelData.sourceState) + (modelData.sourceStageLabel || "")
-                                                color: root.stageFg(modelData.sourceState)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsMicro
-                                                font.weight: Theme.weightSemibold
-                                            }
-                                        }
+                                        state: modelData.eventsState || "missing"
+                                        label: modelData.eventsLabel || ""
+                                        tipTitle: qsTr("Events") + " · " + (modelData.eventsLabel || "")
+                                        tipBody: modelData.blockingReason || ""
                                     }
 
-                                    // 5. AOI Review check pill
-                                    Item {
-                                        Layout.preferredWidth: 92
-                                        height: 26
-                                        Rectangle {
-                                            width: parent.width
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            radius: 4
-                                            color: root.stageBg(modelData.aoiState)
-                                            border.width: 1
-                                            border.color: root.stageBorder(modelData.aoiState)
-                                            Text {
-                                                anchors.centerIn: parent
-                                                width: parent.width - 8
-                                                horizontalAlignment: Text.AlignHCenter
-                                                elide: Text.ElideRight
-                                                text: root.stageGlyph(modelData.aoiState) + (modelData.aoiLabel || "")
-                                                color: root.stageFg(modelData.aoiState)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsMicro
-                                                font.weight: Theme.weightSemibold
-                                            }
-                                        }
+                                    // 4. Sync / Source check (severe red icon on source failure)
+                                    StageCell {
+                                        Layout.preferredWidth: 104
+                                        state: modelData.sourceState || "missing"
+                                        label: modelData.sourceStageLabel || ""
+                                        severeError: (modelData.sourceState || "missing") !== "ok" && (modelData.sourceState || "") !== "pending"
+                                        tipTitle: qsTr("Sync / Source") + " · " + (modelData.sourceStageLabel || "")
+                                        tipBody: modelData.blockingReason || ""
                                     }
 
-                                    // 6. Epoch Review check pill
-                                    Item {
-                                        Layout.preferredWidth: 112
-                                        height: 26
-                                        Rectangle {
-                                            width: parent.width
-                                            height: 24
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            radius: 4
-                                            color: root.stageBg(modelData.epochState)
-                                            border.width: 1
-                                            border.color: root.stageBorder(modelData.epochState)
-                                            Text {
-                                                anchors.centerIn: parent
-                                                width: parent.width - 8
-                                                horizontalAlignment: Text.AlignHCenter
-                                                elide: Text.ElideRight
-                                                text: root.stageGlyph(modelData.epochState) + (modelData.epochLabel || "")
-                                                color: root.stageFg(modelData.epochState)
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: Theme.fsMicro
-                                                font.weight: Theme.weightSemibold
-                                            }
-                                        }
+                                    // 5. AOI Review check
+                                    StageCell {
+                                        Layout.preferredWidth: 100
+                                        state: modelData.aoiState || "warn"
+                                        label: modelData.aoiLabel || ""
+                                        tipTitle: qsTr("AOI Review") + " · " + (modelData.aoiLabel || "")
+                                        tipBody: modelData.blockingReason || ""
                                     }
 
-                                    // 7. Overall readiness badge + blocking explanation + quick action
+                                    // 6. Epoch Review check
+                                    StageCell {
+                                        Layout.preferredWidth: 116
+                                        state: modelData.epochState || "missing"
+                                        label: modelData.epochLabel || ""
+                                        tipTitle: qsTr("Epoch Review") + " · " + (modelData.epochLabel || "")
+                                        tipBody: modelData.blockingReason || ""
+                                    }
+
+                                    // 7. Overall readiness icon + neutral label + hover explanation
                                     RowLayout {
                                         Layout.fillWidth: true
                                         spacing: Theme.sp2
 
-                                        Badge {
-                                            text: modelData.allStagesChecked
-                                                  ? qsTr("✓ All Checked")
-                                                  : (modelData.ready ? qsTr("Ready (Base)") : qsTr("Blocked"))
-                                            tone: modelData.allStagesChecked
-                                                  ? "success"
-                                                  : (modelData.ready ? "primary" : "danger")
-                                            // Blocked uses the page's cool wine outline, not the bright danger tint.
-                                            fgColor: tone === "danger" ? root.errFg : "transparent"
-                                            tintColor: tone === "danger" ? Theme.bgSurface : "transparent"
-                                            borderColor: tone === "danger" ? root.errBorder : "transparent"
+                                        Item {
+                                            id: eligPill
+                                            Layout.preferredWidth: eligRow.implicitWidth + 8
+                                            Layout.preferredHeight: 26
+
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                radius: Theme.rSm
+                                                color: !modelData.ready && eligHover.hovered ? Theme.bgHover : "transparent"
+                                                Behavior on color { ColorAnimation { duration: Theme.motion.instant } }
+                                            }
+
+                                            Row {
+                                                id: eligRow
+                                                anchors.centerIn: parent
+                                                spacing: 6
+                                                Rectangle {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    width: 16
+                                                    height: 16
+                                                    radius: 8
+                                                    color: modelData.allStagesChecked ? Theme.success
+                                                         : modelData.ready ? Theme.primary
+                                                         : !modelData.sourceOk ? Theme.danger
+                                                         : Theme.warning
+                                                    Icon {
+                                                        anchors.centerIn: parent
+                                                        name: modelData.ready ? "check" : (!modelData.sourceOk ? "x" : "alert")
+                                                        size: 10
+                                                        color: Theme.textOnPrimary
+                                                    }
+                                                }
+                                                Text {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    text: modelData.allStagesChecked
+                                                          ? qsTr("✓ All Checked").replace(/^✓\s*/, "")
+                                                          : (modelData.ready ? qsTr("Ready (Base)") : qsTr("Blocked"))
+                                                    color: Theme.textPrimary
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: Theme.fsMicro
+                                                    font.weight: Theme.weightSemibold
+                                                }
+                                            }
+
+                                            HoverHandler {
+                                                id: eligHover
+                                                enabled: !modelData.ready && (modelData.blockingReason || "") !== ""
+                                                onHoveredChanged: {
+                                                    if (hovered) root.showTip(eligPill, qsTr("Blocked"), modelData.blockingReason || "")
+                                                    else root.hideTip()
+                                                }
+                                            }
                                         }
 
                                         Text {
@@ -556,7 +602,7 @@ Item {
                                             wrapMode: Text.Wrap
                                             maximumLineCount: 2
                                             elide: Text.ElideRight
-                                            color: modelData.ready ? Theme.textSecondary : root.errFg
+                                            color: Theme.textMuted
                                             font.family: Theme.fontFamily
                                             font.pixelSize: Theme.fsHelper
                                         }
@@ -632,7 +678,7 @@ Item {
                                     required property var modelData
                                     height: 24
                                     width: Math.min(200, chipTxt.implicitWidth + 16)
-                                    radius: 12
+                                    radius: height / 2
                                     color: Theme.bgSubtle
                                     border.width: 1
                                     border.color: Theme.borderDefault
@@ -753,7 +799,7 @@ Item {
                                                 required property var modelData
                                                 height: 24
                                                 width: lvlRow.implicitWidth + 14
-                                                radius: 6
+                                                radius: Theme.rSm
                                                 color: Theme.bgSurface
                                                 border.width: 1
                                                 border.color: Theme.borderDefault
@@ -844,7 +890,7 @@ Item {
                                 readonly property bool isActive: String(modelData.name || "") === root.effectiveMetricCategory
                                 height: 26
                                 width: catChipTxt.implicitWidth + 20
-                                radius: 13
+                                radius: height / 2
                                 color: isActive ? Theme.primarySubtle : Theme.bgSubtle
                                 border.width: 1
                                 border.color: isActive ? Theme.primaryBorder : Theme.borderDefault
@@ -886,7 +932,7 @@ Item {
                                 Layout.preferredWidth: 1
                                 implicitHeight: 58
                                 radius: Theme.rMd
-                                color: modelData.available === false ? "#FAFAFA"
+                                color: modelData.available === false ? Theme.bgCanvas
                                        : (modelData.checked ? Theme.primarySubtle : Theme.bgSurface)
                                 border.width: 1
                                 border.color: modelData.available === false ? Theme.borderDefault
@@ -1074,6 +1120,60 @@ Item {
         function onGuardLocalAction(name) {
             if (name === "dataset")
                 root.vm.setStep(2)
+        }
+    }
+
+    // Neutral floating explanation popover for non-OK stage cells and Blocked status.
+    Rectangle {
+        id: stageTipCard
+        z: 999
+        visible: root._tipTitle !== "" || root._tipBody !== ""
+        width: Math.min(272, Math.max(180, root.width - 24))
+        height: tipCol.implicitHeight + 20
+        x: Math.max(12, Math.min(root.width - width - 12, root._tipAnchor.x))
+        y: (root._tipAnchor.y + root._tipTargetHeight + 6 + height <= root.height - 8)
+           ? (root._tipAnchor.y + root._tipTargetHeight + 6)
+           : Math.max(8, root._tipAnchor.y - height - 6)
+        radius: Theme.rMd
+        color: Theme.bgSurface
+        border.width: 1
+        border.color: Theme.borderDefault
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.topMargin: 2
+            anchors.bottomMargin: -2
+            z: -1
+            radius: parent.radius
+            color: Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.08)
+        }
+
+        Column {
+            id: tipCol
+            x: 12
+            y: 10
+            width: parent.width - 24
+            spacing: 4
+            Text {
+                width: parent.width
+                visible: root._tipTitle !== ""
+                text: root._tipTitle
+                wrapMode: Text.WordWrap
+                color: Theme.textPrimary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsCaption
+                font.weight: Theme.weightSemibold
+            }
+            Text {
+                width: parent.width
+                visible: root._tipBody !== ""
+                text: root._tipBody
+                wrapMode: Text.WordWrap
+                color: Theme.textSecondary
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsCaption
+                lineHeight: Theme.lhNormal
+            }
         }
     }
 

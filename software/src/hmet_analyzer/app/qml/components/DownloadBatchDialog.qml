@@ -109,7 +109,7 @@ Item {
         visible: opacity > 0
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.dur(root.shown ? Theme.motion.page : Theme.motion.fast)
+                duration: Theme.fade(root.shown ? Theme.motion.page : Theme.motion.fast)
                 easing.type: Easing.Bezier
                 easing.bezierCurve: root.shown ? Theme.easing.decelerate : Theme.easing.accelerate
             }
@@ -152,10 +152,10 @@ Item {
         color: Theme.bgSurface
         clip: true
         opacity: root.shown ? 1 : 0
-        scale: root.shown ? 1 : 0.96
+        scale: (root.shown || Theme.reduceMotion) ? 1 : 0.96
         Behavior on opacity {
             NumberAnimation {
-                duration: Theme.dur(root.shown ? Theme.motion.page : Theme.motion.fast)
+                duration: Theme.fade(root.shown ? Theme.motion.page : Theme.motion.fast)
                 easing.type: Easing.Bezier
                 easing.bezierCurve: root.shown ? Theme.easing.decelerate : Theme.easing.accelerate
             }
@@ -217,7 +217,7 @@ Item {
                     Rectangle {
                         width: root.step === 0 ? 22 : 6
                         height: 6
-                        radius: 3
+                        radius: height / 2
                         color: root.step === 0 ? Theme.primary : Theme.borderStrong
                         Behavior on width { NumberAnimation { duration: Theme.dur(Theme.motion.emphasis); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
                         Behavior on color { ColorAnimation { duration: Theme.motion.emphasis; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
@@ -225,7 +225,7 @@ Item {
                     Rectangle {
                         width: root.step === 1 ? 22 : 6
                         height: 6
-                        radius: 3
+                        radius: height / 2
                         color: root.step === 1 ? Theme.primary : Theme.borderStrong
                         Behavior on width { NumberAnimation { duration: Theme.dur(Theme.motion.emphasis); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
                         Behavior on color { ColorAnimation { duration: Theme.motion.emphasis; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
@@ -258,7 +258,7 @@ Item {
                     width: 8
                     contentItem: Rectangle {
                         implicitWidth: 6
-                        radius: 3
+                        radius: width / 2
                         color: Theme.borderStrong
                     }
                 }
@@ -403,7 +403,7 @@ Item {
                     width: 8
                     contentItem: Rectangle {
                         implicitWidth: 6
-                        radius: 3
+                        radius: width / 2
                         color: Theme.borderStrong
                     }
                 }
@@ -812,7 +812,7 @@ Item {
             property: "opacity"
             from: 0
             to: 1
-            duration: Theme.dur(Theme.motion.page)
+            duration: Theme.fade(Theme.motion.page)
             easing.type: Easing.Bezier
             easing.bezierCurve: Theme.easing.decelerate
         }

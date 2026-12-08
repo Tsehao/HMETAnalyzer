@@ -36,6 +36,12 @@ class SummaryRecordingView:
     event_run_count: int = 0
     mapping_status: str = "none"
     epoch_status: str = "none"
+    # Optional data streams as (role, status) pairs; role is gps, imu,
+    # markers or external_video; status is native | bound | missing |
+    # detached | broken. Tuples keep the frozen view hashable.
+    streams: tuple[tuple[str, str], ...] = ()
+    stream_files: tuple[tuple[str, str], ...] = ()
+    stale_streams: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

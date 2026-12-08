@@ -54,7 +54,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 32
                 height: 32
-                radius: 8
+                radius: Theme.rMd
                 color: root._iconBg
 
                 Icon {
@@ -149,7 +149,7 @@ Rectangle {
                 anchors.leftMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.delta
-                color: root._deltaFg
+                color: Theme.textSecondary
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsCaption
                 font.weight: Font.DemiBold

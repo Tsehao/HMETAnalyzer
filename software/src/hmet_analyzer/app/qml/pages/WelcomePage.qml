@@ -184,11 +184,11 @@ Rectangle {
                             width: 34
                             height: 34
                             radius: Theme.rMd
-                            color: modelData.index === "0" ? Theme.primarySubtle : Theme.successSubtle
+                            color: Theme.primarySubtle
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.initials
-                                color: modelData.index === "0" ? Theme.primary : Theme.success
+                                color: Theme.primary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fsCaption
                                 font.weight: Font.Bold
@@ -275,9 +275,11 @@ Rectangle {
         }
     }
 
-    // Loading overlay card when opening a project
+    // Loading overlay card when opening a project.  Normally the card is drawn
+    // by its own view so it keeps moving (app/qml/loading_overlay.py); this one
+    // is the fallback when that view is unavailable.
     Rectangle {
-        visible: root.vm.opening
+        visible: root.vm.opening && !root.vm.loadingCardElsewhere
         anchors.fill: parent
         color: "#66FFFFFF"
         z: 10

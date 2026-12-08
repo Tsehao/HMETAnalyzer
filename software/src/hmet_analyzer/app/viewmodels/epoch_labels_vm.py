@@ -59,6 +59,8 @@ def _catalog_run(recording_id: str, run: Any) -> dict[str, Any]:
 class EpochLabelsViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``EpochLabelingPage``'s contract."""
 
+    hold_notifies_when_hidden = True
+
     # --- Original EpochLabelingPage signals (23) ---
     draft_state_changed = Signal(bool)
     recording_selected = Signal(str)
@@ -842,6 +844,8 @@ class EpochLabelsViewModel(PageViewModel):
             self._selected_level_id = levels[0].level_id if levels else ""
 
     def _rebuild_timeline_lanes(self) -> None:
+        if self._defer_until_shown("timeline_lanes", self._rebuild_timeline_lanes):
+            return
         lanes = build_event_lanes(self._timeline_events)
         mapped: list[list[float]] = []
         fixation_blocks: list[list[float]] = []

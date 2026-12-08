@@ -34,6 +34,8 @@ Dialog {
 
     // Open and close follow the phase; the ViewModel clears the phase on every path that ends the dialog.
     readonly property bool wanted: vm ? vm.photoDialogOpen : false
+    // The view model also closes the dialog after a finished run: no shrink back to the button.
+    returnToOrigin: false
     onWantedChanged: {
         if (wanted && !visible)
             open()
@@ -127,7 +129,7 @@ Dialog {
                             Rectangle {
                                 Layout.preferredWidth: 10
                                 Layout.preferredHeight: 10
-                                radius: 5
+                                radius: height / 2
                                 color: modelData.color
                             }
                             Text {
@@ -260,7 +262,7 @@ Dialog {
                                 Layout.preferredHeight: 10
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: 5
-                                radius: 5
+                                radius: height / 2
                                 color: modelData.color
                             }
                             Column {
@@ -330,14 +332,26 @@ Dialog {
                 }
 
                 // ---- messages and hints of the error phases
-                Text {
+                RowLayout {
                     width: parent.width
-                    visible: text !== "" && root.phase !== "training"
-                    text: root.vm ? root.vm.photoMessage : ""
-                    wrapMode: Text.WordWrap
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsLabel
-                    color: Theme.danger
+                    visible: root.vm && root.vm.photoMessage !== "" && root.phase !== "training"
+                    spacing: 6
+
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 14
+                        color: Theme.danger
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.vm ? root.vm.photoMessage : ""
+                        wrapMode: Text.WordWrap
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsLabel
+                        color: Theme.textPrimary
+                    }
                 }
                 Text {
                     width: parent.width

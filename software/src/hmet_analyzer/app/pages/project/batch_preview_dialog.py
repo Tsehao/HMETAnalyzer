@@ -14,6 +14,7 @@ from hmet_analyzer.application.dto.project import (
     CreateProjectDraft,
 )
 from hmet_analyzer.app.qml.page_host import QML_PAGES_DIR, QmlPageHost
+from hmet_analyzer.app.viewmodels._device_names import custom_device_name
 from hmet_analyzer.app.viewmodels.import_review_vm import ImportReviewViewModel
 from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
@@ -98,7 +99,7 @@ class BatchPreviewDialog(QDialog):
             for grp in preview.groups:
                 gk = str(getattr(grp, "adapter_id", "") or "").strip().casefold()
                 if gk and gk != "unknown":
-                    label = DEVICE_DISPLAY_NAMES.get(gk, gk)
+                    label = DEVICE_DISPLAY_NAMES.get(gk) or custom_device_name(gk) or gk
                     counts[label] = counts.get(label, 0) + 1
             if counts:
                 summary_parts = ", ".join(f"{n} {name}" for name, n in counts.items())
@@ -112,6 +113,7 @@ class BatchPreviewDialog(QDialog):
         else:
             device_name = (
                 DEVICE_DISPLAY_NAMES.get(adapter_key)
+                or custom_device_name(adapter_key)
                 or QCoreApplication.translate("BatchPreviewDialog", _UNKNOWN_DEVICE_LABEL)
             )
             device_detail = QCoreApplication.translate(

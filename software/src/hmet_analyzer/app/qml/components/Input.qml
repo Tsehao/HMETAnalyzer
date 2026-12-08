@@ -121,7 +121,7 @@ Item {
                 text: root.errorText
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsHelper
-                color: Theme.danger
+                color: Theme.textSecondary
             }
         }
     }

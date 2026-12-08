@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 
-from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPoint, QRect, Qt, QTimer, QUrl
-from PySide6.QtGui import QColor, QGuiApplication, QResizeEvent
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPoint, QPointF, QRect, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QRegion, QResizeEvent, QShortcut
 from PySide6.QtQml import QQmlEngine
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QApplication, QToolTip, QWidget
@@ -25,6 +25,13 @@ _CLOSE_SAFETY_MS = 220
 # Python-side guarantee that the batch fly-in overlay hides, even if the QML never reports back.
 _LAUNCH_SAFETY_MS = 4000
 _SURFACE_COLOR = QColor("#FFFFFF")
+# AI bubble (AskBubble.qml): keep in step with its margin / panelW; max panel height.
+_ASK_MARGIN = 24
+_ASK_PANEL_W = 520
+_ASK_MAX_PANEL_H = 560
+_ASK_BOTTOM_GAP = 24
+# Python-side guarantee that the bubble widget hides even if QML never reports the close.
+_ASK_CLOSE_SAFETY_MS = 1200
 
 
 class _PopupHideWatcher(QObject):
@@ -109,6 +116,35 @@ class _OverlayEventFilter(QObject):
 
         if etype == QEvent.Type.Resize and parent_widget is not None and watched is parent_widget:
             view._resize_and_position_task_popup()
+        return False
+
+
+class _AskEventFilter(QObject):
+    """While the AI bubble is open: a press outside it, deactivating or resizing the window
+    collapses it back into the top-bar field (the close animation plays, then it hides)."""
+
+    def __init__(self, view: "ShellView") -> None:
+        super().__init__(view)
+        self._view = view
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        view = getattr(self, "_view", None)
+        if view is None or not view.controller.askOpen:
+            return False
+        etype = event.type()
+        if etype == QEvent.Type.MouseButtonPress:
+            global_pos_fn = getattr(event, "globalPosition", None)
+            if not callable(global_pos_fn):
+                return False
+            if not view._is_point_in_ask_bubble(global_pos_fn().toPoint()):
+                view.controller.dismissAsk()
+            return False
+        parent_widget = view._parent_widget
+        top_win = parent_widget.window() if parent_widget is not None else None
+        if etype == QEvent.Type.WindowDeactivate and top_win is not None and watched is top_win:
+            view.controller.dismissAsk()
+        elif etype == QEvent.Type.Resize and parent_widget is not None and watched is parent_widget:
+            view.controller.dismissAsk()
         return False
 
 
@@ -201,6 +237,8 @@ class ShellView(QObject):
         self._overlay_filter = _OverlayEventFilter(self)
         self._overlay_filter_installed = False
 
+        self._setup_ask_bubble(shell_dir)
+
         self._close_safety_timer = QTimer(self)
         self._close_safety_timer.setSingleShot(True)
         self._close_safety_timer.setInterval(_CLOSE_SAFETY_MS)
@@ -239,6 +277,160 @@ class ShellView(QObject):
         self.guide_overlay: QQuickWidget | None = None
         if guide is not None:
             self._setup_guide_overlay(guide, shell_dir)
+
+    # -- AI bubble (AI assist on) ------------------------------------------
+    def _setup_ask_bubble(self, shell_dir) -> None:
+        """The bubble gets its own transparent widget: the 52 px top bar cannot hold it.
+
+        Not a Qt.Popup: a popup hides at once on an outside press, before the shrink animation
+        could play. Outside presses are caught by an application event filter instead.
+        """
+        popup = QQuickWidget(self.engine, self._parent_widget)
+        popup.setObjectName("qmlShellAskBubble")
+        if self._parent_widget is None:
+            popup.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint)
+            popup.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        else:
+            popup.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, True)
+        popup.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        popup.setClearColor(Qt.GlobalColor.transparent)
+        popup.setResizeMode(QQuickWidget.ResizeMode.SizeViewToRootObject)
+        popup.setSource(QUrl.fromLocalFile(str(shell_dir / "AskBubble.qml")))
+        self._log_errors("AskBubble.qml", popup)
+        popup.hide()
+        self.ask_popup = popup
+        self._ask_filter = _AskEventFilter(self)
+        self._ask_filter_installed = False
+        self._ask_close_safety = QTimer(self)
+        self._ask_close_safety.setSingleShot(True)
+        self._ask_close_safety.setInterval(_ASK_CLOSE_SAFETY_MS)
+        self._ask_close_safety.timeout.connect(self._finish_hide_ask)
+        root_obj = popup.rootObject()
+        if root_obj is not None:
+            if hasattr(root_obj, "closeFinished"):
+                root_obj.closeFinished.connect(self._finish_hide_ask)
+            if hasattr(root_obj, "panelHChanged"):
+                root_obj.panelHChanged.connect(self._update_ask_mask)
+        self.controller.askOpenChanged.connect(self._sync_ask)
+        self.controller.aiEnabledChanged.connect(self._on_ai_enabled_changed)
+        # Ctrl K: with a conversation, open the bubble; otherwise put the caret in the ask field.
+        self._ctrl_k: QShortcut | None = None
+        if self._parent_widget is not None:
+            self._ctrl_k = QShortcut(QKeySequence("Ctrl+K"), self._parent_widget)
+            self._ctrl_k.setContext(Qt.ShortcutContext.WindowShortcut)
+            self._ctrl_k.activated.connect(self._on_ctrl_k)
+
+    def _ask_field_rect(self) -> QRect | None:
+        """The top-bar ask field, in top-bar widget coordinates."""
+        root_obj = self.top_bar.rootObject()
+        field = root_obj.findChild(QObject, "askField") if root_obj is not None else None
+        if field is None:
+            return None
+        rect = field.mapRectToScene(field.boundingRect())
+        if rect.width() <= 0 or rect.height() <= 0:
+            return None
+        return QRect(int(round(rect.x())), int(round(rect.y())), int(round(rect.width())), int(round(rect.height())))
+
+    def _position_ask_popup(self) -> bool:
+        field = self._ask_field_rect()
+        root_obj = self.ask_popup.rootObject()
+        if field is None or root_obj is None:
+            return False
+        offset = QPoint(_ASK_MARGIN + _ASK_PANEL_W - 6 - field.width(), _ASK_MARGIN + 6)
+        if self._parent_widget is not None:
+            field_top_left = self.top_bar.mapTo(self._parent_widget, field.topLeft())
+            room = self._parent_widget.height() - field_top_left.y() - _ASK_BOTTOM_GAP
+        else:
+            field_top_left = self.top_bar.mapToGlobal(field.topLeft())
+            screen = QGuiApplication.screenAt(field_top_left) or QGuiApplication.primaryScreen()
+            room = (screen.availableGeometry().bottom() - field_top_left.y()) if screen else _ASK_MAX_PANEL_H
+        root_obj.setProperty("fieldW", float(field.width()))
+        root_obj.setProperty("fieldH", float(field.height()))
+        root_obj.setProperty("maxPanelH", float(max(240, min(_ASK_MAX_PANEL_H, room))))
+        self.ask_popup.move(field_top_left - offset)
+        self._update_ask_mask()
+        return True
+
+    def _update_ask_mask(self) -> None:
+        """Only the bubble (with its shadow) takes the mouse; the rest of the widget lets clicks through."""
+        root_obj = self.ask_popup.rootObject()
+        if root_obj is None:
+            return
+        panel_h = int(round(float(root_obj.property("panelH") or 0)))
+        self.ask_popup.setMask(
+            QRegion(QRect(_ASK_MARGIN - 14, _ASK_MARGIN - 8, _ASK_PANEL_W + 28, panel_h + 24))
+        )
+
+    def _is_point_in_ask_bubble(self, global_pos: QPoint) -> bool:
+        if not self.ask_popup.isVisible():
+            return False
+        root_obj = self.ask_popup.rootObject()
+        frame = root_obj.findChild(QObject, "askBubbleFrame") if root_obj is not None else None
+        if frame is None:
+            return False
+        rect = frame.mapRectToScene(frame.boundingRect())
+        local = self.ask_popup.mapFromGlobal(global_pos)
+        return rect.adjusted(-2, -2, 2, 2).contains(QPointF(local))
+
+    def _sync_ask(self) -> None:
+        if not self.controller.askOpen:
+            self._remove_ask_filter()
+            if self.ask_popup.isVisible():
+                self._ask_close_safety.start()
+            return
+        self._ask_close_safety.stop()
+        if not self.ask_popup.isVisible() and not self._position_ask_popup():
+            self.controller.dismissAsk()
+            return
+        self._install_ask_filter()
+        self.controller.set_ask_shown(True)
+        self.ask_popup.show()
+        self.ask_popup.raise_()
+        self.ask_popup.setFocus(Qt.FocusReason.PopupFocusReason)
+
+    def _finish_hide_ask(self) -> None:
+        self._ask_close_safety.stop()
+        if self.controller.askOpen:
+            return
+        if self.ask_popup.isVisible():
+            self.ask_popup.hide()
+        self.controller.set_ask_shown(False)
+
+    def _on_ai_enabled_changed(self) -> None:
+        if not self.controller.aiEnabled:
+            self._remove_ask_filter()
+            self._ask_close_safety.stop()
+            if self.ask_popup.isVisible():
+                self.ask_popup.hide()
+            self.controller.set_ask_shown(False)
+
+    def _on_ctrl_k(self) -> None:
+        if not self.controller.aiEnabled or not self.top_bar.isVisible():
+            return
+        ask = self.controller.ask
+        if ask is not None and int(ask.property("count") or 0) > 0:
+            self.controller.openAsk()
+            return
+        root_obj = self.top_bar.rootObject()
+        if root_obj is not None:
+            self.top_bar.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            QMetaObject.invokeMethod(root_obj, "focusAsk")
+
+    def _install_ask_filter(self) -> None:
+        if self._ask_filter_installed:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self._ask_filter)
+            self._ask_filter_installed = True
+
+    def _remove_ask_filter(self) -> None:
+        if not self._ask_filter_installed:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self._ask_filter)
+        self._ask_filter_installed = False
 
     # -- onboarding tour ---------------------------------------------------
     def _setup_guide_overlay(self, guide: GuideController, shell_dir) -> None:
@@ -555,6 +747,7 @@ class ShellView(QObject):
             self._finish_launch()
             self.controller.dismissTaskCentre()
             self.controller.dismissAlert()
+            self.controller.dismissAsk()
             self._remove_overlay_filter()
             if self.task_popup.isVisible():
                 self.task_popup.hide()

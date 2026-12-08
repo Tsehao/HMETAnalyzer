@@ -58,6 +58,7 @@ class WelcomeViewModel(PageViewModel):
         self._recent_project_paths = self._load_recent_project_paths()
         self._demo_recent_projects: list[dict[str, str]] | None = None
         self._opening = False
+        self._card_elsewhere = False
         self._stage_text = ""
         self._progress_value = -1.0  # < 0 means indeterminate
         self._page_visible = False
@@ -195,6 +196,16 @@ class WelcomeViewModel(PageViewModel):
     @Property(bool, notify=loadingChanged)
     def opening(self) -> bool:
         return self._opening
+
+    @Property(bool, notify=loadingChanged)
+    def loadingCardElsewhere(self) -> bool:
+        """True while the project-open card is drawn by its own view (loading_overlay)."""
+        return self._card_elsewhere
+
+    def set_loading_card_elsewhere(self, elsewhere: bool) -> None:
+        if self._card_elsewhere != bool(elsewhere):
+            self._card_elsewhere = bool(elsewhere)
+            self.loadingChanged.emit()
 
     @Property(str, notify=loadingChanged)
     def stageText(self) -> str:

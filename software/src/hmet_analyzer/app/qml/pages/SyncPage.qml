@@ -231,7 +231,7 @@ Item {
                                 id: linkPill
                                 required property var modelData
                                 height: 26
-                                radius: 13
+                                radius: height / 2
                                 width: pillRow.implicitWidth + 20
                                 opacity: root.vm.externalLinkBusy ? 0.5 : 1
                                 color: pillHover.hovered && !root.vm.externalLinkBusy
@@ -344,7 +344,6 @@ Item {
         // Top: the alignment result. Bottom (inspectorControls): the two workflow steps
         // with their settings, kept on the bottom edge.
         inspector: Column {
-            visible: root.vm.hasAlignmentResult
             width: parent ? parent.width : 288
             spacing: Theme.sp2
 
@@ -356,7 +355,32 @@ Item {
                 font.weight: Font.DemiBold
             }
 
+            // Before the first run the top stays useful: say what will appear here.
             Rectangle {
+                visible: !root.vm.hasAlignmentResult
+                width: parent.width
+                height: alignmentEmpty.implicitHeight + 2 * Theme.sp3
+                radius: Theme.rMd
+                color: Theme.bgSurface
+                border.width: 1
+                border.color: Theme.borderDefault
+
+                Text {
+                    id: alignmentEmpty
+                    x: Theme.sp3
+                    y: Theme.sp3
+                    width: parent.width - 2 * Theme.sp3
+                    wrapMode: Text.WordWrap
+                    lineHeight: Theme.lhNormal
+                    text: qsTr("Not aligned yet. Choose a range in step 1 below and run the alignment; the time offset and its confidence appear here.")
+                    color: Theme.textSecondary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsHelper
+                }
+            }
+
+            Rectangle {
+                visible: root.vm.hasAlignmentResult
                 width: parent.width
                 height: alignmentSummary.implicitHeight + 2 * Theme.sp2
                 radius: Theme.rMd
@@ -632,14 +656,25 @@ Item {
                             }
                         }
 
-                        Text {
+                        RowLayout {
                             visible: root.vm.mappingModeIndex >= 2
                             width: parent.width
-                            wrapMode: Text.WordWrap
-                            text: qsTr("The selected method maps fixations only. Saccades get no coordinates.")
-                            color: Theme.warning
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fsCaption
+                            spacing: 6
+                            Icon {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 2
+                                name: "alert"
+                                size: 13
+                                color: Theme.warning
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: qsTr("The selected method maps fixations only. Saccades get no coordinates.")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsCaption
+                            }
                         }
                     }
 
@@ -752,15 +787,27 @@ Item {
                 width: parent.width - 2 * Theme.sp4
                 spacing: Theme.sp2
 
-                Text {
+                RowLayout {
                     width: parent.width
-                    text: root.vm.error !== "" ? root.vm.error : root.vm.statusText
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    color: root.vm.error !== "" ? Theme.danger : Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
+                    spacing: 6
+                    Icon {
+                        visible: root.vm.error !== ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.danger
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.vm.error !== "" ? root.vm.error : root.vm.statusText
+                        wrapMode: Text.WordWrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        color: root.vm.error !== "" ? Theme.textPrimary : Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
                 }
                 Text {
                     width: parent.width
@@ -770,14 +817,25 @@ Item {
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.fsCaption
                 }
-                Text {
-                    visible: root.vm.activeStep === 2 && text !== ""
+                RowLayout {
+                    visible: root.vm.activeStep === 2 && root.vm.mappingSkipText !== ""
                     width: parent.width
-                    text: root.vm.mappingSkipText
-                    elide: Text.ElideMiddle
-                    color: Theme.warning
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
+                    spacing: 6
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.warning
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.vm.mappingSkipText
+                        elide: Text.ElideMiddle
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
                 }
 
                 RowLayout {

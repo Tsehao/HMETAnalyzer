@@ -298,7 +298,7 @@ Item {
                                     Rectangle {
                                         Layout.preferredWidth: 10
                                         Layout.preferredHeight: 10
-                                        radius: 5
+                                        radius: height / 2
                                         color: aoiCard.modelData.color
                                     }
 
@@ -470,8 +470,8 @@ Item {
                             Rectangle {
                                 width: 8
                                 height: 8
-                                radius: 4
-                                color: root.vm.currentAoi.color || "#CBD5E1"
+                                radius: height / 2
+                                color: root.vm.currentAoi.color || Theme.borderStrong
                             }
                             Text {
                                 Layout.fillWidth: true
@@ -616,7 +616,8 @@ Item {
                             size: "sm"
                             fixedHeight: 36
                             labelPixelSize: Theme.fsBody + 1
-                            variant: "danger"
+                            // Destructive but not the main action: outline, so Confirm stays the strongest button.
+                            variant: "danger-outline"
                             enabled: root.vm.canReviewAction
                             blocked: root.vm.reviewActionBlocked
                             onClicked: {
@@ -674,32 +675,50 @@ Item {
                         onClicked: root.vm.confirmReviewComplete()
                     }
 
-                    // Finished: a status in place of the button, because there is nothing left to save.
+                    // Finished: settled recessed button state in place of the action button.
                     Rectangle {
                         objectName: "reviewCompleteStatus"
                         anchors.fill: parent
                         visible: root.vm.reviewState === "complete"
                         radius: Theme.rMd
-                        color: Theme.successSubtle
+                        color: "#E8ECEF"
                         border.width: 1
-                        border.color: Theme.success
+                        border.color: "#D3D8DF"
                         Accessible.role: Accessible.StaticText
                         Accessible.name: reviewCompleteText.text
+
+                        // Subtle inner top bevel to read as a pressed, locked state.
+                        Rectangle {
+                            anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.margins: 1
+                            height: 1
+                            radius: Theme.rMd
+                            color: Qt.rgba(15 / 255, 23 / 255, 42 / 255, 0.06)
+                        }
 
                         Row {
                             anchors.centerIn: parent
                             spacing: Theme.sp2
-                            Icon {
+                            Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "check"
-                                size: 16
+                                width: 16
+                                height: 16
+                                radius: 8
                                 color: Theme.success
+                                Icon {
+                                    anchors.centerIn: parent
+                                    name: "check"
+                                    size: 10
+                                    color: Theme.textOnPrimary
+                                }
                             }
                             Text {
                                 id: reviewCompleteText
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Review complete")
-                                color: Theme.success
+                                color: Theme.textPrimary
                                 font.family: Theme.fontFamily
                                 font.pixelSize: Theme.fsControl
                                 font.weight: Theme.weightSemibold
@@ -707,15 +726,26 @@ Item {
                         }
                     }
                 }
-                Text {
+                RowLayout {
                     width: parent.width
-                    visible: text !== ""
-                    wrapMode: Text.WordWrap
-                    text: root.vm.publishErrorText === "" ? "" : qsTr("Review was not completed: %1").arg(root.vm.publishErrorText)
-                    textFormat: Text.PlainText
-                    color: Theme.danger
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
+                    visible: root.vm.publishErrorText !== ""
+                    spacing: 6
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.danger
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: root.vm.publishErrorText === "" ? "" : qsTr("Review was not completed: %1").arg(root.vm.publishErrorText)
+                        textFormat: Text.PlainText
+                        color: Theme.textPrimary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
                 }
                 Text {
                     width: parent.width

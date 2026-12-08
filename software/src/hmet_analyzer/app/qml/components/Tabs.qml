@@ -90,7 +90,7 @@ Item {
                         visible: root.countOf(tab.modelData) !== ""
                         width: Math.max(18, countText.implicitWidth + 10)
                         height: 18
-                        radius: 9
+                        radius: height / 2
                         y: 1
                         color: tab.isCurrent ? Theme.primarySubtle : Theme.bgSubtle
                         Text {
@@ -118,7 +118,14 @@ Item {
         color: Theme.borderDefault
     }
 
-    // A6 single underline: slides and resizes to the active tab.
+    // A6 single underline: leading edge first, trailing edge follows (no thinning on 2 px).
+    SelectionTrack {
+        id: underline
+        key: root.currentIndex
+        animate: root.cur !== null
+        targetStart: root.cur ? root.cur.x : 0
+        targetEnd: root.cur ? root.cur.x + root.cur.width : 0
+    }
     Rectangle {
         id: indicator
         y: root.tabHeight - 1
@@ -126,16 +133,8 @@ Item {
         radius: 1
         color: Theme.primary
         visible: root.cur !== null
-        x: root.cur ? root.cur.x : 0
-        width: root.cur ? root.cur.width : 0
-        Behavior on x {
-            enabled: indicator.visible
-            NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
-        }
-        Behavior on width {
-            enabled: indicator.visible
-            NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
-        }
+        x: underline.start
+        width: underline.length
     }
 
     FocusRing {

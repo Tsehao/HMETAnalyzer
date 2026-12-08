@@ -46,7 +46,7 @@ Item {
         y: 0
         width: 36
         height: 20
-        radius: 10
+        radius: height / 2
         color: root.checked ? (root.hot ? Theme.primaryHover : Theme.primary)
             : (root.hot ? Theme.textMuted : Theme.borderStrong)
         // B4 track colour crossfade
@@ -61,7 +61,7 @@ Item {
             id: knob
             width: 16
             height: 16
-            radius: 8
+            radius: height / 2
             y: 2
             // B4 knob slide
             x: root.checked ? track.width - width - 2 : 2

@@ -461,7 +461,7 @@ Item {
                                             anchors.bottom: parent.bottom
                                             width: Math.min(54, Math.max(18, parent.width * 0.56))
                                             height: Math.max(6, Math.round((parent.height - 4) * Math.max(0.05, Math.min(1.0, Number(barCol.modelData.ratio || 0)))))
-                                            radius: 4
+                                            radius: Theme.rXs
                                             color: barCol.hovered ? Theme.primaryHover : Theme.primary
                                             opacity: barCol.hovered ? 1.0 : 0.85
 

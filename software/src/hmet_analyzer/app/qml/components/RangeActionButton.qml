@@ -1,7 +1,7 @@
 import QtQuick
 import Theme
 
-// Accent block with a small number setting above its action:
+// Neutral block (white, outlined like a secondary button) with a small number setting above its action:
 //   [  -  | ±0.05 |  +  ]
 //   [       action      ]
 // With horizontal: true it is one 30 px row instead: [ action | - ±0.05 + ].
@@ -39,8 +39,8 @@ Rectangle {
 
     readonly property bool editing: field.activeFocus
     readonly property color ink: Theme.textPrimary
-    readonly property color lineColor: "#E5E7EB"
-    readonly property int lineWidth: 2
+    readonly property color lineColor: Theme.borderDefault
+    readonly property int lineWidth: 1
 
     signal valueModified(real value)
     signal clicked()
@@ -70,7 +70,10 @@ Rectangle {
     implicitWidth: 176
     implicitHeight: horizontal ? 30 : 60
     radius: Theme.rSm
-    color: Theme.dataSaccade
+    // Neutral fill: the warning meaning lives in the caption, not in a data colour.
+    color: Theme.bgSurface
+    border.width: 1
+    border.color: Theme.borderDefault
 
     // One cell of the block. The outer corners follow the block's radius.
     component Zone: Item {
@@ -172,7 +175,7 @@ Rectangle {
         x: 8
         y: Math.round((rangeRow.height - height) / 2)
         text: root.caption
-        color: "#F3F4F6"
+        color: Theme.textMuted
         font.family: Theme.fontFamily
         font.pixelSize: 10
         font.weight: Theme.weightSemibold

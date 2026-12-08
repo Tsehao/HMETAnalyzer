@@ -73,7 +73,7 @@ Rectangle {
             id: box
             width: 18
             height: 18
-            radius: 5
+            radius: Theme.rXs
             y: 1
             color: root.checked ? Theme.primary : Theme.bgSurface
             border.width: 1.5

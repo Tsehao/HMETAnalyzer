@@ -60,9 +60,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: 24
             height: 24
-            radius: 12
-            color: root.done ? Theme.success : (root.expanded ? Theme.primary : Theme.bgSubtle)
-            border.width: root.done || root.expanded ? 0 : 1
+            radius: height / 2
+            color: root.done ? Theme.primarySubtle : (root.expanded ? Theme.primary : Theme.bgSubtle)
+            border.width: root.expanded ? 0 : 1
             border.color: Theme.borderDefault
             Behavior on color { ColorAnimation { duration: Theme.dur(Theme.motion.base) } }
 
@@ -70,7 +70,7 @@ Item {
                 anchors.centerIn: parent
                 visible: !root.done
                 text: root.number
-                color: root.expanded ? "#FFFFFF" : (root.locked ? Theme.textMuted : Theme.textSecondary)
+                color: root.expanded ? "#FFFFFF" : (root.locked ? Theme.textDisabled : Theme.textSecondary)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsLabel
                 font.weight: Font.DemiBold
@@ -80,7 +80,7 @@ Item {
                 visible: root.done
                 name: "check"
                 size: 14
-                color: "#FFFFFF"
+                color: Theme.textSecondary
             }
         }
 
@@ -94,7 +94,7 @@ Item {
                 width: parent.width
                 text: root.title
                 elide: Text.ElideRight
-                color: root.locked ? Theme.textMuted : (root.expanded ? Theme.primary : Theme.textPrimary)
+                color: root.locked ? Theme.textDisabled : (root.expanded ? Theme.primary : Theme.textPrimary)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsLabel
                 font.weight: Font.DemiBold
@@ -142,7 +142,6 @@ Item {
         clip: root._animating || !root.expanded
         height: root.expanded ? body.implicitHeight + 2 * Theme.sp3 : 0
         visible: height > 0
-        opacity: root.expanded ? 1 : 0
 
         Behavior on height {
             enabled: root._animating
@@ -152,8 +151,11 @@ Item {
                 easing.bezierCurve: Theme.easing.standard
             }
         }
-        Behavior on opacity {
-            NumberAnimation { duration: Theme.dur(Theme.motion.base) }
+        // M10: the step body fades in once the height is half open and out early on close.
+        ContentReveal {
+            target: body
+            shown: root.expanded
+            duration: Theme.motion.page
         }
 
         Column {

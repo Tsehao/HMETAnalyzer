@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Theme
 import components
 
@@ -8,6 +9,11 @@ Rectangle {
     id: root
 
     required property var vm
+    // Wizard and saved custom devices (CustomImportViewModel); null in tests without it.
+    readonly property var customVm: root.vm.customImport !== undefined ? root.vm.customImport : null
+    readonly property bool customSelected: root.vm.adapterId.indexOf("custom_") === 0
+    property string _menuDeviceId: ""
+    property string _menuDeviceName: ""
 
     color: "#DCE0E6"
 
@@ -119,6 +125,163 @@ Rectangle {
                         checked: root.vm.adapterId === "auto"
                         onClicked: root.vm.adapterId = "auto"
                     }
+
+                    // Saved custom devices (X1): Custom badge and a more menu.
+                    Repeater {
+                        model: root.customVm ? root.customVm.devices : []
+                        delegate: RadioCard {
+                            id: customCard
+                            required property var modelData
+                            Layout.fillWidth: true
+                            title: modelData.name
+                            description: modelData.detail
+                            checked: root.vm.adapterId === modelData.id
+                            onClicked: root.vm.adapterId = modelData.id
+
+                            Row {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 8
+                                anchors.top: parent.top
+                                anchors.topMargin: 8
+                                spacing: 4
+                                Badge {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Custom")
+                                    tone: "warning"
+                                }
+                                IconButton {
+                                    id: moreButton
+                                    size: 24
+                                    icon: "more"
+                                    tooltip: qsTr("Device options")
+                                    onClicked: {
+                                        root._menuDeviceId = customCard.modelData.id
+                                        root._menuDeviceName = customCard.modelData.name
+                                        deviceMenu.open()
+                                    }
+                                    Popover {
+                                        id: deviceMenu
+                                        align: "right"
+                                        width: 180
+                                        Column {
+                                            width: parent.width
+                                            Repeater {
+                                                model: [
+                                                    { key: "rename", text: qsTr("Rename…"), icon: "edit", danger: false },
+                                                    { key: "edit", text: qsTr("Edit mapping…"), icon: "sliders", danger: false },
+                                                    { key: "remove", text: qsTr("Remove device"), icon: "trash", danger: true }
+                                                ]
+                                                delegate: Rectangle {
+                                                    required property var modelData
+                                                    width: parent.width
+                                                    height: 32
+                                                    radius: Theme.rSm
+                                                    color: menuHover.hovered ? Theme.bgHover : "transparent"
+                                                    HoverHandler { id: menuHover }
+                                                    TapHandler {
+                                                        onTapped: {
+                                                            deviceMenu.close()
+                                                            root._deviceAction(modelData.key)
+                                                        }
+                                                    }
+                                                    Row {
+                                                        x: 10
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        spacing: 8
+                                                        Icon {
+                                                            name: modelData.icon
+                                                            size: 14
+                                                            color: modelData.danger ? Theme.danger : Theme.textSecondary
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                        }
+                                                        Text {
+                                                            text: modelData.text
+                                                            color: Theme.textPrimary
+                                                            font.family: Theme.fontFamily
+                                                            font.pixelSize: Theme.fsControl
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Entry to the custom import wizard.
+                    Rectangle {
+                        id: addCard
+                        visible: root.customVm !== null && !root.vm.isEditMode
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 58
+                        radius: Theme.rMd
+                        color: addHover.hovered ? Theme.bgHover : "transparent"
+                        // Dashed outline (mockup .add-card).
+                        Shape {
+                            anchors.fill: parent
+                            ShapePath {
+                                strokeColor: Theme.borderStrong
+                                strokeWidth: 1
+                                strokeStyle: ShapePath.DashLine
+                                dashPattern: [4, 3]
+                                fillColor: "transparent"
+                                PathRectangle { x: 0.5; y: 0.5; width: addCard.width - 1; height: addCard.height - 1; radius: Theme.rMd }
+                            }
+                        }
+                        HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.customVm.start() }
+                        Row {
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+                            Rectangle {
+                                width: 28; height: 28; radius: 8
+                                color: Theme.bgSubtle
+                                anchors.verticalCenter: parent.verticalCenter
+                                Icon { anchors.centerIn: parent; name: "plus"; size: 16; color: Theme.textSecondary }
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text {
+                                    text: qsTr("Add unsupported data")
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fsLabel
+                                    font.weight: Theme.weightSemibold
+                                }
+                                Text {
+                                    text: qsTr("Set up import for another eye tracker")
+                                    color: Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fsCaption
+                                }
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    visible: root.customSelected
+                    width: parent.width
+                    spacing: 6
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 2
+                        name: "alert"
+                        size: 13
+                        color: Theme.warning
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: qsTr("Custom devices are not officially supported. Check converted data before analysis.")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: Theme.fsCaption
+                    }
                 }
                 Text {
                     visible: root.vm.adapterId === "auto"
@@ -220,14 +383,25 @@ Rectangle {
                 }
             }
 
-            Text {
+            RowLayout {
                 visible: root.vm.validationText !== ""
                 width: parent.width
-                wrapMode: Text.WordWrap
-                text: root.vm.validationText
-                color: Theme.danger
-                font.family: Theme.fontFamily
-                font.pixelSize: Theme.fsCaption
+                spacing: 6
+                Icon {
+                    Layout.alignment: Qt.AlignTop
+                    Layout.topMargin: 2
+                    name: "alert"
+                    size: 13
+                    color: Theme.danger
+                }
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: root.vm.validationText
+                    color: Theme.textPrimary
+                    font.family: Theme.fontFamily
+                    font.pixelSize: Theme.fsCaption
+                }
             }
 
             Rectangle { width: parent.width; height: 1; color: Theme.borderDefault }
@@ -248,5 +422,80 @@ Rectangle {
                 }
             }
         }
+    }
+
+    function _deviceAction(key) {
+        if (!root.customVm || root._menuDeviceId === "")
+            return
+        if (key === "rename") {
+            renameInput.text = root._menuDeviceName
+            renameDialog.open()
+        } else if (key === "edit") {
+            root.customVm.editDevice(root._menuDeviceId)
+        } else if (key === "remove") {
+            removeDialog.open()
+        }
+    }
+
+    CustomImportDialog {
+        vm: root.customVm
+    }
+
+    Dialog {
+        id: renameDialog
+        title: qsTr("Rename device")
+        dialogWidth: 440
+        onAccepted: root.customVm.renameDevice(root._menuDeviceId, renameInput.text)
+        Input {
+            id: renameInput
+            width: parent.width
+            placeholderText: qsTr("Device name")
+            onAccepted: if (renameInput.text.trim() !== "") renameDialog.accept()
+        }
+        footerContent: [
+            Button {
+                text: qsTr("Cancel")
+                variant: "secondary"
+                size: "sm"
+                onClicked: renameDialog.close()
+            },
+            Button {
+                text: qsTr("Rename")
+                variant: "primary"
+                size: "sm"
+                enabled: renameInput.text.trim() !== ""
+                onClicked: renameDialog.accept()
+            }
+        ]
+    }
+
+    Dialog {
+        id: removeDialog
+        title: qsTr("Remove “%1”?").arg(root._menuDeviceName)
+        dialogWidth: 480
+        onAccepted: root.customVm.removeDevice(root._menuDeviceId)
+        Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            text: qsTr("The device is no longer offered when you create a project, and projects that use it cannot import new recordings with it. Recordings already imported stay as they are. The rule file is moved to the deleted folder inside the custom device folder, so it can be restored by hand.")
+            color: Theme.textSecondary
+            font.family: Theme.fontFamily
+            font.pixelSize: Theme.fsBody
+            lineHeight: Theme.lhNormal
+        }
+        footerContent: [
+            Button {
+                text: qsTr("Cancel")
+                variant: "secondary"
+                size: "sm"
+                onClicked: removeDialog.close()
+            },
+            Button {
+                text: qsTr("Remove device")
+                variant: "danger"
+                size: "sm"
+                onClicked: removeDialog.accept()
+            }
+        ]
     }
 }

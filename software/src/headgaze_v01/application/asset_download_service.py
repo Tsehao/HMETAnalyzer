@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 _CHUNK_BYTES = 64 * 1024
 _PROGRESS_INTERVAL_SEC = 0.15
-_USER_AGENT = "HMETAnalyzer/0.1.7-beta"
+_USER_AGENT = "HMETAnalyzer/0.2.0-beta"
 # How often a cancel is checked while waiting for the network.
 _CANCEL_POLL_SEC = 0.1
 _READ_QUEUE_CHUNKS = 16
@@ -58,6 +58,8 @@ ALLOWED_DOWNLOAD_HOSTS: frozenset[str] = frozenset(
         "download.pytorch.org",
         "huggingface.co",
         "hf.co",
+        "modelscope.cn",
+        "www.modelscope.cn",
     }
 )
 
@@ -65,6 +67,7 @@ ALLOWED_DOWNLOAD_HOST_SUFFIXES: tuple[str, ...] = (
     ".cdn.hf.co",
     ".xethub.hf.co",
     ".githubusercontent.com",
+    ".modelscope.cn",
 )
 
 

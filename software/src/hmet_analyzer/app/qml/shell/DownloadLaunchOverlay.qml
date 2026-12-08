@@ -95,7 +95,7 @@ Item {
         visible: false
         height: 34
         width: row.implicitWidth + 28
-        radius: 17
+        radius: height / 2
         color: Theme.primary
 
         Row {

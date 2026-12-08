@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import QT_TRANSLATE_NOOP, Property, QCoreApplication, QObject, Signal, Slot
 
 from hmet_analyzer.app.qml.table_model import SimpleTableModel
 from hmet_analyzer.app.viewmodels._base import PageViewModel
@@ -19,6 +19,42 @@ def _val(item: Any, key: str, default: Any = None) -> Any:
     if isinstance(item, Mapping):
         return item.get(key, default)
     return getattr(item, key, default)
+
+
+_CONTEXT = "RecordingsViewModel"
+# Table headers: source strings, translated when the table reads them (see SimpleTableModel).
+_HEADERS = [
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "RECORDING"),
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "STATUS"),
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "ADAPTER"),
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "CREATED (UTC)"),
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "GAZE ROWS"),
+    QT_TRANSLATE_NOOP("RecordingsViewModel", "SCENE FRAMES"),
+]
+# Recording catalogue states; an unknown state is shown as stored.
+_STATUS_LABELS = {
+    "imported": QT_TRANSLATE_NOOP("RecordingsViewModel", "Imported"),
+    "ready": QT_TRANSLATE_NOOP("RecordingsViewModel", "Ready"),
+    "failed": QT_TRANSLATE_NOOP("RecordingsViewModel", "Failed"),
+    "incomplete": QT_TRANSLATE_NOOP("RecordingsViewModel", "Incomplete"),
+    "missing": QT_TRANSLATE_NOOP("RecordingsViewModel", "Missing"),
+}
+
+
+def _tr(text: str) -> str:
+    return QCoreApplication.translate(_CONTEXT, text)
+
+
+def _with_display_text(item: dict[str, Any]) -> dict[str, Any]:
+    """Fill the translated display fields of one row from its raw values."""
+    status = item["status_raw"]
+    item["status"] = _tr(_STATUS_LABELS[status.casefold()]) if status.casefold() in _STATUS_LABELS else status
+    item["gaze_rows"] = QCoreApplication.translate("RecordingsViewModel", "{count} rows").format(count=f"{item['gaze_rows_total']:,}")
+    frames = item["scene_frames_total"]
+    item["scene_frames"] = (
+        QCoreApplication.translate("RecordingsViewModel", "{count} frames").format(count=f"{int(frames):,}") if frames is not None else "—"
+    )
+    return item
 
 
 def _format_size(size_bytes: int) -> str:
@@ -55,11 +91,7 @@ class RecordingsViewModel(PageViewModel):
         self._trash_open = False
         self._trash_error = ""
         self._restoring_trash_id = ""
-        self._table_model = SimpleTableModel(
-            ["RECORDING", "STATUS", "ADAPTER", self.tr("CREATED (UTC)"), self.tr("GAZE ROWS"), self.tr("SCENE FRAMES")],
-            [],
-            self,
-        )
+        self._table_model = SimpleTableModel(_HEADERS, [], self, translation_context=_CONTEXT)
 
     # ------------------------------------------------------------------
     # Public methods matching RecordingsPage
@@ -68,21 +100,18 @@ class RecordingsViewModel(PageViewModel):
         items: list[dict[str, Any]] = []
         for r in sort_recordings(recordings):
             rec_id = str(_val(r, "recording_id") or "")
-            gaze_rows = int(_val(r, "gaze_rows_total") or 0)
-            scene_frames = _val(r, "scene_frames_total", None)
-            frames_str = (
-                f"{int(scene_frames):,} frames" if scene_frames is not None else "N/A"
-            )
             items.append(
-                {
-                    "recording_id": rec_id,
-                    "name": recording_display_name(r),
-                    "status": str(_val(r, "status") or "—"),
-                    "adapter_id": str(_val(r, "adapter_id") or "—"),
-                    "created_at_utc": str(_val(r, "created_at_utc") or "—"),
-                    "gaze_rows": f"{gaze_rows:,} rows",
-                    "scene_frames": frames_str,
-                }
+                _with_display_text(
+                    {
+                        "recording_id": rec_id,
+                        "name": recording_display_name(r),
+                        "status_raw": str(_val(r, "status") or "—"),
+                        "adapter_id": str(_val(r, "adapter_id") or "—"),
+                        "created_at_utc": str(_val(r, "created_at_utc") or "—"),
+                        "gaze_rows_total": int(_val(r, "gaze_rows_total") or 0),
+                        "scene_frames_total": _val(r, "scene_frames_total", None),
+                    }
+                )
             )
         self._recordings = items
         self._apply_filter()
@@ -111,6 +140,12 @@ class RecordingsViewModel(PageViewModel):
         self._restoring_trash_id = str(trash_id or "")
         self.trashChanged.emit()
 
+    def retranslate(self) -> None:
+        """Rebuild translated row text and headers after a language switch."""
+        self._recordings = [_with_display_text(item) for item in self._recordings]
+        self._table_model.refresh_headers()
+        self._apply_filter()
+
     def _apply_filter(self) -> None:
         q = self._filter_text.strip().lower()
         if q:
@@ -121,6 +156,7 @@ class RecordingsViewModel(PageViewModel):
                 or q in r["recording_id"].lower()
                 or q in r["adapter_id"].lower()
                 or q in r["status"].lower()
+                or q in r["status_raw"].lower()
             ]
         else:
             self._filtered = list(self._recordings)

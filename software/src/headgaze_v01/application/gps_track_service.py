@@ -28,12 +28,22 @@ from headgaze_v01.api.contracts import (
     GpsTrackResponse,
 )
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
+from headgaze_v01.application.stream_bindings import STREAM_GPS, resolve_stream
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
+
+# Why there is no GPS file to read, by stream status.
+_NO_GPS_MESSAGES = {
+    "missing": "No gps.csv snapshot exists for recording '{recording_id}'.",
+    "detached": "GPS is unbound for recording '{recording_id}'.",
+    "broken": "The GPS file '{file_name}' bound to recording '{recording_id}' is missing or has changed.",
+}
 
 # Alignment quality values reported in GpsTrackResponse.alignment_quality.
 GPS_ALIGNMENT_CLOCK_SYNC_VERIFIED = "clock_sync_verified"
 GPS_ALIGNMENT_UTC_MISMATCH = "utc_mismatch"
 GPS_ALIGNMENT_FAILED = "failed"
+# A bound file whose times the user placed on the recording (stream binding).
+GPS_ALIGNMENT_USER_BINDING = "user_binding"
 
 # GPS utc_timestamp_ms is second-quantized and the monotonic columns have
 # their own jitter, so the cross-check compares the two clocks at a coarse
@@ -146,12 +156,17 @@ class GpsTrackService:
             request.project_id, request.recording_id
         )
         source_dir = recording_dir / "source"
-        gps_path = source_dir / "gps.csv"
-        if not gps_path.is_file():
+        stream = resolve_stream(recording_dir, STREAM_GPS)
+        if not stream.usable or stream.path is None:
             raise HeadGazeError(
                 ErrorCode.SOURCE_NOT_FOUND,
-                f"No gps.csv snapshot exists for recording '{request.recording_id}'.",
+                _NO_GPS_MESSAGES.get(stream.status, _NO_GPS_MESSAGES["missing"]).format(
+                    recording_id=request.recording_id, file_name=stream.file_name or ""
+                ),
             )
+        if stream.standard_path is not None:
+            return self._get_standard_track(stream.standard_path)
+        gps_path = stream.path
         header, raw_rows = self._read_gps_csv(gps_path)
         header_set = {col.strip() for col in header}
         if {"Elapsed_Ms", "Latitude", "Longitude"} <= header_set and "timestamp_monotonic_ns" not in header_set:
@@ -230,6 +245,48 @@ class GpsTrackService:
             alignment_quality=quality,
             clock_offset_ns=offset_ns,
             origin_ns=origin_ns,
+            skipped_rows=skipped,
+        )
+
+    def _get_standard_track(self, path: Path) -> GpsTrackResponse:
+        """A bound GPS file already converted to standard columns and recording time."""
+        rows = self._read_csv_rows(path)
+        points: list[GpsTrackPointDTO] = []
+        skipped = 0
+        for raw in rows:
+            t_session_us = _parse_int(raw.get("t_session_us"))
+            t_source_ns = _parse_int(raw.get("t_source_ns"))
+            latitude = _parse_float(raw.get("latitude_deg"))
+            longitude = _parse_float(raw.get("longitude_deg"))
+            if t_session_us is None or t_source_ns is None or latitude is None or longitude is None:
+                skipped += 1
+                continue
+            points.append(
+                GpsTrackPointDTO(
+                    t_session_us=t_session_us,
+                    timestamp_monotonic_ns=t_source_ns,
+                    latitude=latitude,
+                    longitude=longitude,
+                    altitude_m=_parse_float(raw.get("altitude_m")),
+                    accuracy_m=_parse_float(raw.get("accuracy_m")),
+                    speed_mps=_parse_float(raw.get("speed_mps")),
+                    bearing_deg=_parse_float(raw.get("bearing_deg")),
+                )
+            )
+        if not points:
+            return GpsTrackResponse(
+                points=[],
+                point_count=0,
+                aligned=False,
+                alignment_quality=GPS_ALIGNMENT_FAILED,
+                failure_reason="The bound GPS file has no rows placed on the recording time.",
+                skipped_rows=skipped,
+            )
+        return GpsTrackResponse(
+            points=points,
+            point_count=len(points),
+            aligned=True,
+            alignment_quality=GPS_ALIGNMENT_USER_BINDING,
             skipped_rows=skipped,
         )
 

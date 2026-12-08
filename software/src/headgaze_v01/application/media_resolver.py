@@ -164,11 +164,32 @@ def iter_external_video_candidates(
     Matching is extension-case-insensitive across common video extensions.
     Working symlinks are returned without an identity-validation prerequisite.
     A video the user chose for this recording wins and is the only candidate,
-    even when the name search is turned off.
+    even when the name search is turned off. A stream binding comes first: a
+    bound video is the only candidate, and an unbound stream, or a bound video
+    that is missing or has changed, has none.
     """
+    # Imported here: stream_bindings imports this module.
+    from headgaze_v01.application.stream_bindings import (
+        STREAM_EXTERNAL_VIDEO,
+        load_stream_bindings,
+        resolve_stream,
+    )
+
+    bindings = load_stream_bindings(recording_dir)
+    if STREAM_EXTERNAL_VIDEO in bindings.bindings:
+        stream = resolve_stream(recording_dir, STREAM_EXTERNAL_VIDEO, bindings=bindings)
+        return (stream.path,) if stream.status == "bound" and stream.path is not None else ()
     linked = linked_external_video(recording_dir)
     if linked is not None:
         return (linked,)
+    return tuple(match.path for match in _iter_candidate_matches(recording_dir, stems))
+
+
+def named_external_video_candidates(
+    recording_dir: Path | None,
+    stems: tuple[str, ...] | None = None,
+) -> tuple[Path, ...]:
+    """Candidates found by file name only, ignoring any hand-picked video."""
     return tuple(match.path for match in _iter_candidate_matches(recording_dir, stems))
 
 

@@ -9,6 +9,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from hmet_analyzer.app.qml.table_model import SimpleTableModel
 from hmet_analyzer.app.viewmodels._base import PageViewModel
+from hmet_analyzer.app.viewmodels._device_names import device_name
 from hmet_analyzer.app.viewmodels._data_manager import data_manager_requests
 from hmet_analyzer.app.viewmodels._local_time import local_time_text
 from hmet_analyzer.app.viewmodels._guide_context import guide_context
@@ -39,6 +40,43 @@ _MAPPING_LABELS = {"mapped": QT_TRANSLATE_NOOP("OverviewViewModel", "Mapped"), "
 _EPOCH_LABELS = {"draft": QT_TRANSLATE_NOOP("OverviewViewModel", "Draft"), "needs_review": QT_TRANSLATE_NOOP("OverviewViewModel", "Review"), "finalized": QT_TRANSLATE_NOOP("OverviewViewModel", "Finalized")}
 _ACTIVITY_LABELS = {"import": QT_TRANSLATE_NOOP("OverviewViewModel", "Imported"), "events": QT_TRANSLATE_NOOP("OverviewViewModel", "Events detected"), "aoi": QT_TRANSLATE_NOOP("OverviewViewModel", "AOI mapping published")}
 _EPOCH_ACTIVITY = {"draft": QT_TRANSLATE_NOOP("OverviewViewModel", "Epochs saved"), "needs_review": QT_TRANSLATE_NOOP("OverviewViewModel", "Epochs need review"), "finalized": QT_TRANSLATE_NOOP("OverviewViewModel", "Epochs finalized")}
+
+
+# Pipeline table headers: source strings, translated when the table reads them.
+_PIPELINE_HEADERS = [
+    QT_TRANSLATE_NOOP("OverviewViewModel", "RECORDING"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "DURATION"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "EVENTS"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "AOI"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "EPOCH"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "GPS DATA"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "IMU DATA"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "EXTERNAL EVENTS"),
+    QT_TRANSLATE_NOOP("OverviewViewModel", "EXTERNAL VIDEO"),
+]
+# The stream columns come after the five pipeline columns; QML draws them itself.
+STREAM_COLUMN_OFFSET = 5
+# Stage words a lightweight row may carry as plain text; others are shown as stored.
+_STAGE_WORDS = {
+    "completed": QT_TRANSLATE_NOOP("OverviewViewModel", "Completed"),
+    "done": QT_TRANSLATE_NOOP("OverviewViewModel", "Done"),
+    "ready": QT_TRANSLATE_NOOP("OverviewViewModel", "Ready"),
+    "pending": QT_TRANSLATE_NOOP("OverviewViewModel", "Pending"),
+    "attention": QT_TRANSLATE_NOOP("OverviewViewModel", "Needs attention"),
+    "published": QT_TRANSLATE_NOOP("OverviewViewModel", "Published"),
+    "mapped": QT_TRANSLATE_NOOP("OverviewViewModel", "Mapped"),
+    "draft": QT_TRANSLATE_NOOP("OverviewViewModel", "Draft"),
+    "finalized": QT_TRANSLATE_NOOP("OverviewViewModel", "Finalized"),
+    "failed": QT_TRANSLATE_NOOP("OverviewViewModel", "Failed"),
+}
+
+
+def _stage_word(text: str) -> str:
+    """Translate a plain stage word; 'none' and unknown words keep a neutral form."""
+    key = str(text or "").strip().casefold()
+    if key in ("", "none"):
+        return "—"
+    return QCoreApplication.translate("OverviewViewModel", _STAGE_WORDS[key]) if key in _STAGE_WORDS else str(text)
 
 
 _ARTIFACT_KIND_LABELS = {
@@ -160,7 +198,37 @@ def _pipeline_cells(item: Any, known: dict[str, Any] | None) -> dict[str, Any]:
         "events_ready": any(word in events.lower() for word in ("done", "ready", "completed")),
         "aoi_ready": any(word in aoi.lower() for word in ("done", "completed")),
         "epoch_ready": any(word in epoch.lower() for word in ("done", "final")),
+    } | {
+        # Display text last, so the readiness checks above still see the stored words.
+        "events": _stage_word(events),
+        "aoi": _stage_word(aoi),
+        "epoch": _stage_word(epoch),
     }
+
+
+# Optional data streams, in the order the overview shows them.
+STREAM_ROLES = ("gps", "imu", "markers", "external_video")
+
+
+def _stream_cells(item: Any, known: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """One cell per optional stream from the Summary read model, else the last known cells."""
+    pairs = _val(item, "streams")
+    if not pairs:
+        return known
+    statuses = dict(pairs)
+    files = dict(_val(item, "stream_files") or ())
+    stale = set(_val(item, "stale_streams") or ())
+    return [
+        {
+            "role": role,
+            "status": str(statuses.get(role) or "missing"),
+            "fileName": str(files.get(role) or ""),
+            "stale": role in stale,
+            # Gaze and scene video are not streams; every stream can be unbound.
+            "canUnbind": statuses.get(role) in ("native", "bound", "broken"),
+        }
+        for role in STREAM_ROLES
+    ]
 
 
 def _quality_percent(item: Any, fallback: float | None) -> float | None:
@@ -206,6 +274,7 @@ class OverviewViewModel(PageViewModel):
     activityChanged = Signal()
     managerChanged = Signal()
     lineageGraphChanged = Signal()
+    streamBindingChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -224,10 +293,13 @@ class OverviewViewModel(PageViewModel):
         self._quality_average = -1.0
         self._quality_by_recording: dict[str, float | None] = {}
         self._pipeline_by_recording: dict[str, dict[str, Any]] = {}
+        self._streams_by_recording: dict[str, list[dict[str, Any]]] = {}
+        self._stream_rows: list[dict[str, Any]] = []
         self._project_id = ""
+        self._stream_binding: QObject | None = None
         self._recent_activity: list[dict[str, str]] = []
         self._pipeline_model = SimpleTableModel(
-            ["RECORDING", "DURATION", "EVENTS", "AOI", "EPOCH"], [], self
+            _PIPELINE_HEADERS, [], self, translation_context="OverviewViewModel"
         )
         # Data-management panel state (see the "Data-management panel" section).
         self._manager_open = False
@@ -276,7 +348,7 @@ class OverviewViewModel(PageViewModel):
         device = _val(project, "adapter_id") or _val(project, "device")
         source = _val(project, "source_parent")
         if device:
-            self._device_name = _DEVICE_NAMES.get(str(device).casefold(), str(device))
+            self._device_name = device_name(str(device).casefold(), _DEVICE_NAMES, str(device))
         elif not same_project:
             self._device_name = "—"
         if source:
@@ -317,6 +389,8 @@ class OverviewViewModel(PageViewModel):
         aoi_ready = 0
         ep_ready = 0
         pipeline: dict[str, dict[str, Any]] = {}
+        stream_rows: list[dict[str, Any]] = []
+        streams_by_recording: dict[str, list[dict[str, Any]]] = {}
         manager_recordings: list[dict[str, str]] = []
         devices: set[str] = set()
         for r in recs:
@@ -324,11 +398,19 @@ class OverviewViewModel(PageViewModel):
             recording_id = str(_val(r, "recording_id") or name)
             cells = _pipeline_cells(r, self._pipeline_by_recording.get(recording_id))
             pipeline[recording_id] = cells
+            stream_cells = _stream_cells(r, self._streams_by_recording.get(recording_id))
+            if stream_cells is not None:
+                streams_by_recording[recording_id] = stream_cells
+            stream_rows.append({"recordingId": recording_id, "name": name, "streams": stream_cells or []})
             manager_recordings.append({"recordingId": recording_id, "label": name})
             ev_ready += int(cells["events_ready"])
             aoi_ready += int(cells["aoi_ready"])
             ep_ready += int(cells["epoch_ready"])
-            rows.append([name, cells["duration"], cells["events"], cells["aoi"], cells["epoch"]])
+            rows.append(
+                [name, cells["duration"], cells["events"], cells["aoi"], cells["epoch"]]
+                + [cell["fileName"] or "—" for cell in (stream_cells or [])]
+                + ["—"] * (len(STREAM_ROLES) - len(stream_cells or []))
+            )
             adapter_id = str(_val(r, "adapter_id") or "").strip()
             if adapter_id:
                 devices.add(adapter_id)
@@ -351,12 +433,18 @@ class OverviewViewModel(PageViewModel):
         self._epochs_labelled_count = ep_ready
         self._quality_by_recording = quality
         self._pipeline_by_recording = pipeline
+        self._streams_by_recording = streams_by_recording
+        self._stream_rows = stream_rows
+        if self._stream_binding is not None:
+            self._stream_binding.set_context(
+                self._project_id, [(row["recordingId"], row["name"]) for row in stream_rows]
+            )
         if devices:
-            names = sorted(_DEVICE_NAMES.get(item.casefold(), item) for item in devices)
-            device_name = names[0] if len(names) == 1 else " / ".join(names)
-            if device_name != self._device_name:
-                self._device_name = device_name
-                self._project_subtitle = self.tr("Project data overview · {device_name}").format(device_name=device_name)
+            names = sorted(device_name(item.casefold(), _DEVICE_NAMES, item) for item in devices)
+            shown = names[0] if len(names) == 1 else " / ".join(names)
+            if shown != self._device_name:
+                self._device_name = shown
+                self._project_subtitle = self.tr("Project data overview · {device_name}").format(device_name=shown)
                 self.projectChanged.emit()
         self._quality_bars = bars
         self._quality_rows = quality_rows
@@ -557,6 +645,7 @@ class OverviewViewModel(PageViewModel):
 
     def retranslate(self) -> None:
         """Rebuild the panel's translated labels after a language switch."""
+        self._pipeline_model.refresh_headers()
         checked = {row["artifactId"] for row in self._manager_artifact_rows if row["checked"]}
         self._manager_source_rows = self._build_source_rows()
         self._manager_artifact_rows = self._build_artifact_rows(checked)
@@ -1071,11 +1160,38 @@ class OverviewViewModel(PageViewModel):
                 edges.append({"fromId": p_id, "toId": n["id"]})
                 nodes.append(n)
 
+        self._mark_stream_results(nodes)
         # Strip internal helper keys before exposing to QML
         for n in nodes:
             n.pop("_tags", None)
             n.pop("_shortId", None)
         self._set_lineage_graph(nodes, edges)
+
+    def _mark_stream_results(self, nodes: list[dict[str, Any]]) -> None:
+        """Note on result cards which bound file they came from, or that it has changed since.
+
+        GPS Epochs come from the GPS file; the synced camera branches (gaze transfer) use
+        the IMU. Epochs made from external events carry no origin tag of their own, so
+        they get no note.
+        """
+        cells = {cell["role"]: cell for cell in self._streams_by_recording.get(self._manager_recording_id) or []}
+        gps, imu = cells.get("gps"), cells.get("imu")
+        for node in nodes:
+            synced_branch = node.get("nodeKind") == "source" and node.get("sourceId") != "original_scene"
+            if node.get("nodeKind") != "artifact" and not synced_branch:
+                continue
+            tags = node.get("_tags") or {}
+            stage = node.get("stageName")
+            notes: list[str] = []
+            if gps and stage == self.tr("Epochs") and tags.get("origin") == "gps_geofence":
+                if gps["stale"]:
+                    notes.append(self.tr("Out of date: GPS file changed"))
+                elif gps["status"] == "bound" and gps["fileName"]:
+                    notes.append(self.tr("From bound GPS file %1").replace("%1", gps["fileName"]))
+            if imu and imu["stale"] and synced_branch:
+                notes.append(self.tr("Out of date: IMU file changed"))
+            if notes:
+                node["meta"] = " · ".join([*notes, node["meta"]]) if node.get("meta") else " · ".join(notes)
 
     def _follow_summary_reload(self) -> None:
         """Any summary reload (after a run or a delete) re-reads an open panel."""
@@ -1139,6 +1255,32 @@ class OverviewViewModel(PageViewModel):
     def epochsLabelledCount(self) -> int:
         return self._epochs_labelled_count
 
+    @Property("QVariantList", notify=recordingsChanged)
+    def recordingStreams(self) -> list[dict[str, Any]]:
+        """Per recording: GPS, IMU, markers and external video status cells."""
+        return self._stream_rows
+
+    def set_stream_binding(self, vm: QObject | None) -> None:
+        """Bind, unbind and batch dialogs for the stream columns (U2)."""
+        self._stream_binding = vm
+        if vm is not None:
+            vm.notice.connect(self._show_stream_notice)
+            vm.set_context(self._project_id, [(row["recordingId"], row["name"]) for row in self._stream_rows])
+        self.streamBindingChanged.emit()
+
+    def _show_stream_notice(self, text: str) -> None:
+        # Clear first so the same message twice still shows.
+        self.set_notice("")
+        self.set_notice(text)
+
+    @Property(QObject, notify=streamBindingChanged)
+    def streamBinding(self) -> QObject | None:
+        return self._stream_binding
+
+    @Property(int, constant=True)
+    def streamColumnOffset(self) -> int:
+        return STREAM_COLUMN_OFFSET
+
     @Property(QObject, notify=recordingsChanged)
     def pipelineTableModel(self) -> SimpleTableModel:
         return self._pipeline_model
@@ -1150,6 +1292,16 @@ class OverviewViewModel(PageViewModel):
     @Property("QVariantList", notify=recordingsChanged)
     def qualityRows(self) -> list[dict[str, Any]]:
         return self._quality_rows
+
+    @Property(float, constant=True)
+    def qualityGoodPercent(self) -> float:
+        """Valid-sample share at or above which a recording counts as good quality."""
+        return _QUALITY_GOOD_PERCENT
+
+    @Property(float, constant=True)
+    def qualityFairPercent(self) -> float:
+        """Valid-sample share below which a recording counts as poor quality."""
+        return _QUALITY_FAIR_PERCENT
 
     @Property(str, notify=recordingsChanged)
     def qualityAverageText(self) -> str:

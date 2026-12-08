@@ -77,7 +77,7 @@ Item {
             Layout.preferredWidth: 36
             Layout.preferredHeight: 36
             Layout.alignment: Qt.AlignVCenter
-            radius: 18
+            radius: height / 2
             color: playArea.containsMouse ? Theme.primaryHover : Theme.primary
             Behavior on color { ColorAnimation { duration: Theme.motion.fast } }
 

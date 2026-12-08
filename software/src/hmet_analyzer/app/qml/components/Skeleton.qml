@@ -31,7 +31,7 @@ Item {
             opacity: root.loaded ? 0 : 1
             // A8 crossfade out
             Behavior on opacity {
-                NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                NumberAnimation { duration: Theme.fade(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
             }
 
             Rectangle {
@@ -62,7 +62,7 @@ Item {
             visible: opacity > 0
             // A8 crossfade in
             Behavior on opacity {
-                NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                NumberAnimation { duration: Theme.fade(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
             }
         }
     ]

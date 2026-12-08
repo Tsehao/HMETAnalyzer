@@ -835,6 +835,26 @@ class ImportService:
                     else None
                 ),
             )
+            # 1c. Adapters that generate canonical files from a vendor export
+            # (custom import rules) write them here. The generated names are
+            # new, so the verbatim inventory and hash above are unchanged, and
+            # the files are staged like the projections above.
+            stage_canonical = getattr(adapter, "stage_canonical_files", None)
+            if callable(stage_canonical):
+                try:
+                    projection_warnings = [
+                        *projection_warnings,
+                        *stage_canonical(staging.source_dir),
+                    ]
+                except AdapterError as error:
+                    raise HeadGazeError(
+                        ErrorCode.SOURCE_SCHEMA_UNSUPPORTED,
+                        f"Custom import could not stage canonical files ({error.code}): {error.message}",
+                        suggested_action=(
+                            error.suggested_action
+                            or "Check the custom import rule against this recording."
+                        ),
+                    ) from error
             if relative_media_manifest is not None:
                 relative_media_manifest.files = list(relative_media_files.values())
                 self.store.write_json_atomic(
@@ -900,7 +920,7 @@ class ImportService:
                 )
 
             # Determine actual scene frame count from video_timestamp.csv
-            video_csv_path = staging.source_dir / "video_timestamp.csv"
+            video_csv_path = staging.source_dir / conversion_plan.video_timestamp_file
             scene_frames_total: Optional[int] = None
             frame_index_base = 0
             if video_csv_path.exists():

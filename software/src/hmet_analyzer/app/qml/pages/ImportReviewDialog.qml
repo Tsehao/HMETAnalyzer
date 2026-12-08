@@ -12,7 +12,7 @@ Rectangle {
 
     readonly property int colStatus: 92
     readonly property int colDevice: 108
-    readonly property int colOptional: 104
+    readonly property int colOptional: 150
     readonly property int colNote: 128
 
     color: Theme.bgCanvas
@@ -218,7 +218,7 @@ Rectangle {
                         HeaderCell { Layout.fillWidth: true; Layout.preferredWidth: 3; text: qsTr("Data group") }
                         HeaderCell { Layout.preferredWidth: root.colDevice; text: qsTr("Device") }
                         HeaderCell { Layout.fillWidth: true; Layout.preferredWidth: 4; text: qsTr("Required files") }
-                        HeaderCell { Layout.preferredWidth: root.colOptional; text: qsTr("Optional files") }
+                        HeaderCell { Layout.preferredWidth: root.colOptional; text: qsTr("Extra data") }
                         HeaderCell { Layout.preferredWidth: root.colNote; text: qsTr("Notes") }
                     }
                 }

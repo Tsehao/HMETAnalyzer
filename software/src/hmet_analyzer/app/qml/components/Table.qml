@@ -16,9 +16,15 @@ Item {
     property int sortOrder: Qt.AscendingOrder
     property int currentRow: -1
     property string emptyText: qsTr("No rows")
+    // Columns drawn by cellComponent instead of plain text. The loaded item gets cellRow,
+    // cellColumn and cellHovered, handles its own clicks, and these cells do not emit rowClicked.
+    property var customColumns: []
+    property Component cellComponent: null
     readonly property int headerHeight: 36
     readonly property int rowHeight: 40
     property int _hoverRow: -1
+    // Bumped on the model's headerDataChanged so header bindings re-read (language switch).
+    property int _headerRev: 0
 
     readonly property real _rawColumnsWidth: {
         const _cw = root.columnWidths
@@ -97,6 +103,17 @@ Item {
         return qsTr("Cols %1–%2 / %3").arg(firstCol).arg(lastCol).arg(n)
     }
 
+    // The first cell's text area of a row, in the table's own coordinates (a drawer title can
+    // start from it, audit item M6). null when the row is not fully in view, vertically, or when
+    // the first column is scrolled sideways.
+    function rowTextRect(row) {
+        if (row < 0 || row >= tv.rows || !tv.visible) return null
+        const top = tv.y + row * root.rowHeight - tv.contentY
+        if (top < tv.y - 0.5 || top + root.rowHeight > tv.y + tv.height + 0.5) return null
+        if (tv.contentX > 0.5) return null
+        return Qt.rect(Theme.sp3, top, Math.max(0, _colWidth(0) - 2 * Theme.sp3), root.rowHeight)
+    }
+
     onWidthChanged: {
         tv.forceLayout()
         _syncHScrollFromTable()
@@ -120,6 +137,9 @@ Item {
             tv.forceLayout()
             root._syncHScrollFromTable()
         }
+        function onHeaderDataChanged() {
+            root._headerRev += 1
+        }
     }
 
     // Header row, scrolled horizontally with the body.
@@ -133,6 +153,8 @@ Item {
 
         Rectangle {
             anchors.fill: parent
+            topLeftRadius: Theme.rSm
+            topRightRadius: Theme.rSm
             color: Theme.bgSubtle
         }
 
@@ -157,7 +179,8 @@ Item {
                         anchors.right: sortIcon.left
                         anchors.rightMargin: Theme.sp1
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.model ? root.model.headerData(headCell.index, Qt.Horizontal, Qt.DisplayRole) : ""
+                        // _headerRev makes the binding re-read the header when the model signals a change.
+                        text: root._headerRev >= 0 && root.model ? root.model.headerData(headCell.index, Qt.Horizontal, Qt.DisplayRole) : ""
                         elide: Text.ElideRight
                         color: headCell._active ? Theme.textPrimary : Theme.textSecondary
                         font.family: Theme.fontFamily
@@ -230,8 +253,8 @@ Item {
             width: 10
             contentItem: Rectangle {
                 implicitWidth: 6
-                radius: 3
-                color: vScroll.pressed ? "#64748B" : "#CBD5E1"
+                radius: width / 2
+                color: vScroll.pressed ? Theme.textMuted : Theme.borderStrong
             }
         }
 
@@ -252,11 +275,25 @@ Item {
 
             readonly property bool _selected: row === root.currentRow
             readonly property bool _numeric: root._isNumeric(display)
+            readonly property bool _custom: root.cellComponent !== null && root.customColumns.indexOf(column) >= 0
 
             color: _selected ? Theme.primarySubtle
-                 : (row === root._hoverRow ? Theme.bgHover : (row % 2 === 1 ? "#FAFBFC" : Theme.bgSurface))
+                 : (row === root._hoverRow ? Theme.bgHover : (row % 2 === 1 ? Theme.bgCanvas : Theme.bgSurface))
+
+            Loader {
+                anchors.fill: parent
+                anchors.rightMargin: cell.column === tv.columns - 1 ? root._vScrollPad : 0
+                active: cell._custom
+                sourceComponent: root.cellComponent
+                onLoaded: {
+                    item.cellRow = Qt.binding(() => cell.row)
+                    item.cellColumn = Qt.binding(() => cell.column)
+                    item.cellHovered = Qt.binding(() => cell.row === root._hoverRow)
+                }
+            }
 
             Text {
+                visible: !cell._custom
                 anchors.fill: parent
                 anchors.leftMargin: Theme.sp3
                 anchors.rightMargin: cell.column === tv.columns - 1 ? Theme.sp3 + root._vScrollPad : Theme.sp3
@@ -286,7 +323,7 @@ Item {
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: 1
-                color: "#F1F5F9"
+                color: Theme.bgSubtle
                 visible: root.hasHorizontalOverflow && cell.column < tv.columns - 1
             }
 
@@ -306,6 +343,7 @@ Item {
             }
 
             TapHandler {
+                enabled: !cell._custom
                 onTapped: {
                     root.currentRow = cell.row
                     root.rowClicked(cell.row)
@@ -322,7 +360,7 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        color: "#F8FAFC"
+        color: Theme.bgCanvas
 
         Rectangle {
             anchors.left: parent.left
@@ -341,7 +379,7 @@ Item {
             Rectangle {
                 width: 24
                 height: 22
-                radius: 4
+                radius: Theme.rXs
                 color: leftStepMouse.containsMouse && tv.contentX > 1 ? Theme.bgHover : Theme.bgSurface
                 border.width: 1
                 border.color: Theme.borderStrong
@@ -386,13 +424,13 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width
                         height: 10
-                        radius: 5
-                        color: "#E2E8F0"
+                        radius: height / 2
+                        color: Theme.borderDefault
                     }
                     contentItem: Rectangle {
                         implicitHeight: 10
-                        radius: 5
-                        color: hScroll.pressed ? Theme.primary : (hScroll.hovered ? "#64748B" : "#94A3B8")
+                        radius: height / 2
+                        color: hScroll.pressed ? Theme.primary : (hScroll.hovered ? Theme.textSecondary : Theme.textMuted)
                     }
                 }
             }
@@ -400,7 +438,7 @@ Item {
             Rectangle {
                 width: 24
                 height: 22
-                radius: 4
+                radius: Theme.rXs
                 color: rightStepMouse.containsMouse && tv.contentX < root._maxContentX - 1 ? Theme.bgHover : Theme.bgSurface
                 border.width: 1
                 border.color: Theme.borderStrong
@@ -425,7 +463,7 @@ Item {
             Rectangle {
                 height: 22
                 width: colRangeTxt.implicitWidth + 14
-                radius: 4
+                radius: Theme.rXs
                 color: Theme.bgSurface
                 border.width: 1
                 border.color: Theme.borderDefault

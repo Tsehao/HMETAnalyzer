@@ -44,6 +44,9 @@ class V01SummaryRecordingAdapter(SummaryRecordingPort):
             event_run_count=item.event_run_count,
             mapping_status=item.mapping_status,
             epoch_status=item.epoch_status,
+            streams=tuple(sorted(item.streams.items())),
+            stream_files=tuple(sorted(item.stream_files.items())),
+            stale_streams=tuple(item.stale_streams),
         )
 
     def list_summary_recordings(

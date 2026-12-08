@@ -34,7 +34,16 @@ Popup {
     // list's height, which is only known once its rows are laid out.
     property real _roomAbove: 0
     property real _roomBelow: Infinity
+    // Interruption (M9): an open after a finished close starts at opacity 0 and scale 0.98; an
+    // open while the close still runs continues from the current frame (no fixed `from`).
+    property bool _closedFully: true
+    onClosed: _closedFully = true
     onAboutToShow: {
+        if (_closedFully) {
+            opacity = 0
+            scale = Theme.reduceMotion ? 1 : 0.98
+        }
+        _closedFully = false
         // The overlay spans the scene; Window.* is empty inside a QQuickWidget.
         const scene = parent ? parent.Overlay.overlay : null
         if (!scene) {
@@ -64,13 +73,13 @@ Popup {
     enter: Transition {
         ParallelAnimation {
             NumberAnimation {
-                property: "opacity"; from: 0; to: 1
-                duration: Theme.motion.base
+                property: "opacity"; to: 1
+                duration: Theme.fade(Theme.motion.base)
                 easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
             }
             NumberAnimation {
-                property: "scale"; from: 0.98; to: 1
-                duration: Theme.motion.base
+                property: "scale"; to: 1
+                duration: Theme.move(Theme.motion.base)
                 easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
             }
         }
@@ -80,7 +89,7 @@ Popup {
     exit: Transition {
         NumberAnimation {
             property: "opacity"; to: 0
-            duration: Theme.motion.fast
+            duration: Theme.fade(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
     }

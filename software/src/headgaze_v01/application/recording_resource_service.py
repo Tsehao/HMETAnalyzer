@@ -31,6 +31,10 @@ from headgaze_v01.application.event_input_resolution import (
     read_event_run_status,
     read_native_vendor_event_labels,
 )
+from headgaze_v01.application.stream_bindings import (
+    load_stream_bindings,
+    resolve_streams,
+)
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
@@ -411,7 +415,7 @@ class RecordingResourceService:
 
         snapshot, disk_version = self._read_snapshot_and_version(project_id, recording_id)
         if snapshot is not None:
-            return snapshot
+            return self._with_current_streams(snapshot)
         built = self.build_legacy_snapshot(project_id, recording_id)
         if disk_version and disk_version != SNAPSHOT_SCHEMA_VERSION:
             # A newer writer owns this file; keep it untouched.
@@ -456,9 +460,12 @@ class RecordingResourceService:
         if native_resource is not None:
             resources.append(native_resource)
 
-        # TODO(stage-3): register external_video / gaze_transfer resources
-        # once the external analysis-source integration is defined; the
-        # original_scene bundle below is the contract that matters now.
+        # Extra streams (GPS, IMU, external events, external video), from the
+        # device or bound by the user.  They are listed for reference only;
+        # bundles and mapping readiness do not use them.
+        resources.extend(self._build_stream_resources(recording_dir))
+        # TODO(stage-3): register gaze_transfer resources once the external
+        # analysis-source integration is defined.
 
         default_event = self._select_default_event_resource(
             recomputed, native_resource
@@ -485,6 +492,107 @@ class RecordingResourceService:
             updated_at_utc=now_iso,
         )
         return snapshot
+
+    @staticmethod
+    def _build_stream_resources(recording_dir: Path) -> list[RecordingResource]:
+        """One ``stream_<role>`` resource per extra stream that has a file.
+
+        Device files are ``vendor_native``; files the user bound are
+        ``user_binding``.  A bound file that is gone or changed is listed with
+        status ``missing``.  Reading never fails the snapshot.
+        """
+
+        try:
+            streams = resolve_streams(recording_dir)
+            stale = load_stream_bindings(recording_dir).stale
+        except Exception:
+            logger.warning(
+                "Could not read the extra streams of %s", recording_dir, exc_info=True
+            )
+            return []
+        resources: list[RecordingResource] = []
+        for role, source in streams.items():
+            if source.status in ("missing", "detached"):
+                continue
+            paths: dict[str, str] = {}
+            if source.path is not None:
+                paths["file"] = _recording_relative(source.path, recording_dir)
+            if source.standard_path is not None:
+                paths["standard"] = _recording_relative(source.standard_path, recording_dir)
+            detail: dict[str, Any] = {
+                "binding_status": source.status,
+                "file_name": source.file_name or "",
+            }
+            if source.reason:
+                detail["reason"] = source.reason
+            if role in stale:
+                detail["stale"] = list(stale[role].kinds)
+            resources.append(
+                RecordingResource(
+                    resource_id=f"stream_{role}",
+                    kind=role,
+                    origin="vendor_native" if source.status == "native" else "user_binding",
+                    status="missing" if source.status == "broken" else "ready",
+                    format=(Path(source.file_name).suffix.lstrip(".").lower() if source.file_name else ""),
+                    paths=paths,
+                    detail=detail,
+                )
+            )
+        return resources
+
+    def _with_current_streams(
+        self, snapshot: RecordingResourceSnapshot
+    ) -> RecordingResourceSnapshot:
+        """Bring the ``stream_*`` resources of a saved snapshot up to date.
+
+        Snapshots written before streams were listed, or before a device file
+        changed, get the current list; the file is rewritten only when the
+        list differs.
+        """
+
+        recording_dir = self._recording_dir(snapshot.project_id, snapshot.recording_id)
+        current = [item.to_dict() for item in self._build_stream_resources(recording_dir)]
+        saved = [
+            item.to_dict()
+            for item in snapshot.resources
+            if item.resource_id.startswith("stream_")
+        ]
+        if current == saved:
+            return snapshot
+        self.refresh_stream_resources(snapshot.project_id, snapshot.recording_id)
+        return self.read_snapshot(snapshot.project_id, snapshot.recording_id) or snapshot
+
+    def refresh_stream_resources(self, project_id: str, recording_id: str) -> None:
+        """Replace the ``stream_*`` resources of a saved snapshot after a bind change.
+
+        Does nothing when no snapshot was saved yet (the next build lists the
+        streams).  Failures are logged; the binding itself already succeeded.
+        """
+
+        try:
+            for _attempt in range(2):
+                snapshot = self.read_snapshot(project_id, recording_id)
+                if snapshot is None:
+                    return
+                expected = int(snapshot.revision)
+                recording_dir = self._recording_dir(project_id, recording_id)
+                snapshot.resources = [
+                    resource
+                    for resource in snapshot.resources
+                    if not resource.resource_id.startswith("stream_")
+                ] + self._build_stream_resources(recording_dir)
+                try:
+                    self.write_snapshot_atomic(snapshot, expected_revision=expected)
+                    return
+                except SnapshotWriteConflict:
+                    continue
+        except Exception:
+            logger.warning(
+                "Could not update the extra streams in recording_resources.json for %s/%s",
+                project_id,
+                recording_id,
+                exc_info=True,
+            )
 
     def _original_scene_source(self, project_id: str, recording_id: str):
         """Return the original_scene analysis source DTO, or ``None``."""

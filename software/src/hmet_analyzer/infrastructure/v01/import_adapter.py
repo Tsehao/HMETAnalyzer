@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from headgaze_v01 import HeadGazeEngine
@@ -33,6 +34,8 @@ from hmet_analyzer.infrastructure.v01.cancellation_adapter import (
 )
 from hmet_analyzer.infrastructure.v01.error_mapper import map_v01_error
 from PySide6.QtCore import QCoreApplication
+
+logger = logging.getLogger(__name__)
 
 
 class V01ImportAdapter(ImportPort):
@@ -146,6 +149,7 @@ class V01ImportAdapter(ImportPort):
                 unreadable_files=tuple(result.unreadable_files),
                 import_eligible=result.import_eligible,
                 quick_fingerprint=quick_fp,
+                streams_found=tuple(result.streams_found.items()),
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e
@@ -188,6 +192,9 @@ class V01ImportAdapter(ImportPort):
                 progress_callback=_v01_cb,
             )
 
+            if summary.status.value == "succeeded" and summary.recording_id:
+                self._apply_saved_stream_rules(str(summary.project_id), str(summary.recording_id))
+
             state_map = {
                 "succeeded": TaskState.SUCCEEDED,
                 "failed": TaskState.FAILED,
@@ -213,6 +220,22 @@ class V01ImportAdapter(ImportPort):
             )
         except HeadGazeError as e:
             raise map_v01_error(e) from e
+
+    def _apply_saved_stream_rules(self, project_id: str, recording_id: str) -> None:
+        """Bind the new recording's missing streams by the project's saved rules (B5).
+
+        Runs on the import worker. A rule that cannot be applied never fails
+        the import; the overview shows the stream as missing and the user can
+        bind it by hand.
+        """
+        try:
+            outcomes = self._engine.apply_saved_stream_rules(project_id, [recording_id])
+        except Exception:  # noqa: BLE001 - the import itself succeeded
+            logger.exception("Saved stream rules could not be applied to %s", recording_id)
+            return
+        for item in outcomes:
+            if item.status != "bound":
+                logger.info("Stream rule not applied to %s: %s (%s)", item.recording_id, item.status, item.reason)
 
     def discover_import_recordings(
         self,

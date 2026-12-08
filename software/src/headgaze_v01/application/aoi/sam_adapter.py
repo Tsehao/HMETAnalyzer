@@ -16,7 +16,11 @@ import numpy as np
 
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.asset_paths import asset_path, ensure_vendor_import_path
-from headgaze_v01.infrastructure.cuda_memory import is_cuda_oom, release_cuda_temporaries
+from headgaze_v01.infrastructure.cuda_memory import (
+    is_cuda_oom,
+    notify_gpu_workload_starting,
+    release_cuda_temporaries,
+)
 from headgaze_v01.domain.text import QT_TRANSLATE_NOOP, CoreText
 
 
@@ -162,6 +166,8 @@ class RealSAM2Adapter(SamAdapterProtocol):
                 device = "cpu"
         self._device = device
 
+        if str(device).startswith("cuda"):
+            notify_gpu_workload_starting("sam2")
         try:
             sam2_model = build_sam2(self._model_cfg, str(self._checkpoint_path), device=device)
             self._predictor = SAM2ImagePredictor(sam2_model)

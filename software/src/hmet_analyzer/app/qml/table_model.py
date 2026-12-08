@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QAbstractTableModel, QByteArray, QModelIndex, QObject, Qt, Slot
+from PySide6.QtCore import QAbstractTableModel, QByteArray, QCoreApplication, QModelIndex, QObject, Qt, Slot
 
 
 class SimpleTableModel(QAbstractTableModel):
@@ -17,9 +17,18 @@ class SimpleTableModel(QAbstractTableModel):
 
     _ROLE_DISPLAY = int(Qt.ItemDataRole.DisplayRole)
 
-    def __init__(self, headers: list[str], rows: list[list[Any]], parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        headers: list[str],
+        rows: list[list[Any]],
+        parent: QObject | None = None,
+        translation_context: str = "",
+    ) -> None:
         super().__init__(parent)
         self._headers: list[str] = [str(h) for h in headers]
+        # With a context, headers are source strings (marked with QT_TRANSLATE_NOOP in that
+        # context) and are translated each time they are read, so they follow the language.
+        self._translation_context = str(translation_context or "")
         self._rows: list[list[Any]] = [list(r) for r in rows]
         self._sort_column = -1
         self._sort_order = Qt.SortOrder.AscendingOrder
@@ -45,8 +54,18 @@ class SimpleTableModel(QAbstractTableModel):
         if role != Qt.ItemDataRole.DisplayRole:
             return None
         if orientation == Qt.Orientation.Horizontal:
-            return self._headers[section] if 0 <= section < len(self._headers) else None
+            if not 0 <= section < len(self._headers):
+                return None
+            header = self._headers[section]
+            if self._translation_context:
+                return QCoreApplication.translate(self._translation_context, header)
+            return header
         return str(section + 1)
+
+    def refresh_headers(self) -> None:
+        """Tell views to re-read the headers, e.g. after a language switch."""
+        if self._headers:
+            self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(self._headers) - 1)
 
     def roleNames(self) -> dict[int, QByteArray]:  # noqa: N802
         return {self._ROLE_DISPLAY: QByteArray(b"display")}

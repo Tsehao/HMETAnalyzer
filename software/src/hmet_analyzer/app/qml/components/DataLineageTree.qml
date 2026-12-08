@@ -154,6 +154,16 @@ Rectangle {
         return null
     }
 
+    // The delete control of a card, or null (a dialog about that card grows from it).
+    function deleteControlFor(nodeId) {
+        for (var i = 0; i < nodeRepeater.count; ++i) {
+            var item = nodeRepeater.itemAt(i)
+            if (item && item.nodeId === String(nodeId) && item.hasDelete)
+                return item.deleteControl
+        }
+        return null
+    }
+
     // Keeps one armed control at a time: arming a leaf closes the others.
     function _disarmOthers(except) {
         for (var i = 0; i < nodeRepeater.count; ++i) {
@@ -570,7 +580,7 @@ Rectangle {
                         property: "opacity"
                         from: 0
                         to: 1
-                        duration: Theme.dur(Theme.motion.base)
+                        duration: Theme.fade(Theme.motion.base)
                         easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
                     }
                     Component.onCompleted: {
@@ -647,7 +657,7 @@ Rectangle {
                         width: nodeWrap.width - 12 - (nodeWrap.hasDelete ? 46 : 12)
                         spacing: 2
                         opacity: nodeWrap.isArmed ? 0 : 1
-                        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+                        Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.fast) } }
 
                         Text {
                             width: textCol.width
@@ -719,7 +729,7 @@ Rectangle {
                         y: -4
                         width: 8
                         height: 8
-                        radius: 4
+                        radius: height / 2
                         color: nodeWrap.isCascade ? Theme.danger
                             : (nodeWrap.isLit ? Theme.primary : Theme.bgSurface)
                         border.width: 1
@@ -734,7 +744,7 @@ Rectangle {
                         y: parent.height - 4
                         width: 8
                         height: 8
-                        radius: 4
+                        radius: height / 2
                         color: nodeWrap.isCascade ? Theme.danger
                             : (nodeWrap.isLit ? Theme.primary : Theme.bgSurface)
                         border.width: 1
@@ -763,7 +773,7 @@ Rectangle {
         border.color: Theme.borderDefault
         opacity: root.loading ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.fast) } }
 
         Row {
             id: pillRow

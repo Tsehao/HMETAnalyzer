@@ -1,0 +1,143 @@
+{
+  "schema_version": "hmet-llm-catalog/1",
+  "checked_at": "2026-12-06",
+  "notes": "Sizes and SHA-256 read from the Hugging Face and ModelScope file APIs on 2026-12-06; where a model is on both, both returned identical values. A model's optional 'sources' lists where it can be downloaded (default: all). vram_full_mib is the graphics memory with every layer on the card at an 8k context. Gemma 4 E4B and Nemotron 3.5 Bolt E4B: weights and KV from the GGUF files, checked against llama.cpp b13024 buffer sizes at partial offload on 2026-12-06, plus a 131 MiB compute buffer. The other models are still estimates.",
+  "sources": {
+    "huggingface": "https://huggingface.co/{repo}/resolve/main/{file}",
+    "modelscope": "https://modelscope.cn/models/{repo}/resolve/master/{file}"
+  },
+  "models": [
+    {
+      "key": "granite42_3b_q4_k_m",
+      "role": "chat",
+      "family": "Granite 4.2",
+      "display_name": "Granite 4.2 3B",
+      "params_b": 3.7,
+      "quant": "Q4_K_M",
+      "repo": "ibm-granite/granite-4.2-3b-GGUF",
+      "file": "granite-4.2-3b-Q4_K_M.gguf",
+      "size_bytes": 2244011552,
+      "sha256": "e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF",
+      "tool_calls": true,
+      "context_tokens": 8192,
+      "vram_full_mib": 2800,
+      "tiers": [
+        "light"
+      ],
+      "recommended_for": "light"
+    },
+    {
+      "key": "gemma4_e2b_q4_0",
+      "role": "chat",
+      "family": "Gemma 4",
+      "display_name": "Gemma 4 E2B",
+      "params_b": 2.0,
+      "quant": "Q4_0",
+      "repo": "ggml-org/gemma-4-E2B-it-GGUF",
+      "file": "gemma-4-E2B-it-Q4_0.gguf",
+      "size_bytes": 2841481184,
+      "sha256": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF",
+      "tool_calls": true,
+      "context_tokens": 8192,
+      "vram_full_mib": 3300,
+      "tiers": [
+        "light"
+      ],
+      "recommended_for": null
+    },
+    {
+      "key": "nemotron35_bolt_e4b_q4_k_m",
+      "role": "chat",
+      "family": "Nemotron 3.5 (Gemma 4 E4B)",
+      "display_name": "Nemotron 3.5 Bolt E4B",
+      "params_b": 4.0,
+      "quant": "Q4_K_M",
+      "repo": "nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB",
+      "file": "Nemotron-3.5-Bolt-E4B-Q4_K_M.gguf",
+      "size_bytes": 6180446624,
+      "sha256": "813360d24b7a366bd376f6ad479d4064d33c00568a9ca69eee514832f31f6514",
+      "license": "OpenMDW-1.1",
+      "license_url": "https://openmdw.ai/license/1-1/",
+      "tool_calls": true,
+      "context_tokens": 8192,
+      "vram_full_mib": 3300,
+      "tiers": [
+        "standard",
+        "advanced"
+      ],
+      "recommended_for": "standard",
+      "sources": [
+        "huggingface"
+      ]
+    },
+    {
+      "key": "gemma4_e4b_q4_0",
+      "role": "chat",
+      "family": "Gemma 4",
+      "display_name": "Gemma 4 E4B",
+      "params_b": 4.0,
+      "quant": "Q4_0",
+      "repo": "ggml-org/gemma-4-E4B-it-GGUF",
+      "file": "gemma-4-E4B-it-Q4_0.gguf",
+      "size_bytes": 4590807392,
+      "sha256": "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF",
+      "tool_calls": true,
+      "context_tokens": 8192,
+      "vram_full_mib": 3100,
+      "tiers": [
+        "standard"
+      ],
+      "recommended_for": null
+    },
+    {
+      "key": "qwen35_4b_q4_k_m",
+      "role": "chat",
+      "family": "Qwen3.5",
+      "display_name": "Qwen3.5 4B",
+      "params_b": 4.0,
+      "quant": "Q4_K_M",
+      "repo": "ggml-org/Qwen3.5-4B-GGUF",
+      "file": "Qwen3.5-4B-Q4_K_M.gguf",
+      "size_bytes": 3032091584,
+      "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF",
+      "tool_calls": true,
+      "context_tokens": 8192,
+      "vram_full_mib": 3500,
+      "tiers": [
+        "standard"
+      ],
+      "recommended_for": null
+    },
+    {
+      "key": "embeddinggemma2_q8_0",
+      "role": "embedding",
+      "family": "EmbeddingGemma 2",
+      "display_name": "EmbeddingGemma 2",
+      "params_b": 0.3,
+      "quant": "Q8_0",
+      "repo": "ggml-org/embeddinggemma-2-GGUF",
+      "file": "embeddinggemma-2-Q8_0.gguf",
+      "size_bytes": 309855456,
+      "sha256": "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF",
+      "tool_calls": false,
+      "context_tokens": 8192,
+      "vram_full_mib": 500,
+      "tiers": [
+        "light",
+        "standard",
+        "advanced"
+      ],
+      "recommended_for": null
+    }
+  ]
+}

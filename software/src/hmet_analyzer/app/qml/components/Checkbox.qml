@@ -17,7 +17,7 @@ Item {
     property bool onDark: false
     readonly property color accentColor: onDark ? "#E7EBF1" : Theme.primary
     readonly property color accentHotColor: onDark ? "#FFFFFF" : Theme.primaryHover
-    readonly property color tickColor: onDark ? "#111827" : "#FFFFFF"
+    readonly property color tickColor: onDark ? "#111827" : Theme.textOnPrimary
 
     // Gallery hooks
     property bool forceHover: false
@@ -67,7 +67,7 @@ Item {
             id: box
             width: 16
             height: 16
-            radius: 4
+            radius: Theme.rXs
             color: root.enabled ? Theme.bgSurface : Theme.bgSubtle
             border.width: 1.5
             border.color: root.isOn ? (root.hot ? root.accentHotColor : root.accentColor)
@@ -126,7 +126,7 @@ Item {
                 width: 8
                 height: 2
                 radius: 1
-                color: "#FFFFFF"
+                color: Theme.textOnPrimary
                 visible: root.partial
             }
 

@@ -48,8 +48,8 @@ Row {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 24
                     height: 24
-                    radius: 12
-                    color: step._st === "done" ? Theme.success
+                    radius: height / 2
+                    color: step._st === "done" ? Theme.primary
                            : step._st === "current" ? Theme.primary
                            : Theme.bgSurface
                     border.width: step._st === "pending" ? 1.5 : 0
@@ -104,7 +104,7 @@ Row {
                 width: visible ? 32 : 0
                 height: 2
                 radius: 1
-                color: step.index < root._done ? Theme.success : Theme.borderDefault
+                color: step.index < root._done ? Theme.primary : Theme.borderDefault
                 Behavior on color { ColorAnimation { duration: Theme.motion.base } }
             }
         }

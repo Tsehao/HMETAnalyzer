@@ -59,7 +59,7 @@ Rectangle {
                     Rectangle {
                         width: 30
                         height: 30
-                        radius: 15
+                        radius: height / 2
                         color: root.severe ? Theme.dangerSubtle : Theme.warningSubtle
                         border.width: 1
                         border.color: root.severe ? "#FCA5A5" : "#FCD34D"

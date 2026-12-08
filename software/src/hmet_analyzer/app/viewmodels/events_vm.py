@@ -143,6 +143,8 @@ def _sync_legacy_preprocessing_fields(config: PreprocessingConfigView) -> Prepro
 class EventsViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``EventDetectionPage``'s contract."""
 
+    hold_notifies_when_hidden = True
+
     # --- Original EventDetectionPage signals (22 + aliases) ---
     pipeline_requested = Signal(object)
     cancel_requested = Signal(str)

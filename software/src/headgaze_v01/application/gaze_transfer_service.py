@@ -50,6 +50,11 @@ from headgaze_v01.application.sync_frame_map import (
     snapshot_frame_sync_map,
     validate_required_scene_frames,
 )
+from headgaze_v01.application.stream_bindings import (
+    STREAM_IMU,
+    load_stream_bindings,
+    resolve_stream,
+)
 from headgaze_v01.application.media_resolver import (
     resolve_external_video,
     stems_from_provider,
@@ -766,6 +771,16 @@ class GazeTransferService:
             action_video_explicit = (
                 action_discovery_video if str(action_discovery_video) not in ("", ".") else None
             )
+            # A bound or unbound IMU stream decides the file; without a
+            # binding the pipeline keeps its own imu.csv lookup.
+            imu_bindings = load_stream_bindings(recording_path)
+            imu_path_explicit = STREAM_IMU in imu_bindings.bindings
+            imu_stream = resolve_stream(recording_path, STREAM_IMU, bindings=imu_bindings)
+            imu_path = (
+                (imu_stream.standard_path or imu_stream.path)
+                if imu_path_explicit and imu_stream.usable
+                else None
+            )
 
             def report_pipeline_progress(stage: str, percent: float, message: str) -> None:
                 # Reserve the final 12% for post-fixation mapping, publication,
@@ -798,6 +813,8 @@ class GazeTransferService:
                 # and the pipeline's own lookup (old behaviour) as fallback.
                 scene_video_path=scene_video_explicit,
                 action_video_path=action_video_explicit,
+                imu_path=imu_path,
+                imu_path_explicit=imu_path_explicit,
                 frame_sync_map_path=frame_sync_map_snapshot,
                 frame_sync_expected_scene_fps=(
                     float(alignment.scene_fps) if frame_sync_map is not None else None

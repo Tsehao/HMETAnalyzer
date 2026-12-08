@@ -27,8 +27,49 @@ def same_items(old: tuple, new: tuple) -> bool:
     return len(old) == len(new) and all(a is b for a, b in zip(old, new))
 
 
+class _HeldNotify:
+    """Stands in for one property-notify signal of a page view-model.
+
+    While the gate holds (the page is hidden), ``emit()`` only records the
+    signal; :meth:`PageViewModel._release_held_notifies` emits it once when the
+    page is shown.  A signal that Python code listens to is never held: a
+    ``connect`` through this object, or a connection made before the gate was
+    installed, passes every emit straight through.
+    """
+
+    __slots__ = ("_signal", "_owner", "_name", "python_listener")
+
+    def __init__(self, signal, owner: "PageViewModel", name: str, python_listener: bool) -> None:
+        self._signal = signal
+        self._owner = owner
+        self._name = name
+        self.python_listener = python_listener
+
+    def emit(self, *args) -> None:
+        owner = self._owner
+        if args or self.python_listener or owner._page_visible:
+            self._signal.emit(*args)
+        else:
+            owner._held_notifies[self._name] = self._signal
+
+    def connect(self, *args, **kwargs):
+        self.python_listener = True
+        return self._signal.connect(*args, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._signal, name)
+
+
 class PageViewModel(QObject):
     """Common busy/error/notice state and helpers for QML page view-models."""
+
+    # Opt-in: while the page is hidden, property-notify signals are held and
+    # each is emitted once when the page is shown.  QML in a hidden page then
+    # does not re-evaluate its bindings for every update (project open fills
+    # all analysis pages at once on the GUI thread).  Only for a view-model
+    # shown by exactly one page host, which calls ``hold_notifies_while_hidden``.
+    hold_notifies_when_hidden = False
+    _NEVER_HELD = frozenset({"pageVisibleChanged", "videoLoadingChanged", "busyChanged"})
 
     busyChanged = Signal()
     errorChanged = Signal()
@@ -50,6 +91,9 @@ class PageViewModel(QObject):
         self._video_switch_saw_loading = False
         self._video_playback_loading = False
         self._video_switch_timer: QTimer | None = None
+        self._held_notifies: dict[str, object] = {}
+        self._held_work: dict[str, object] = {}
+        self._notify_gate_installed = False
 
     # -- video loading cue ---------------------------------------------------
     # ``videoLoading`` drives the white orbit over the page's video (VideoStage
@@ -198,7 +242,62 @@ class PageViewModel(QObject):
         flag = bool(visible)
         if flag != self._page_visible:
             self._page_visible = flag
+            if flag:
+                self._release_held_notifies()
             self.pageVisibleChanged.emit()
+
+    # -- held notifies while hidden -----------------------------------------
+    def hold_notifies_while_hidden(self) -> None:
+        """Called by the page host before it loads QML (see ``hold_notifies_when_hidden``)."""
+        if not type(self).hold_notifies_when_hidden or self._notify_gate_installed:
+            return
+        self._notify_gate_installed = True
+        meta = self.metaObject()
+        names: list[str] = []
+        for index in range(meta.propertyCount()):
+            prop = meta.property(index)
+            if not prop.hasNotifySignal():
+                continue
+            method = prop.notifySignal()
+            if method.parameterCount() != 0:
+                continue
+            name = bytes(method.name()).decode()
+            if name in self._NEVER_HELD or name in names:
+                continue
+            names.append(name)
+            signal = getattr(self, name, None)
+            if signal is None or not hasattr(signal, "emit"):
+                continue
+            self.__dict__[name] = _HeldNotify(
+                signal, self, name, python_listener=self.isSignalConnected(method)
+            )
+
+    def _defer_until_shown(self, key: str, rebuild) -> bool:
+        """Hold display-only work of a hidden page; ``True`` means it was held.
+
+        Use as the first line of a rebuild that only feeds QML::
+
+            if self._defer_until_shown("timeline", self._rebuild_timeline):
+                return
+
+        The rebuild runs once, with the state of that moment, when the page is
+        shown.  Without a page host (tests, sandbox) it always runs at once.
+        """
+        if not self._notify_gate_installed or self._page_visible:
+            return False
+        self._held_work[key] = rebuild
+        return True
+
+    def _release_held_notifies(self) -> None:
+        work = self._held_work
+        while work:
+            key = next(iter(work))
+            work.pop(key)()
+        held = self._held_notifies
+        while held:
+            name = next(iter(held))
+            signal = held.pop(name)
+            signal.emit()
 
     @Property(str, notify=errorChanged)
     def error(self) -> str:

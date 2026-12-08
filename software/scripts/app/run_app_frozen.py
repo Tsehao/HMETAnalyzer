@@ -11,6 +11,7 @@ Expected layout next to the executable:
 
 Run ``HMETAnalyzer.exe --check`` to verify the bundle without opening a window;
 the report is written to ``smoke_check_result.txt`` beside the executable.
+``HMETAnalyzer.exe --mcp --project <folder>`` runs the MCP server for outside harnesses.
 """
 from __future__ import annotations
 
@@ -273,6 +274,14 @@ def run_smoke_check(root: Path, *, online_assets: bool = False) -> int:
 
 
 def main() -> int:
+    if "--mcp" in sys.argv[1:]:
+        # MCP server for outside harnesses: no window. The pipes must be opened before
+        # configure_environment points a missing sys.stdout at devnull.
+        from hmet_analyzer.mcp.server import main as run_mcp_server, open_std_streams
+
+        streams = open_std_streams()
+        configure_environment()
+        return run_mcp_server([arg for arg in sys.argv[1:] if arg != "--mcp"], streams=streams)
     root = configure_environment()
     if "--photo-yolo-train" in sys.argv[1:]:
         # Worker process for photo YOLO training; it must not import the app.

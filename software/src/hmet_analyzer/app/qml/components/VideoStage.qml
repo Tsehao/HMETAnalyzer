@@ -76,7 +76,7 @@ Rectangle {
         x: 12
         y: 12
         height: 26
-        radius: 13
+        radius: height / 2
         width: labelRow.width + 20
         color: Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.6)
 
@@ -86,7 +86,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             Rectangle {
-                width: 8; height: 8; radius: 4
+                width: 8; height: 8; radius: height / 2
                 anchors.verticalCenter: parent.verticalCenter
                 color: root.overlaySwatch
             }
@@ -108,7 +108,7 @@ Rectangle {
         anchors.rightMargin: 12
         y: 12
         height: 26
-        radius: 13
+        radius: height / 2
         width: metaText.implicitWidth + 20
         color: Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.6)
 
@@ -140,7 +140,7 @@ Rectangle {
 
         Rectangle {
             anchors.fill: parent
-            radius: 12
+            radius: Theme.rLg
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(0, 0, 0, 0.55)
@@ -150,7 +150,7 @@ Rectangle {
             anchors.centerIn: parent
             width: 22
             height: 22
-            radius: 11
+            radius: height / 2
             color: root.fixation
                    ? Qt.rgba(Theme.dataFixation.r, Theme.dataFixation.g, Theme.dataFixation.b, 0.25)
                    : "transparent"

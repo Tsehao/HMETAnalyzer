@@ -100,7 +100,7 @@ Item {
         enabled: root.armed
         opacity: root.armed ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.fast) } }
 
         Rectangle {
             anchors.fill: parent
@@ -144,7 +144,7 @@ Item {
             size: 16
             color: hover.hovered ? Theme.danger : Theme.textSecondary
             opacity: root.armed ? 0 : 1
-            Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+            Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.fast) } }
         }
 
         Text {
@@ -156,7 +156,7 @@ Item {
             font.pixelSize: Theme.fsCaption
             font.weight: Font.DemiBold
             opacity: root.armed ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+            Behavior on opacity { NumberAnimation { duration: Theme.fade(Theme.motion.fast) } }
         }
 
         TapHandler {

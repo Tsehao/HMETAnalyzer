@@ -29,6 +29,7 @@ import numpy as np
 
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
 from headgaze_v01.application.asset_paths import asset_path, third_party_path
+from headgaze_v01.infrastructure.cuda_memory import notify_gpu_workload_starting
 from headgaze_v01.application.aoi.geometry import mask_area, mask_to_bbox
 from headgaze_v01.application.aoi.models import AoiAnchor
 from headgaze_v01.application.aoi.rle import encode_mask
@@ -350,6 +351,8 @@ class DinoV2FeatureExtractor(FeatureExtractorProtocol):
             state = torch.load(str(self._checkpoint), map_location="cpu")
             model.load_state_dict(state, strict=True)
             del state
+            if str(device).startswith("cuda"):
+                notify_gpu_workload_starting("aoi_dinov2")
             model.eval().to(device)
         except HeadGazeError:
             raise

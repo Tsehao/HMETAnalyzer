@@ -54,13 +54,14 @@ Item {
                     spacing: Theme.sp2
                     Item { Layout.fillWidth: true }
                     Button {
+                        id: deleteProjectButton
                         text: qsTr("Delete")
-                        variant: "danger"
+                        variant: "danger-outline"
                         size: "sm"
                         blocked: root.vm.selectionBlocked
-                        // Deleting removes the project folder for good: ask first.
-                        // With no selection the VM shows its guard hint instead.
-                        onClicked: root.vm.selectionBlocked ? root.vm.deleteSelected() : deleteDialog.open()
+                        // Deleting removes the project folder for good: ask first (the dialog grows
+                        // from this button). With no selection the VM shows its guard hint instead.
+                        onClicked: root.vm.selectionBlocked ? root.vm.deleteSelected() : deleteDialog.openFrom(deleteProjectButton)
                     }
                     Button {
                         text: qsTr("Edit")

@@ -28,6 +28,8 @@ from headgaze_v01.application.epoch_v2_service import EpochV2Service
 from headgaze_v01.application.epoch_export_service import EpochExportService
 from headgaze_v01.application.epoch_segmentation_service import EpochSegmentationService
 from headgaze_v01.application.marker_service import MarkerService
+from headgaze_v01.application.stream_binding_service import StreamBindingService
+from headgaze_v01.application.stream_rule_service import StreamRuleService
 from headgaze_v01.application.gps_geofence_service import GpsGeofenceService
 from headgaze_v01.application.gps_track_service import GpsTrackService
 from headgaze_v01.application.recording_resource_service import RecordingResourceService
@@ -69,6 +71,7 @@ from headgaze_v01.api.facades.epochs import EpochFacade
 from headgaze_v01.api.facades.paths import PathsFacade
 from headgaze_v01.api.facades.mapping_versions import MappingVersionsFacade
 from headgaze_v01.api.facades.review_workflow import ReviewWorkflowFacade
+from headgaze_v01.api.facades.streams import StreamsFacade
 from headgaze_v01.api.facades.composite import _SequentialFrameFetcher  # noqa: F401 (re-exported)
 
 
@@ -89,6 +92,7 @@ class HeadGazeEngine(
     PathsFacade,
     MappingVersionsFacade,
     ReviewWorkflowFacade,
+    StreamsFacade,
 ):
     """
     Unified public Facade entry point for HeadGaze V01 Engine.
@@ -159,6 +163,10 @@ class HeadGazeEngine(
         )
         self.epoch_v2_service = EpochV2Service(self.store)
         self.marker_service = MarkerService(self.store)
+        self.stream_binding_service = StreamBindingService(
+            self.store, self.marker_service, self.recording_resource_service
+        )
+        self.stream_rule_service = StreamRuleService(self.store, self.stream_binding_service)
         self.epoch_segmentation_service = EpochSegmentationService(
             self.store,
             marker_store=self.marker_service.store,

@@ -13,7 +13,7 @@
 #endif
 
 #define MyAppName "HMET Analyzer"
-#define MyAppVersion "0.1.7"
+#define MyAppVersion "0.2.0"
 #define MyAppLabel "beta"
 #define MyAppExeName "HMETAnalyzer.exe"
 

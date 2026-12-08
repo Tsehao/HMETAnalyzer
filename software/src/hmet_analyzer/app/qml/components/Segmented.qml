@@ -37,7 +37,23 @@ Item {
 
     Component.onCompleted: ready = true
 
-    implicitWidth: row.implicitWidth + 4
+    // Natural width is the sum of each option's own width. When a page makes the control
+    // wider (width: parent.width), the options share the track equally instead of
+    // bunching at the left. The sum is kept separately so it never depends on width.
+    property real _naturalSum: 0
+    function _recalcNatural() {
+        let s = 0
+        for (let i = 0; i < rep.count; ++i) {
+            const it = rep.itemAt(i)
+            if (it)
+                s += it.naturalW
+        }
+        _naturalSum = s
+    }
+    readonly property bool _stretched: rep.count > 0 && width > _naturalSum + 4.5
+    readonly property real _slotW: rep.count > 0 ? (width - 4) / rep.count : 0
+
+    implicitWidth: _naturalSum + 4
     implicitHeight: segH + 4
     width: implicitWidth
     height: implicitHeight
@@ -52,6 +68,9 @@ Item {
         anchors.fill: parent
         radius: Theme.rSm
         color: Theme.bgSubtle
+        // Outline keeps the track visible on bgSubtle panels such as inspector footers.
+        border.width: 1
+        border.color: Theme.borderDefault
     }
 
     FocusRing {
@@ -60,33 +79,28 @@ Item {
         targetRadius: Theme.rSm
     }
 
-    // The single sliding pill (B3 / C7).
+    // The single sliding pill (B3 / C7): leading edge first, trailing edge follows,
+    // up to 10% thinner while stretched. Resizing the control only snaps it.
+    SelectionTrack {
+        id: pillTrack
+        key: root.currentIndex
+        animate: root.ready
+        squeeze: 0.10
+        targetStart: root.currentOpt ? 2 + root.currentOpt.x : 2
+        targetEnd: root.currentOpt ? 2 + root.currentOpt.x + root.currentOpt.width : 2
+    }
     Rectangle {
         id: pill
-        y: 2
-        height: root.segH
+        readonly property real thick: root.segH * pillTrack.crossScale
+        y: 2 + (root.segH - thick) / 2
+        height: thick
         visible: root.currentOpt !== null
-        x: root.currentOpt ? 2 + root.currentOpt.x : 2
-        width: root.currentOpt ? root.currentOpt.width : 0
-        radius: Theme.rSm - 1
+        x: pillTrack.start
+        width: pillTrack.length
+        radius: Math.min(Theme.rSm - 1, thick / 2)
         color: Theme.bgSurface
         border.width: 1
         border.color: Theme.borderDefault
-
-        Behavior on x {
-            enabled: root.ready
-            NumberAnimation {
-                duration: Theme.motion.base
-                easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
-            }
-        }
-        Behavior on width {
-            enabled: root.ready
-            NumberAnimation {
-                duration: Theme.motion.base
-                easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
-            }
-        }
     }
 
     Row {
@@ -98,6 +112,7 @@ Item {
         Repeater {
             id: rep
             model: root.model
+            onCountChanged: root._recalcNatural()
 
             delegate: Item {
                 id: opt
@@ -107,7 +122,11 @@ Item {
                 readonly property bool isSel: index === root.currentIndex
                 readonly property bool hot: optHover.hovered && !isSel
 
-                width: label.implicitWidth + 2 * root.padX
+                readonly property real naturalW: label.implicitWidth + 2 * root.padX
+                onNaturalWChanged: root._recalcNatural()
+                Component.onCompleted: root._recalcNatural()
+
+                width: root._stretched ? root._slotW : naturalW
                 height: root.segH
 
                 // Hover tint on unselected options (sheet .segmented span.is-hover).

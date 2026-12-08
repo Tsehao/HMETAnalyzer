@@ -10,6 +10,7 @@ from headgaze_v01.api.contracts import (
     QuickSourceFileInspection,
 )
 from headgaze_v01.api.errors import ErrorCode, HeadGazeError
+from headgaze_v01.application.stream_bindings import device_streams_in_folder
 
 
 class SourceFileInspectionService:
@@ -86,6 +87,7 @@ class SourceFileInspectionService:
                 unreadable_files=list(best.unreadable_files),
                 import_eligible=False,
                 has_warnings=best.has_warnings,
+                streams_found=device_streams_in_folder(source),
             )
 
         return QuickSourceFileInspection(
@@ -114,4 +116,5 @@ class SourceFileInspectionService:
             unreadable_files=list(inspection.unreadable_files),
             import_eligible=inspection.import_eligible,
             has_warnings=inspection.has_warnings,
+            streams_found=device_streams_in_folder(source),
         )

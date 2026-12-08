@@ -21,6 +21,9 @@ from headgaze_v01.application.statistics_interval_index import (
 )
 
 
+PUPIL_BLINK_MARGIN_US: int = 20_000
+
+
 @dataclass(frozen=True)
 class MetricValue:
     value: float | int | None
@@ -791,13 +794,21 @@ def _velocity_peak(
     return max(valid_peaks) if valid_peaks else None
 
 
-def _pupil_samples_outside_blinks(samples: list[dict[str, Any]], events: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Return pupil-valid samples that do not fall inside any blink interval."""
+def _pupil_samples_outside_blinks(
+    samples: list[dict[str, Any]],
+    events: Mapping[str, Mapping[str, Any]],
+    *,
+    blink_margin_us: int = PUPIL_BLINK_MARGIN_US,
+) -> list[dict[str, Any]]:
+    """Return pupil-valid samples outside any blink interval (±20 ms margin)."""
 
     blink_intervals = IntervalIndex(
-        (event["start_us"], event["end_us"], None)
+        (event["start_us"] - blink_margin_us, event["end_us"] + blink_margin_us, None)
         for event in events.values()
-        if event["event_type"] == "blink" and event.get("start_us") is not None and event.get("end_us") is not None
+        if event["event_type"] == "blink"
+        and event.get("start_us") is not None
+        and event.get("end_us") is not None
+        and event["end_us"] >= event["start_us"]
     )
     return [
         sample
@@ -1217,51 +1228,75 @@ def compute_condition_metrics(
                 angle = _angle_degrees(_inverse_intrinsic_ray(x0, y0, matrix) or (), _inverse_intrinsic_ray(x1, y1, matrix) or ())
         if angle is not None:
             amplitude_values.append(angle)
-    results["saccade_amplitude_mean_deg"] = _result(sum(amplitude_values) / len(amplitude_values), numerator=sum(amplitude_values), denominator=len(amplitude_values), sample_count=len(amplitude_values)) if amplitude_values else _missing("SACCADE_AMPLITUDE_INPUTS_UNAVAILABLE")
+    saccades_all = [item for item in events.values() if item["event_type"] == "saccade"]
+    if not event_channel:
+        results["saccade_amplitude_mean_deg"] = _missing("NO_EVENT_SOURCE")
+    elif not saccades_all:
+        results["saccade_amplitude_mean_deg"] = _na("NO_SACCADE")
+    elif amplitude_values:
+        results["saccade_amplitude_mean_deg"] = _result(sum(amplitude_values) / len(amplitude_values), numerator=sum(amplitude_values), denominator=len(amplitude_values), sample_count=len(amplitude_values))
+    else:
+        results["saccade_amplitude_mean_deg"] = _missing("SACCADE_AMPLITUDE_INPUTS_UNAVAILABLE")
 
     sample_times = sorted({sample["timestamp_us"] for sample in samples})
     positive_dts = [later - earlier for earlier, later in zip(sample_times, sample_times[1:]) if later > earlier]
     median_dt_us = float(median(positive_dts)) if positive_dts else None
     sample_time_index = build_sample_time_index(samples)
     peaks = [peak for event in events.values() if event["event_type"] == "saccade" and (peak := _velocity_peak(event, samples, median_dt_us, sample_time_index=sample_time_index)) is not None]
-    results["saccade_peak_velocity_mean_deg_s"] = _result(sum(peaks) / len(peaks), numerator=sum(peaks), denominator=len(peaks), sample_count=len(peaks)) if peaks else _missing("GAZE_RAYS_OR_CONTIGUOUS_SACCADE_SAMPLES_UNAVAILABLE")
+    if not event_channel:
+        results["saccade_peak_velocity_mean_deg_s"] = _missing("NO_EVENT_SOURCE")
+    elif not saccades_all:
+        results["saccade_peak_velocity_mean_deg_s"] = _na("NO_SACCADE")
+    elif peaks:
+        results["saccade_peak_velocity_mean_deg_s"] = _result(sum(peaks) / len(peaks), numerator=sum(peaks), denominator=len(peaks), sample_count=len(peaks))
+    else:
+        results["saccade_peak_velocity_mean_deg_s"] = _missing("GAZE_RAYS_OR_CONTIGUOUS_SACCADE_SAMPLES_UNAVAILABLE")
 
     pupil_fields_present = any(bool(row.get("pupil_channel_present")) or "left_pupil_size_mm" in row or "right_pupil_size_mm" in row or "pupil_left_mm" in row or "pupil_right_mm" in row for row in rows)
     eye_flags_present = any(sample["pupil_flags_present"] for sample in samples)
     valid_pupil_samples = _pupil_samples_outside_blinks(samples, events)
-    combined_pupils: list[tuple[int, float]] = []
+    combined_pupils: list[tuple[int, float, str]] = []
     validity_complete = True
     for sample in valid_pupil_samples:
         values = []
+        eye_flags = []
         if sample.get("pupil_left_mm") is not None:
             if sample.get("pupil_left_valid") is None:
                 validity_complete = False
             elif sample["pupil_left_valid"]:
                 values.append(sample["pupil_left_mm"])
+                eye_flags.append("L")
         if sample.get("pupil_right_mm") is not None:
             if sample.get("pupil_right_valid") is None:
                 validity_complete = False
             elif sample["pupil_right_valid"]:
                 values.append(sample["pupil_right_mm"])
+                eye_flags.append("R")
         if values:
-            combined_pupils.append((sample["timestamp_us"], sum(values) / len(values)))
+            combined_pupils.append((sample["timestamp_us"], sum(values) / len(values), "".join(eye_flags)))
     if not pupil_fields_present:
-        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_mean_mm"):
+        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_rate_mean_mm_s"):
             results[metric_id] = _missing("NO_PUPIL_SOURCE")
     elif not eye_flags_present or not validity_complete:
-        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_mean_mm"):
+        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_rate_mean_mm_s"):
             results[metric_id] = _missing("PUPIL_VALIDITY_UNAVAILABLE")
     elif not combined_pupils:
-        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_mean_mm"):
+        for metric_id in ("pupil_mean_mm", "pupil_sd_mm", "pupil_change_rate_mean_mm_s"):
             results[metric_id] = _missing("NO_VALID_PUPIL_SAMPLE")
     else:
-        pupil_values = [value for _time, value in combined_pupils]
+        pupil_values = [value for _time, value, _mode in combined_pupils]
         results["pupil_mean_mm"] = _result(sum(pupil_values) / len(pupil_values), sample_count=len(pupil_values))
         results["pupil_sd_mm"] = _na("INSUFFICIENT_PUPIL_SAMPLES") if len(pupil_values) < 2 else _result(math.sqrt(sum((value - sum(pupil_values) / len(pupil_values)) ** 2 for value in pupil_values) / (len(pupil_values) - 1)), sample_count=len(pupil_values))
         pupil_dts = [later[0] - earlier[0] for earlier, later in zip(combined_pupils, combined_pupils[1:]) if later[0] > earlier[0]]
         pupil_median_dt = float(median(pupil_dts)) if pupil_dts else None
-        changes = [abs(later[1] - earlier[1]) for earlier, later in zip(combined_pupils, combined_pupils[1:]) if pupil_median_dt is not None and 0 < later[0] - earlier[0] <= 2.5 * pupil_median_dt]
-        results["pupil_change_mean_mm"] = _result(sum(changes) / len(changes), sample_count=len(changes)) if changes else _missing("NO_CONTIGUOUS_PUPIL_PAIR")
+        rates = [
+            abs(later[1] - earlier[1]) / ((later[0] - earlier[0]) / 1_000_000.0)
+            for earlier, later in zip(combined_pupils, combined_pupils[1:])
+            if pupil_median_dt is not None
+            and earlier[2] == later[2]
+            and 0 < later[0] - earlier[0] <= 2.5 * pupil_median_dt
+        ]
+        results["pupil_change_rate_mean_mm_s"] = _result(sum(rates) / len(rates), sample_count=len(rates)) if rates else _missing("NO_CONTIGUOUS_PUPIL_PAIR")
 
     # Vendor-native event counts require a source-provided map, allowlist and
     # stable vendor-native IDs. Raw labels remain audit data otherwise.

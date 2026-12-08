@@ -9,6 +9,11 @@ Column {
 
     required property var vm
 
+    // Licence badges warn only when the licence limits use; ordinary open licences stay neutral.
+    function licenseTone(license) {
+        return /non-?commercial|\bNC\b|redistribution|pending|BDD100K|Magic Leap/i.test(license || "") ? "warning" : "neutral"
+    }
+
     spacing: Theme.sp4
 
     // ------------------------------------------------------------------
@@ -144,7 +149,7 @@ Column {
 
             Badge {
                 text: root.vm.aboutSoftware.nativeStatus || qsTr("NumPy Fallback")
-                tone: root.vm.aboutSoftware.nativeAvailable ? "success" : "neutral"
+                tone: root.vm.aboutSoftware.nativeAvailable ? "info" : "neutral"
             }
         }
 
@@ -427,7 +432,7 @@ Column {
 
                     Badge {
                         text: modelData.license || ""
-                        tone: "warning"
+                        tone: root.licenseTone(modelData.license)
                     }
                 }
             }
@@ -475,7 +480,7 @@ Column {
 
                     Badge {
                         text: modelData.license || ""
-                        tone: (modelData.license || "").indexOf("Apache") >= 0 || (modelData.license || "").indexOf("MIT") === 0 ? "success" : "warning"
+                        tone: root.licenseTone(modelData.license)
                     }
                 }
             }

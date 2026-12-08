@@ -34,7 +34,7 @@ Rectangle {
         y: Theme.sp2 + 2
         width: 14
         height: 14
-        radius: 7
+        radius: height / 2
         color: Theme.bgSurface
         border.width: root.selected ? 4 : 1
         border.color: root.selected ? Theme.primary : Theme.borderStrong

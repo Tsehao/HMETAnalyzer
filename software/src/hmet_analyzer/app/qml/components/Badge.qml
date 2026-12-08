@@ -13,25 +13,30 @@ Rectangle {
     // Opt-in local palette: set fgColor / tintColor / borderColor (transparent = use the tone).
     property color fgColor: "transparent"
     property color tintColor: "transparent"
-    readonly property color fg: fgColor.a > 0 ? fgColor : tone === "info" ? Theme.primary
-        : tone === "success" ? Theme.success
+    readonly property bool _statusTone: tone === "success" || tone === "warning" || tone === "danger"
+    readonly property color _toneAccent: tone === "success" ? Theme.success
         : tone === "warning" ? Theme.warning
         : tone === "danger" ? Theme.danger
+        : (tone === "info" || tone === "primary") ? Theme.primary
         : Theme.textSecondary
-    readonly property color tint: tintColor.a > 0 ? tintColor : tone === "info" ? Theme.primarySubtle
-        : tone === "success" ? Theme.successSubtle
-        : tone === "warning" ? Theme.warningSubtle
-        : tone === "danger" ? Theme.dangerSubtle
+    readonly property color fg: fgColor.a > 0 ? fgColor : (tone === "info" || tone === "primary" || _statusTone) ? Theme.textPrimary
+        : Theme.textSecondary
+    readonly property color iconColor: fgColor.a > 0 ? fgColor : _toneAccent
+    readonly property color tint: tintColor.a > 0 ? tintColor : (tone === "info" || tone === "primary") ? Theme.primarySubtle
+        : _statusTone ? "#F5F6F8"
         : Theme.bgSubtle
+    readonly property color effectiveBorder: borderColor.a > 0 ? borderColor
+        : _statusTone ? "#E4E7EC"
+        : "transparent"
 
     implicitWidth: row.implicitWidth + 16
     implicitHeight: 22
     width: implicitWidth
     height: implicitHeight
-    radius: 11
+    radius: height / 2
     color: tint
-    border.width: borderColor.a > 0 ? 1 : 0
-    border.color: borderColor
+    border.width: effectiveBorder.a > 0 ? 1 : 0
+    border.color: effectiveBorder
     Behavior on color { ColorAnimation { duration: Theme.motion.fast } }
 
     Row {
@@ -40,6 +45,14 @@ Rectangle {
         height: root.height
         spacing: 5
 
+        Rectangle {
+            width: 6
+            height: 6
+            radius: 3
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root._statusTone && root.icon === ""
+            color: root.iconColor
+        }
         Item {
             width: 12
             height: root.height
@@ -48,7 +61,7 @@ Rectangle {
                 anchors.centerIn: parent
                 name: root.icon
                 size: 12
-                color: root.fg
+                color: root.iconColor
             }
         }
         Text {

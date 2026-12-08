@@ -2,7 +2,7 @@
 
 # User guide
 
-This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.1.7-beta`).
+This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.2.0-beta`).
 
 The interface supports both **English** and **Simplified Chinese (简体中文)**, selectable at any time from **Settings → Interface**.
 
@@ -42,7 +42,14 @@ Any `.mp4` camera recording (head-mounted action camera or dash cam) can serve a
 
 ### Using another eye tracker
 
-All analysis steps operate on the **HMET canonical data format**. To support another tracker, add an import adapter writing `gaze_samples.parquet`, `events.parquet`, `sample_membership.parquet`, and `markers.parquet`, or [open an issue](../../../issues) with a small sample export. Field definitions are documented in [DATA_FORMAT.md](DATA_FORMAT.md).
+All analysis steps operate on the **HMET canonical data format**. For a tracker without a built-in adapter (for example Pupil Labs or Tobii), use the **custom import wizard**: on the Welcome page, click **Add unsupported data** under **Create a new project**.
+
+1. **Source:** choose the device family (`Pupil Labs`, `Tobii` or `Other`) and one sample recording folder.
+2. **Notice:** custom rules are not officially tested. Tick the box confirming that you will check the converted data yourself.
+3. **Mapping:** HMET reads the sample folder and proposes the gaze file, scene video, frame times and the columns for time, gaze point, valid sample and pupils, with their units. When the local AI assistant is on and a chat model is running, the model helps choose; every answer is checked by the program and rows marked **Check** need your attention. You can change any field by hand.
+4. **Check and save:** a trial conversion of the first 1,000 samples shows the sample rate, valid share, gaze inside the picture, overlap with the video time and spot-check frames with the gaze drawn on. Blocking problems must be fixed before you can save. Give the device a name and save it.
+
+Saved custom devices appear in **New project** and on the Import page like the built-in devices, and can be renamed, edited or removed later. Imports made with a custom rule always carry a note that the format is not officially supported. You can also write your own import adapter, or [open an issue](../../../issues) with a small sample export. Field definitions are documented in [DATA_FORMAT.md](DATA_FORMAT.md).
 
 ### Project folder structure
 
@@ -79,6 +86,7 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
   - **Derived branches** (time alignments, synced videos, computed event runs, AOI V3 mappings, AOI review revisions, Epoch runs, and per-recording statistics) can be trashed individually or cascaded cleanly into `.trash`.
   - **Time alignment** covers the recording's automatic and confirmed results, so they are deleted together. Synced datasets that have their own copy of the alignment stay usable. **Sync leftovers** are files of datasets that were already deleted.
   - Use **Exclude from project** to detach a recording from project analysis without deleting original camera files.
+- **Extra data per recording:** GPS, IMU, external events and an external video can be bound to a recording after import. Click an empty cell in **Pipeline by recording** (or **Bind…** in the Data management drawer), pick the file, map its columns and units, choose how its clock relates to the recording, and check the overlap before binding. A filled cell can be changed, unbound, or applied to other recordings. **Bind extra data…** in the header binds files for many recordings at once with a file name rule such as `{participant}_gps.csv`; by default it only fills recordings that have no such data yet. If a new file would change existing results (GPS Epochs, Epochs made from events, gaze mapping or sync results), you are asked to mark them out of date first. The gaze table and the main scene video stay as imported.
 
 ### Events
 
@@ -118,3 +126,29 @@ The collapsible left sidebar organises screens into **Project** (`Overview`, `Re
 
 - Review project-level descriptive metrics across recordings and factors (`Results → Statistics`).
 - Use the export wizard (`Results → Export`) to pick conditions, metric subsets (22 fixation, blink, and AOI dwell/entry/transition metrics), and cell granularity, inspect pre-generation checks, and export CSV/Parquet datasets alongside a data dictionary, `provenance_manifest.json`, and `analysis.sps` for SPSS.
+
+## 5. Local AI assistant (optional)
+
+HMET Analyzer can answer questions about the software, eye-tracking methods and the open project with a small language model that runs on your own computer. Nothing is uploaded. The assistant is **off by default**; all analysis works without it.
+
+### Turning it on
+
+1. Open **Settings → AI assistant** and turn on **AI assist** at the top.
+2. Under **Local models**, download the **llama.cpp runtime** (Vulkan or CPU build) and one chat model. The chat models are 2.2–6.2 GB each; **EmbeddingGemma 2** (0.3 GB) adds meaning-based search of the documents. The card shows which models suit this computer; a local model is not recommended with less than 12 GB of memory.
+3. Under **Model in use**, keep **Automatic** or pick a model, choose the **Context size** (8K by default) and the **Graphics memory limit** (3 GB by default; 0 runs on the processor only), and press **Start**. **Test** next to a model loads it once and reports speed and memory use.
+
+When a sync or AOI job starts, a model that uses the graphics card is stopped to free memory and shows a note; start it again when the job ends.
+
+### Asking questions
+
+With AI assist on, the search field in the top bar becomes **Ask HMET** (`Ctrl+K`). Type a question and press `Enter`; the answer streams into a bubble, with **Stop** and **New chat**.
+
+- **Software and method questions** are answered from the bilingual documents shipped with HMET (page guides, error FAQ, eye-tracking topics). The passages used are listed under **Sources** and numbered in the answer. Without a running model, the bubble lists the matching passages only.
+- **Project questions** ("how many recordings", "fixation count of the second recording", "which AOIs are defined") are answered from read-only project data, so the figures come from the project rather than from the model.
+- **Actions:** the assistant can open a page at once, or propose event detection for all or the checked recordings. Event detection starts only after you press **Run** on the card under the answer. The assistant cannot change or delete project data.
+
+Small local models can still misread a question or a passage; check important numbers on the page itself. A long answer that reaches the length limit is continued once and otherwise ends with a note.
+
+### Connecting outside AI tools (MCP)
+
+**Settings → AI assistant → External connection** lets tools such as Claude Code or Codex read the open project through the Model Context Protocol while HMET is running. The switch is off by default and needs AI assist to be on. The connection is local only (`http://127.0.0.1:<port>/mcp`, default port 47615), every request needs the access key shown on the card, and the tools are read-only: outside tools can list recordings, events, AOIs, Epochs and statistics and search the documents, but cannot change files, settings or start analyses. Copy buttons give ready-made settings for Claude Code, Codex and other tools; **New key** makes old settings stop working.

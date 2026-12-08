@@ -96,7 +96,17 @@ The AOI page displays a **Resources incomplete** badge when optional or required
 
 The GPS Epoch page plots GPS tracks over local `.mbtiles` map packages. Copy any regional `.mbtiles` package covering your driving route into `software/basemaps/` (or `data/basemaps/`) and reopen GPS Epoch. See [software/basemaps/README.md](../software/basemaps/README.md) for required schema fields and a helper script to build satellite/road packages.
 
-## 8. Launch from source
+## 8. Optional: local AI assistant
+
+The AI assistant (Settings → AI assistant) runs a small language model on this computer with [llama.cpp](https://github.com/ggml-org/llama.cpp); nothing is sent to a server. It is off by default and none of the files below are installed until you ask for them.
+
+- **Runtime:** **Settings → AI assistant → Local models** downloads the llama.cpp runtime (`b13024`, Vulkan or CPU build) into `software/tools/llama.cpp/`. The Vulkan build also runs on AMD and Intel graphics cards.
+- **Models:** one chat model (Granite 4.2 3B, Gemma 4 E2B/E4B, Qwen3.5 4B or Nemotron 3.5 Bolt E4B; 2.2–6.2 GB each) and, optionally, EmbeddingGemma 2 (0.3 GB) for meaning-based document search. Files are checked by size and SHA-256 and come from Hugging Face or ModelScope. The list, sizes and hashes are in `software/assets/LLM_MODEL_CATALOG.json`; licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Hardware:** 12 GB of RAM or more. The **Graphics memory limit** (3 GB by default) decides how many model layers go on the graphics card; 0 runs on the processor only, which works but answers more slowly. A model on the graphics card is stopped automatically when a sync or AOI job needs the memory.
+
+See [USER_GUIDE.md](USER_GUIDE.md#5-local-ai-assistant-optional) for how to use it.
+
+## 9. Launch from source
 
 ```powershell
 conda activate hmet

@@ -41,7 +41,7 @@ Item {
         color: root.dimColor
         opacity: root.closed ? 1 : 0
         Behavior on opacity {
-            NumberAnimation { duration: Theme.dur(Theme.motion.fast); easing.type: Easing.OutCubic }
+            NumberAnimation { duration: Theme.fade(Theme.motion.fast); easing.type: Easing.OutCubic }
         }
     }
 }

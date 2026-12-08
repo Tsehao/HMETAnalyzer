@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 import math
 import os
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -59,7 +60,7 @@ from hmet_analyzer.app.qml.page_host import QML_PAGES_DIR, QmlPageHost
 from hmet_analyzer.app.shell import ShellController, ShellView
 from hmet_analyzer.app.shell.guide_controller import GuideController
 from hmet_analyzer.infrastructure.qsettings_onboarding_store import QSettingsOnboardingStore
-from hmet_analyzer.app.shell.shell_controller import AUTO_COLLAPSE_BELOW_WIDTH
+from hmet_analyzer.app.shell.shell_controller import AUTO_COLLAPSE_BELOW_WIDTH, register_page_motion
 from hmet_analyzer.app.shell.shell_view import TOPBAR_HEIGHT
 from hmet_analyzer.app.state.app_state import AppSessionState
 from hmet_analyzer.app.theme.fonts import (
@@ -70,7 +71,15 @@ from hmet_analyzer.app.theme.fonts import (
     register_bundled_fonts,
 )
 from hmet_analyzer.app.theme.qss import apply_tokens
+from hmet_analyzer.agent.assist import AiAssistServices
+from hmet_analyzer.agent.assistant import AssistantChatBackend
+from hmet_analyzer.agent.chat import EchoChatBackend
+from hmet_analyzer.app.controllers.ai_assist_controller import AiAssistController
+from hmet_analyzer.app.viewmodels.custom_import_vm import CustomImportViewModel
 from hmet_analyzer.app.viewmodels.settings_vm import SettingsViewModel
+from hmet_analyzer.app.ui_sandbox_custom_import import SandboxCustomImportFlow, sandbox_frame_grabber
+from hmet_analyzer.app.ui_sandbox_stream_binding import SandboxStreamBindingPort
+from hmet_analyzer.app.viewmodels.stream_binding_vm import StreamBindingViewModel
 from hmet_analyzer.app.viewmodels.statistics_vm import StatisticsViewModel
 from hmet_analyzer.app.viewmodels.welcome_vm import WelcomeViewModel
 from hmet_analyzer.app.widgets.workspace_activity_bar import WorkspaceActivityBar
@@ -616,6 +625,80 @@ class _SandboxDataManager(QObject):
         self._vm.set_summary_recordings(self._recordings)
 
 
+class _SandboxModelError(RuntimeError):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class _SandboxLocalModelManager:
+    """Fake local model manager: no process, a demo answer after about 1.5 s (sandbox only)."""
+
+    def __init__(self) -> None:
+        self.stopped: list[str] = []
+        # After a Settings test or Start the fake model counts as running, so switching AI
+        # assist off shows the confirmation (as with a real llama-server).
+        self._running = False
+        self._embed_running = False
+        self.keep_loaded = False
+        self.chat_ctx_tokens = 8192
+        # HMET_SANDBOX_MODEL_FAIL=1 makes Start fail, to see the failed state.
+        self._fail = os.environ.get("HMET_SANDBOX_MODEL_FAIL", "").strip() == "1"
+
+    def set_chat_ctx_tokens(self, ctx_tokens: int) -> None:
+        self.chat_ctx_tokens = int(ctx_tokens)
+
+    def set_keep_loaded(self, keep: bool) -> None:
+        self.keep_loaded = bool(keep)
+
+    def ensure_chat(self, model_path, cap_mib: int, *, ctx_tokens=None) -> SimpleNamespace:
+        time.sleep(1.5)
+        if self._fail:
+            raise _SandboxModelError("timeout")
+        self._running = True
+        return SimpleNamespace(
+            base_url="", api_key="", n_gpu_layers=29, offload_all=False, layer_count=36,
+            est_vram_mib=2290, measured_vram_mib=2301, restarted_for_cap=False,
+        )
+
+    def ensure_embedding(self, model_path, cap_mib: int) -> SimpleNamespace:
+        time.sleep(0.4)
+        self._embed_running = True
+        return SimpleNamespace(n_gpu_layers=0, est_vram_mib=0, measured_vram_mib=None)
+
+    def chat(self, messages, **kwargs) -> dict:
+        time.sleep(0.9)
+        question = str(messages[-1].get("content", "")) if messages else ""
+        if question == "What does an eye tracker measure?":
+            content = "An eye tracker measures where a person looks and for how long."
+        else:
+            content = f"(Sandbox model) A real local model answers “{question}” here."
+        return {
+            "content": content,
+            "finish_reason": "stop",
+            "usage": {},
+            "timings": {"predicted_per_second": 18.4},
+        }
+
+    def stop(self, reason: str) -> None:
+        self.stopped.append(reason)
+        self._running = False
+        self._embed_running = False
+
+    def status(self) -> dict:
+        return {"running": self._running, "embedding": {"running": self._embed_running}}
+
+    def try_status(self) -> dict:
+        return self.status()
+
+    def install_gpu_hook(self) -> None:
+        return None
+
+    def shutdown(self) -> None:
+        self._running = False
+        self._embed_running = False
+
+
 class _SandboxDownloader(QObject):
     """Simulated batch downloader: timers only, no network and no files.
 
@@ -708,6 +791,55 @@ class _SandboxDownloader(QObject):
 class SandboxBootstrap(QObject):
     """Pure-UI workspace assembly without Core engine or disk I/O."""
 
+    def _build_sandbox_ai_services(self) -> AiAssistServices:
+        manager = _SandboxLocalModelManager()
+        return AiAssistServices(
+            local_models=manager,
+            knowledge=None,
+            custom_import=SandboxCustomImportFlow(),
+            chat=AssistantChatBackend(manager, fallback=EchoChatBackend()),
+        )
+
+    def _sandbox_local_models(self) -> Any:
+        services = self.ai_assist.services
+        return services.local_models if services is not None else None
+
+    def _on_ai_assist_changed(self, enabled: bool) -> None:
+        """Same wiring as the app's bootstrap: the wizard exists only while AI assist is on."""
+        import tempfile
+
+        services = self.ai_assist.services
+        new_project_vm = self.project_workspace.overview_page.vm
+        if services is None:
+            new_project_vm.set_custom_import(None)
+            old_vm, self.custom_import_vm = self.custom_import_vm, None
+            if old_vm is not None:
+                old_vm.cancel()
+                old_vm.deleteLater()
+        elif self.custom_import_vm is None:
+            # Spot-check pictures go to the process temp folder.
+            self.custom_import_vm = CustomImportViewModel(
+                services.custom_import,
+                frame_grabber=sandbox_frame_grabber,
+                work_dir=Path(tempfile.gettempdir()) / "hmet_sandbox_custom_import",
+                folder_picker=lambda _current: "F:/HMET_Demo/Neon_Pilot/2026-12-01_P01",
+                parent=self,
+            )
+            new_project_vm.set_custom_import(self.custom_import_vm)
+        settings_vm = getattr(self, "settings_vm", None)
+        if settings_vm is not None:
+            settings_vm.set_ai_assist_state(bool(enabled))
+        external_mcp = getattr(self, "external_mcp", None)
+        if external_mcp is not None:
+            external_mcp.set_ai_enabled(bool(enabled))
+
+    def _refresh_sandbox_streams(self) -> None:
+        """Copy the fake port's stream states onto the demo rows and redraw the overview."""
+        for item in self.summary_recordings:
+            for key, value in self.stream_binding_port.summary_fields(item.recording_id).items():
+                setattr(item, key, value)
+        self.project_workspace.summary_overview_page.vm.set_summary_recordings(self.summary_recordings)
+
     def __init__(self, initial_lang: str = "en", parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.language_manager = LanguageManager()
@@ -751,16 +883,34 @@ class SandboxBootstrap(QObject):
         self.sandbox_downloader.result.connect(self._on_sandbox_download_result)
         self.sandbox_downloader.result.connect(self.download_queue.on_result)
 
+        # AI assist switch on fakes: no process, echo chat, fake custom import flow. Starts on.
+        self.custom_import_vm: CustomImportViewModel | None = None
+        self.ai_assist = AiAssistController(self._build_sandbox_ai_services, parent=self)
+        self.ai_assist.enabledChanged.connect(self._on_ai_assist_changed)
         settings_vm = SettingsViewModel(
             self.language_manager,
             engine_storage_path="F:/HMET_Demo_Workspace/projects",
             download_queue=self.download_queue,
             consent_recorder=lambda record: None,
+            local_model_manager_provider=self._sandbox_local_models,
+            ai_assist_switch=self.ai_assist.set_enabled,
+            ai_assist_running_work=self.ai_assist.running_work,
         )
         self.settings_vm = settings_vm
+        # External connection card with a stand-in that opens no port.
+        from hmet_analyzer.app.ui_sandbox_external_mcp import SandboxExternalMcp
+        from hmet_analyzer.app.viewmodels.external_mcp_vm import ExternalMcpViewModel
+
+        self.external_mcp = SandboxExternalMcp(self)
+        self.external_mcp.set_ai_enabled(self.ai_assist.enabled)
+        settings_vm.set_external_mcp(ExternalMcpViewModel(self.external_mcp, settings_vm))
         settings_vm.language = self.language_manager.language.value
         settings_vm._dirty = False
         settings_vm.set_demo_hardware_snapshot()
+        # Runtime and two models count as downloaded, so Start can be tried in the sandbox.
+        settings_vm.set_demo_assistant_state(
+            installed_llm_keys=("qwen35_4b_q4_k_m", "embeddinggemma2_q8_0"), runtime_installed=True
+        )
         self.hardware_snapshot = SimpleNamespace(
             cpu=SimpleNamespace(label="CPU", value="12th Gen Intel Core i7-12700K", status="ok", detail=""),
             ram_total=SimpleNamespace(label="System RAM", value="64.00 GiB", status="ok", detail=""),
@@ -867,6 +1017,9 @@ class SandboxBootstrap(QObject):
         self.project_workspace.overview_page.set_default_workspace_root(
             "F:/HMET_Demo_Workspace/projects"
         )
+        # AI assist on: creates the custom device wizard (X1) on a fake flow, the echo chat and
+        # the fake model manager. Settings can switch it off and on again.
+        self.ai_assist.set_enabled(True)
 
         demo_recordings = [
             SimpleNamespace(
@@ -961,8 +1114,32 @@ class SandboxBootstrap(QObject):
                 "description": "UI Sandbox demo project (zero Core engine loaded)",
             }
         )
-        overview_vm.set_summary_recordings(demo_recordings)
+        # Stream binding (U2) on a fake port: the same states as the demo's layout A.
+        self.stream_binding_port = SandboxStreamBindingPort(
+            {item.recording_id: item.subject_id.replace("S", "P") for item in demo_recordings}
+        )
+        for rid, role, status, file_name, stale in (
+            ("rec_01", "gps", "native", "gps.csv", ()),
+            ("rec_01", "imu", "native", "imu.csv", ()),
+            ("rec_01", "markers", "bound", "events_P01.csv", ()),
+            ("rec_01", "external_video", "bound", "GoPro_0412.MP4", ()),
+            ("rec_02", "gps", "bound", "gps_old.csv", ("gps_epochs",)),
+            ("rec_02", "imu", "native", "imu.csv", ()),
+            ("rec_02", "external_video", "bound", "GoPro_0413.MP4", ()),
+            ("rec_03", "imu", "native", "imu.csv", ()),
+            ("rec_04", "gps", "broken", "Loc_P04.csv", ()),
+            ("rec_04", "markers", "detached", "", ()),
+        ):
+            self.stream_binding_port.seed(rid, role, status, file_name, stale)
+        self.stream_binding_vm = StreamBindingViewModel(
+            self.stream_binding_port,
+            file_picker=lambda _caption, _filter: "F:/HMET_Demo/External/GoPro_0415.MP4",
+            parent=self,
+        )
         self.summary_recordings = demo_recordings
+        self._refresh_sandbox_streams()
+        overview_vm.set_stream_binding(self.stream_binding_vm)
+        self.stream_binding_vm.streamsChanged.connect(lambda _rid: self._refresh_sandbox_streams())
         overview_vm._recent_activity = [
             {"title": "AOI Mapping V3 finished on REC-01", "detail": "2m ago", "status": "done"},
             {"title": "I-VT Event Detection finished (3 runs)", "detail": "8m ago", "status": "done"},
@@ -2089,7 +2266,19 @@ class UiSandboxWindow(QMainWindow):
             parent=self,
         )
         self.shell_controller.set_download_queue(self.bootstrap.download_queue)
+        ai_assist = getattr(self.bootstrap, "ai_assist", None)
+        if ai_assist is not None:
+            from hmet_analyzer.app.controllers.assistant_actions import AssistantActionBridge
+
+            self._assistant_actions = AssistantActionBridge(self.shell_controller, self.bootstrap)
+            ai_assist.ask_vm.set_context_provider(self._assistant_actions.context)
+            ai_assist.ask_vm.set_action_executor(self._assistant_actions.execute)
+        register_page_motion(self.bootstrap)
+        from hmet_analyzer.app.qml import page_motion
+
+        page_motion.set_enabled(True)
         self.bootstrap.settings_vm.downloadLaunchRequested.connect(self.shell_controller.launchDownloads)
+        self.shell_controller.set_network_hint_source(self.bootstrap.settings_vm)
         self.guide_controller = GuideController(
             store=QSettingsOnboardingStore(QSettings("HMET_Sandbox", "UI_Sandbox")),
             parent=self,

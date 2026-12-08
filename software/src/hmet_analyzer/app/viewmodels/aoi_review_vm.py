@@ -1082,6 +1082,8 @@ class AoiReviewViewModel(AoiDefineViewModel):
         self.sam2_cancel_requested.emit()
 
     def _rebuild_review_timeline(self) -> None:
+        if self._defer_until_shown("review_timeline", self._rebuild_review_timeline):
+            return
         fixation_blocks: list[dict[str, Any]] = []
         aoi_blocks: list[dict[str, Any]] = []
         confidence_blocks: list[dict[str, Any]] = []

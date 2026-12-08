@@ -167,6 +167,18 @@ class ExternalVideoLinkService:
             )
         path.unlink()
 
+    def has_sync_results(self, project_id: str, recording_id: str) -> bool:
+        """Whether alignments, gaze transfers or a ready synced source exist."""
+        recording_dir = self._store.recording_path(project_id, recording_id)
+        return self._has_sync_results(project_id, recording_id, recording_dir)
+
+    def require_same_video_if_results(
+        self, project_id: str, recording_id: str, identity: tuple[int, int]
+    ) -> None:
+        """Refuse a different video (size, modified time) while sync results exist."""
+        recording_dir = self._store.recording_path(project_id, recording_id)
+        self._require_same_video_if_results(project_id, recording_id, recording_dir, identity)
+
     def _has_sync_results(self, project_id: str, recording_id: str, recording_dir: Path) -> bool:
         from headgaze_v01.application.sync_artifact_queries import has_ready_analysis_source
         from headgaze_v01.application.sync_result_files import (
@@ -210,6 +222,14 @@ class ExternalVideoLinkService:
         link = load_external_video_link(recording_dir)
         if link is not None:
             known.add((link.size_bytes, link.mtime_ns))
+        # A video bound through the stream bindings (stream_bindings.json).
+        try:
+            payload = json.loads((recording_dir / "stream_bindings.json").read_text(encoding="utf-8"))
+            bound = payload["bindings"]["external_video"]
+            if bound.get("state") == "bound":
+                known.add((int(bound["size_bytes"]), int(bound["mtime_ns"])))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
         # The video's metadata cache records the file the results were made with.
         try:
             payload = json.loads(

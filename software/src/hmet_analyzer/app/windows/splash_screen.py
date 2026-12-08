@@ -1,9 +1,9 @@
 """HMET Analyzer startup splash screen.
 
-Presentation layer for application startup.  Layout and pacing follow the
-AIS Controller LaunchScreen (frameless 4:3 window capped by the usable
-desktop area, fade in/out, minimum visible duration, sequential handover)
-but the progress bar is bound to REAL startup progress:
+Presentation layer for application startup: frameless 380x160 wide
+double-concentric launch card (1/2 proportional scale of the 760x320 layout)
+capped by the usable desktop area, sequential handover, and real startup
+progress tracking:
 
 * Every target value comes from a real startup stage boundary —
   ``ApplicationBootstrap(progress_callback=...)`` and
@@ -26,9 +26,9 @@ but the progress bar is bound to REAL startup progress:
 
 With ``animations_enabled=False`` (reduced motion) everything is static:
 no fade, no chase timer, no loading-stroke timer, direct value assignment.
-The "loading" stroke between the version label and the status line is a
-single QPainter line with a graphite gradient.  It writes on and off every
-2.4 s (33 ms repaint) and its timer stops when the splash closes.
+The "loading" stroke spans the card's inner width with a graphite gradient.
+It writes on and off every 2.8 s (33 ms repaint) and its timer stops when
+the splash closes.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import (
+    QCoreApplication,
     QEasingCurve,
     QPropertyAnimation,
     QRectF,
@@ -49,6 +50,8 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QFont,
+    QFontMetrics,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -65,7 +68,6 @@ from PySide6.QtWidgets import (
 
 from hmet_analyzer.app.application_icon import application_icon_path
 from hmet_analyzer.app.theme.generated_tokens import COLORS
-from PySide6.QtCore import QCoreApplication
 
 _LIGHT = COLORS["light"]
 
@@ -74,20 +76,27 @@ _FADE_IN_MS = 180  # kept for reference; the splash now appears fully opaque
 _FADE_OUT_MS = 320
 # Startup work blocks the GUI thread, so the splash stays quiet (static trace)
 # while the main window is built and only then plays the "loading" stroke on a
-# free event loop for this long (two full cycles), so it is smooth and readable.
+# free event loop for this long, so it is smooth and readable.
 _SHOWCASE_MS = 5000
 _PROGRESS_TICK_MS = 33  # display smoothing tick
 _PROGRESS_CHASE = 0.25  # per-tick approach factor towards the real target
 
-# "loading" stroke (checklist 2.1).  Path data, dash keyframes and the
-# cubic-bezier timing come from the reference demo (motion_demo.html).
-_LOADING_CYCLE_MS = 2500  # one write-on / trail-off cycle
+_BASE_WIDTH = 760
+_BASE_HEIGHT = 320
+_PREFERRED_WIDTH = 380
+_PREFERRED_HEIGHT = 160
+_LOGO_SIZE = 136
+
+# "loading" stroke geometry & timing.  Middle cursive curve stays fixed while
+# the horizontal lead-in / lead-out tails dynamically extend to the widget edges.
+_LOADING_CYCLE_MS = 2800  # one write-on / trail-off cycle
 _LOADING_TICK_MS = 33  # repaint interval while the stroke animates
-_LOADING_AREA_H = 52  # widget height in px (the stroke is the only loading cue)
-_LOADING_STROKE_W = 3.2  # stroke width in path units (viewBox 320 x 70)
-_LOADING_DASH = (290.0, 680.0)  # on / off lengths in path units
-_LOADING_OFFSET_KEYS = ((0.0, 290.0), (0.72, -430.0), (0.92, -650.0), (1.0, -650.0))
-_LOADING_OPACITY_KEYS = ((0.0, 0.25), (0.10, 1.0), (0.72, 1.0), (0.92, 0.2), (1.0, 0.0))
+_LOADING_AREA_H = 70  # widget height in px (1.3x compact height)
+_LOADING_VIEWBOX_H = 76.0  # viewBox y = 4..80
+_LOADING_VIEWBOX_MIN_Y = 4.0
+_LOADING_STROKE_W = 3.0  # stroke width in path units
+_LOADING_OFFSET_FRAC_KEYS = ((0.0, 1.0), (0.58, 0.0), (0.78, 0.0), (1.0, -1.0))
+_LOADING_OPACITY_KEYS = ((0.0, 0.85), (0.10, 1.0), (0.78, 1.0), (1.0, 0.25))
 _LOADING_EASE = (0.45, 0.05, 0.35, 0.95)  # cubic-bezier used by every segment
 _LOADING_GRADIENT = (  # graphite stops, as theme token names
     (0.0, "primary-border"),
@@ -95,8 +104,8 @@ _LOADING_GRADIENT = (  # graphite stops, as theme token names
     (0.65, "text-primary"),
     (1.0, "text-muted"),
 )
-_LOADING_PATH_D = (
-    "M 14 44 L 58 44 C 66 44, 72 16, 68 15 C 63 14, 62 44, 72 44 C 82 44, 82 28, 92 28 "
+_LOADING_CORE_D = (
+    "L 58 44 C 66 44, 72 16, 68 15 C 63 14, 62 44, 72 44 C 82 44, 82 28, 92 28 "
     "C 101 28, 100 44, 91 44 C 83 44, 83 28, 93 28 C 103 28, 105 44, 113 44 "
     "C 122 44, 124 28, 115 28 C 107 28, 106 44, 115 44 C 122 44, 124 34, 125 28 "
     "C 125 36, 127 44, 134 44 C 143 44, 145 28, 137 28 C 129 28, 129 44, 138 44 "
@@ -104,8 +113,9 @@ _LOADING_PATH_D = (
     "C 166 36, 167 44, 174 44 C 180 44, 182 29, 185 28 C 186 35, 186 44, 187 44 "
     "C 188 34, 194 27, 200 28 C 205 29, 204 44, 211 44 C 220 44, 223 28, 215 28 "
     "C 207 28, 207 44, 215 44 C 221 44, 224 34, 225 28 C 225 42, 224 60, 215 61 "
-    "C 207 62, 210 50, 224 46 C 234 44, 246 44, 306 44"
+    "C 207 62, 210 50, 224 46 C 234 44, 265 44,"
 )
+_LOADING_PATH_D = f"M 14 44 {_LOADING_CORE_D} 306 44"
 
 _SPLASH_ICON_PATH = (
     Path(__file__).resolve().parents[1] / "assets" / "hmet_mono_256.png"
@@ -117,17 +127,15 @@ _STYLESHEET = f"""
     border: none;
 }}
 #hmetSplashTitle {{
-    color: {_LIGHT["text-primary"]};
-    font-size: 26px;
-    font-weight: 600;
+    color: #151922;
 }}
 #hmetSplashSubtitle {{
     color: {_LIGHT["text-secondary"]};
-    font-size: 12px;
+    font-weight: 400;
 }}
 #hmetSplashVersionLabel {{
     color: {_LIGHT["text-muted"]};
-    font-size: 11px;
+    font-weight: 500;
 }}
 #hmetSplashStatusLabel {{
     color: {_LIGHT["text-secondary"]};
@@ -199,24 +207,29 @@ class _LoadingStroke(QWidget):
     """
 
     def __init__(
-        self, parent: QWidget | None = None, reduced_motion: bool = False
+        self,
+        parent: QWidget | None = None,
+        reduced_motion: bool = False,
+        area_height: int = _LOADING_AREA_H,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("hmetSplashLoadingStroke")
-        # Up to _LOADING_AREA_H tall, but it may shrink (the path scales to fit) so the
-        # splash keeps its 4:3 frame: a fixed 40 px pushed the layout minimum past 300 px.
-        self.setMinimumHeight(16)
-        self.setMaximumHeight(_LOADING_AREA_H)
+        self._area_height = max(24, int(area_height))
+        self.setMinimumHeight(min(24, self._area_height))
+        self.setMaximumHeight(self._area_height)
         self.setMinimumWidth(0)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._reduced = reduced_motion
         self._path = _loading_stroke_path(_LOADING_PATH_D)
+        self._cached_key: tuple[int, int] | None = None
+        self._cached_geom: tuple[QPainterPath, float, float] | None = None
         self._started_at = time.monotonic()
         self._timer = QTimer(self)
         self._timer.setInterval(_LOADING_TICK_MS)
         self._timer.timeout.connect(self._tick)
 
     def sizeHint(self) -> QSize:  # noqa: N802 - Qt override
-        return QSize(0, _LOADING_AREA_H)
+        return QSize(0, self._area_height)
 
     def start(self) -> None:
         if self._reduced or self._timer.isActive():
@@ -244,48 +257,69 @@ class _LoadingStroke(QWidget):
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 
+    def _path_for_size(
+        self, width: float, height: float
+    ) -> tuple[QPainterPath, float, float]:
+        key = (max(1, round(width)), max(1, round(height)))
+        if self._cached_key == key and self._cached_geom is not None:
+            return self._cached_geom
+        vb_w = _LOADING_VIEWBOX_H * (key[0] / key[1]) if key[1] > 0 else 320.0
+        min_x = 146.0 - vb_w / 2.0
+        max_x = 146.0 + vb_w / 2.0
+        half_stroke = _LOADING_STROKE_W / 2.0
+        start_x = min(min_x + half_stroke, 54.0)
+        end_x = max(max_x - half_stroke, 266.0)
+        path = _loading_stroke_path(
+            f"M {start_x:.2f} 44 {_LOADING_CORE_D} {end_x:.2f} 44"
+        )
+        self._cached_key = key
+        self._cached_geom = (path, min_x, max_x)
+        return self._cached_geom
+
     def paintEvent(self, _event) -> None:
-        bounds = self._path.boundingRect()
-        if bounds.isEmpty():
+        area = QRectF(self.rect())
+        if area.width() <= 0 or area.height() <= 0:
+            return
+        path, min_x, max_x = self._path_for_size(area.width(), area.height())
+        if path.isEmpty():
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        area = QRectF(self.rect()).adjusted(4.0, 2.0, -4.0, -2.0)
-        scale = min(area.width() / bounds.width(), area.height() / bounds.height())
-        centre = area.center()
-        painter.translate(centre.x(), centre.y())
+        scale = area.height() / _LOADING_VIEWBOX_H
+        painter.translate(-min_x * scale, -_LOADING_VIEWBOX_MIN_Y * scale)
         painter.scale(scale, scale)
-        painter.translate(-bounds.center().x(), -bounds.center().y())
 
         # Faint full trace: the handwriting path stays visible between strokes.
         trace = QPen(QColor(_LIGHT["border-default"]))  # visible but quiet before the stroke plays
         trace.setWidthF(_LOADING_STROKE_W)
         self._style_pen(trace)
         painter.setPen(trace)
-        painter.drawPath(self._path)
+        painter.drawPath(path)
 
         if not self._reduced and not self._timer.isActive():
             # Quiet phase (startup work is running): only the faint trace.
             painter.end()
             return
 
-        gradient = QLinearGradient(bounds.left(), 0.0, bounds.right(), 0.0)
+        gradient = QLinearGradient(min_x, 0.0, max_x, 0.0)
         for position, token in _LOADING_GRADIENT:
             gradient.setColorAt(position, QColor(_LIGHT[token]))
         pen = QPen(QBrush(gradient), _LOADING_STROKE_W)
         self._style_pen(pen)
-        if self._reduced:
+        path_len = path.length()
+        if self._reduced or path_len <= 0.0:
             painter.setOpacity(0.9)
         else:
+            on = path_len
+            off = path_len * 1.15
             fraction = self._cycle_fraction()
-            offset = _sample_keys(_LOADING_OFFSET_KEYS, fraction)
+            offset = _sample_keys(_LOADING_OFFSET_FRAC_KEYS, fraction) * path_len
             opacity = _sample_keys(_LOADING_OPACITY_KEYS, fraction)
-            on, off = _LOADING_DASH
             pen.setDashPattern([on / _LOADING_STROKE_W, off / _LOADING_STROKE_W])
             pen.setDashOffset((offset % (on + off)) / _LOADING_STROKE_W)
             painter.setOpacity(opacity)
         painter.setPen(pen)
-        painter.drawPath(self._path)
+        painter.drawPath(path)
         painter.end()
 
 
@@ -364,11 +398,13 @@ class _SplashProgressBar(QWidget):
 
 
 class HmetSplashScreen(QWidget):
-    """Frameless 4:3 startup splash; ``finish()`` once the app is ready."""
+    """Frameless wide startup splash; ``finish()`` once the app is ready."""
 
     closed = Signal()  # emitted after close, before deleteLater (handover)
     GRID_SPACING = 44
-    CORNER_RADIUS = 18
+    CORNER_RADIUS = 40
+    INNER_CORNER_RADIUS = 30
+    OUTER_INSET = 10
 
     def __init__(
         self,
@@ -393,97 +429,162 @@ class HmetSplashScreen(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(_STYLESHEET)
 
-        # 4:3 frame, preferred 400x300, capped by the usable desktop
-        # (width <= 65 %, height <= 70 %) so it stays fully on one screen
-        # even at 4K / high display scaling.
+        # Wide 380x160 card (1/2 scale of the 760x320 reference grid), capped by
+        # the usable desktop (width <= 65 %, height <= 70 %) so it stays crisp
+        # and proportional at any screen resolution.
         screen = self.screen()
         available = screen.availableGeometry() if screen is not None else None
         if available is not None and not available.isEmpty():
             width = min(
-                400,
+                _PREFERRED_WIDTH,
                 int(available.width() * 0.65),
-                int(available.height() * 0.70) * 4 // 3,
+                int(available.height() * 0.70) * _BASE_WIDTH // _BASE_HEIGHT,
             )
-            height = width * 3 // 4
-            self.resize(max(320, width), max(240, height))
+            height = width * _BASE_HEIGHT // _BASE_WIDTH
+            self.resize(max(320, width), max(135, height))
         else:
-            self.resize(400, 300)
+            self.resize(_PREFERRED_WIDTH, _PREFERRED_HEIGHT)
+        self._scale = self.width() / float(_BASE_WIDTH)
+
+        outer_inset = max(3, round(self.OUTER_INSET * self._scale))
+        inner_pad_x = max(8, round(28 * self._scale))
+        inner_pad_top = max(8, round(26 * self._scale))
+        inner_pad_bottom = max(6, round(20 * self._scale))
+        pad_x = outer_inset + inner_pad_x
+        pad_top = outer_inset + inner_pad_top
+        pad_bottom = outer_inset + inner_pad_bottom
+        logo_size = max(48, round(_LOGO_SIZE * self._scale))
+        hero_gap = max(8, round(24 * self._scale))
+        loading_h = max(24, round(_LOADING_AREA_H * self._scale))
 
         self._icon_label = QLabel()
         self._icon_label.setObjectName("hmetSplashIconLabel")
-        self._icon_label.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        self._load_icon()
+        self._icon_label.setFixedSize(logo_size, logo_size)
+        self._icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._load_icon(logo_size)
 
-        self._title = QLabel("HMET")
+        self._title = QLabel("HMET Analyzer")
         self._title.setObjectName("hmetSplashTitle")
-        self._title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self._title.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
 
-        self._subtitle = QLabel(QCoreApplication.translate("_SplashProgressBar", "Head-mounted eye-tracking video analysis tool"))
+        title_px = max(18, round(69 * self._scale))
+        title_font = QFont()
+        title_font.setFamilies(
+            ["Segoe UI Variable Display", "Arial Black", "Segoe UI", "Microsoft YaHei UI"]
+        )
+        title_font.setWeight(QFont.Weight.ExtraBold)
+        title_font.setPixelSize(title_px)
+        title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.03 * title_px)
+
+        avail_title_w = max(120, self.width() - 2 * pad_x - logo_size - hero_gap)
+        needed_w = QFontMetrics(title_font).horizontalAdvance("HMET Analyzer")
+        if needed_w > avail_title_w:
+            title_px = max(18, int(title_px * avail_title_w / needed_w))
+            title_font.setPixelSize(title_px)
+            title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.03 * title_px)
+            while (
+                title_px > 18
+                and QFontMetrics(title_font).horizontalAdvance("HMET Analyzer") > avail_title_w
+            ):
+                title_px -= 1
+                title_font.setPixelSize(title_px)
+                title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.03 * title_px)
+        self._title.setFont(title_font)
+
+        title_fm = QFontMetrics(title_font)
+        title_box_h = min(title_fm.height(), title_fm.capHeight() + title_fm.descent() + 3)
+        self._title.setFixedHeight(title_box_h)
+
+        self._subtitle = QLabel(
+            QCoreApplication.translate(
+                "_SplashProgressBar", "Head-mounted eye-tracking video analysis tool"
+            )
+        )
         self._subtitle.setObjectName("hmetSplashSubtitle")
-        self._subtitle.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self._subtitle.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        sub_font = QFont(self._subtitle.font())
+        sub_font.setPixelSize(max(9, round(14 * self._scale)))
+        sub_font.setWeight(QFont.Weight.Normal)
+        self._subtitle.setFont(sub_font)
 
         self._version = QLabel(f"Version {app_version}")
         self._version.setObjectName("hmetSplashVersionLabel")
-        self._version.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self._version.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom)
+        ver_font = QFont(self._version.font())
+        ver_font.setPixelSize(max(8, round(12.5 * self._scale)))
+        ver_font.setWeight(QFont.Weight.Medium)
+        self._version.setFont(ver_font)
 
-        self._status = QLabel(QCoreApplication.translate("_SplashProgressBar", "Starting HMET Analyzer…"))
+        # Hidden status/progress trackers keep external startup telemetry APIs intact
+        # without showing legacy status lines on screen.
+        self._status = QLabel(
+            QCoreApplication.translate("_SplashProgressBar", "Starting HMET Analyzer…"),
+            self,
+        )
         self._status.setObjectName("hmetSplashStatusLabel")
-        self._status.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self._status.hide()
 
-        # The handwritten "loading" stroke is the splash's only loading cue.  The
-        # progress model still tracks the real startup stages (set_progress /
-        # progress_value) but is not shown.
         self._progress = _SplashProgressBar(self, reduced_motion=self._reduced)
         self._progress.hide()
-        self._loading = _LoadingStroke(reduced_motion=self._reduced)
+        self._loading = _LoadingStroke(
+            reduced_motion=self._reduced, area_height=loading_h
+        )
 
-        # Text labels must never raise the window's minimum size above the
-        # small frame: a QLabel's natural text width would otherwise force
-        # the 4:3 splash wider.
+        # Text labels must never raise the window's minimum size above the card width.
         for label in (self._title, self._subtitle, self._version, self._status):
             label.setMinimumWidth(0)
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
 
+        sub_h = QFontMetrics(sub_font).height()
+        ver_h = QFontMetrics(ver_font).height()
+        desired_gap = max(4, round(18 * self._scale))
+        max_gap = max(
+            3, logo_size - title_box_h - sub_h - ver_h - max(3, round(6 * self._scale))
+        )
+
+        right_col = QWidget(self)
+        right_col.setFixedHeight(logo_size)
+        right_layout = QVBoxLayout(right_col)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+        right_layout.addWidget(self._title)
+        right_layout.addSpacing(min(desired_gap, max_gap))
+        right_layout.addWidget(self._subtitle)
+        right_layout.addStretch(1)
+        right_layout.addWidget(self._version)
+
+        hero_row = QHBoxLayout()
+        hero_row.setContentsMargins(0, 0, 0, 0)
+        hero_row.setSpacing(hero_gap)
+        hero_row.addWidget(
+            self._icon_label, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+        )
+        hero_row.addWidget(right_col, 1, Qt.AlignmentFlag.AlignTop)
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(6)
+        layout.setContentsMargins(pad_x, pad_top, pad_x, pad_bottom)
+        layout.setSpacing(0)
+        layout.addLayout(hero_row)
         layout.addStretch(1)
-        layout.addWidget(self._icon_label)
-        layout.addStretch(1)
-        layout.addWidget(self._title)
-        layout.addWidget(self._subtitle)
-        layout.addWidget(self._version)
-        layout.addSpacing(6)
-        layout.addWidget(self._status)
-        layout.addSpacing(2)
         layout.addWidget(self._loading)
 
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt override
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        outer_r = self.CORNER_RADIUS * self._scale
+        inset = float(max(3, round(self.OUTER_INSET * self._scale)))
+        inner_r = max(4.0, outer_r - inset)
+
         outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        outer_path = QPainterPath()
-        outer_path.addRoundedRect(outer, self.CORNER_RADIUS, self.CORNER_RADIUS)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(_LIGHT["bg-canvas"]))
-        painter.drawPath(outer_path)
+        painter.setPen(QPen(QColor(20, 26, 36, 22), 1.0))
+        painter.setBrush(QColor("#F2F4F7"))
+        painter.drawRoundedRect(outer, outer_r, outer_r)
 
-        # Keep the decorative grid inside the translucent outer corners.
-        painter.save()
-        painter.setClipPath(outer_path)
-        painter.setPen(QColor(100, 116, 139, 18))
-        for x in range(0, self.width() + 1, self.GRID_SPACING):
-            painter.drawLine(x, 0, x, self.height())
-        for y in range(0, self.height() + 1, self.GRID_SPACING):
-            painter.drawLine(0, y, self.width(), y)
-        painter.restore()
-
-        card = QRectF(self.rect()).adjusted(14, 14, -14, -14)
-        painter.setPen(QPen(QColor(_LIGHT["border-default"]), 1))
-        card_fill = QColor(_LIGHT["bg-surface"])
-        card_fill.setAlpha(248)
-        painter.setBrush(card_fill)
-        painter.drawRoundedRect(card, 12, 12)
+        card = QRectF(self.rect()).adjusted(inset, inset, -inset, -inset)
+        painter.setPen(QPen(QColor(20, 26, 36, 26), 1.0))
+        painter.setBrush(QColor(_LIGHT["bg-surface"]))
+        painter.drawRoundedRect(card, inner_r, inner_r)
         painter.end()
 
     # ------------------------------------------------------------------
@@ -536,21 +637,23 @@ class HmetSplashScreen(QWidget):
         self._do_finish(fade=False)
 
     # ------------------------------------------------------------------
-    def _load_icon(self) -> None:
+    def _load_icon(self, target_size: int = _LOGO_SIZE) -> None:
         pixmap = QPixmap(str(_SPLASH_ICON_PATH))
         if pixmap.isNull():
             fallback = application_icon_path()
             if fallback.exists():
                 pixmap = QPixmap(str(fallback))
         if not pixmap.isNull():
-            self._icon_label.setPixmap(
-                pixmap.scaled(
-                    96,
-                    96,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
+            dpr = max(1.0, self.devicePixelRatioF())
+            scaled_px = max(1, round(target_size * dpr))
+            scaled = pixmap.scaled(
+                scaled_px,
+                scaled_px,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
             )
+            scaled.setDevicePixelRatio(dpr)
+            self._icon_label.setPixmap(scaled)
         else:
             self._icon_label.hide()
 

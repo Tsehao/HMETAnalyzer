@@ -50,6 +50,7 @@ from hmet_analyzer.app.run_progress_text import (
 from hmet_analyzer.app.shell.shell_controller import (
     AUTO_COLLAPSE_BELOW_WIDTH,
     activity_task_rows,
+    register_page_motion,
 )
 from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 
@@ -217,6 +218,7 @@ class MainWindow(QMainWindow):
         # "running".
         self._sync_terminal_task_ids: dict[str, None] = {}
         self._project_open_pending = False
+        self._project_open_overlay = None
         self._close_coordinated = False
         self._current_results_export_cancellation = None
         self._current_results_export_progress_dialog = None
@@ -327,9 +329,23 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         self.qml_shell_controller.set_download_queue(getattr(self.bootstrap, "download_queue", None))
+        # A4 page enter motion: pages know their sidebar order; on for the real window only.
+        register_page_motion(self.bootstrap)
+        from hmet_analyzer.app.qml import page_motion
+
+        page_motion.set_enabled(True)
         settings_vm = getattr(self.bootstrap, "settings_vm", None)
         if settings_vm is not None:
             settings_vm.downloadLaunchRequested.connect(self.qml_shell_controller.launchDownloads)
+            self.qml_shell_controller.set_network_hint_source(settings_vm)
+        # The ask bubble sees the current page and project and runs its actions through the shell.
+        ai_assist = getattr(self.bootstrap, "ai_assist", None)
+        if ai_assist is not None:
+            from hmet_analyzer.app.controllers.assistant_actions import AssistantActionBridge
+
+            self._assistant_actions = AssistantActionBridge(self.qml_shell_controller, self.bootstrap)
+            ai_assist.ask_vm.set_context_provider(self._assistant_actions.context)
+            ai_assist.ask_vm.set_action_executor(self._assistant_actions.execute)
         # Page onboarding tours; "don't show again" is kept per page in QSettings.
         self.guide_controller = GuideController(
             store=QSettingsOnboardingStore(QSettings("HMET", "HMET Analyzer")),
@@ -1302,7 +1318,12 @@ class MainWindow(QMainWindow):
             project_path=str(project_path),
         )
         self._project_open_pending = True
-        self.bootstrap.welcome_page.set_project_opening(True, stage_text=QCoreApplication.translate("MainWindow", "Resolving project path…"))
+        stage_text = QCoreApplication.translate("MainWindow", "Resolving project path…")
+        welcome = self.bootstrap.welcome_page
+        welcome.set_loading_card_elsewhere(True)
+        welcome.set_project_opening(True, stage_text=stage_text)
+        if not self._show_project_open_overlay(stage_text):
+            welcome.set_loading_card_elsewhere(False)
         self.status_bar.showMessage(QCoreApplication.translate("MainWindow", "Opening project…"))
         accepted = self.bootstrap.open_existing_project(
             project_path,
@@ -1328,6 +1349,8 @@ class MainWindow(QMainWindow):
                 self.bootstrap.welcome_page.set_stage_progress(
                     event.completed, event.total, event.stage_text
                 )
+            if self._project_open_overlay is not None:
+                self._project_open_overlay.set_stage_text(event.stage_text)
             self.status_bar.showMessage(event.stage_text or QCoreApplication.translate("MainWindow", "Opening project…"))
         elif event.kind == "finished" and not event.success:
             message = event.error_message or QCoreApplication.translate("MainWindow", "Opening the project failed.")
@@ -1344,8 +1367,29 @@ class MainWindow(QMainWindow):
         if self._project_open_pending:
             self._finish_welcome_project_open()
 
+    def _show_project_open_overlay(self, stage_text: str) -> bool:
+        """Draw the open card in its own view so the GUI thread cannot stall it."""
+        try:
+            if self._project_open_overlay is None:
+                from hmet_analyzer.app.qml.loading_overlay import ProjectOpenOverlay
+
+                self._project_open_overlay = ProjectOpenOverlay(self)
+            return self._project_open_overlay.show_over(self.bootstrap.welcome_page, stage_text)
+        except Exception as error:
+            log_event(
+                "ui.project_open_overlay_failed",
+                "Project-open overlay failed; the page card is used",
+                level="WARNING",
+                error=str(error),
+                error_type=type(error).__name__,
+            )
+            return False
+
     def _finish_welcome_project_open(self, *, clear_status: bool = True) -> None:
         self._project_open_pending = False
+        if self._project_open_overlay is not None:
+            self._project_open_overlay.hide()
+        self.bootstrap.welcome_page.set_loading_card_elsewhere(False)
         self.bootstrap.welcome_page.set_project_opening(False)
         if clear_status:
             self.status_bar.clearMessage()

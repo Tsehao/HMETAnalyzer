@@ -129,6 +129,8 @@ def _publish_step_tour(step: int) -> None:
 class StatisticsViewModel(PageViewModel):
     """Pure Python + QtCore view-model preserving ``StatisticsWorkspace`` + ``ResultsWorkspace``."""
 
+    hold_notifies_when_hidden = True
+
     _PAGE9_STEPS = ("sources", "conditions", "dataset", "export")
 
     # --- Original StatisticsWorkspace + ResultsWorkspace signals ---

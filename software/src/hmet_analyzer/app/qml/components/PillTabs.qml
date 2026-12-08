@@ -7,12 +7,14 @@ import Theme
 // tabs; the current tab is dark with white text. Modelled on the Uiverse
 // "cir-tabs" the user picked. Both the track and the tabs are fully rounded, and
 // the tab radius is the track radius minus the inset, so the corners run parallel.
-// Changing tabs fades the dark background, text colour and shadow (220 ms, ease out).
+// Changing tabs slides one dark pill (with its shadow) to the new tab: the leading
+// edge first, the trailing edge after, up to 10% thinner while stretched
+// (SelectionTrack); the text colours fade in motion.fast (120 ms, ease out) so they keep up with the pill.
 // Controlled: it never sets currentIndex itself; the page sets it.
 //   PillTabs { model: [qsTr("A"), qsTr("B")]; currentIndex: 0; onActivated: (i) => ... }
 // Pages that share one tab group across separate engines (the Epoch pages) pass
 // `active` (the page is on screen) and a `memoKey`: when the page becomes active
-// the tabs start at the previous page's tab and fade to their own.
+// the tabs start at the previous page's tab and slide to their own.
 Item {
     id: root
 
@@ -32,7 +34,7 @@ Item {
     readonly property int gap: 4
     readonly property int tabH: 30
     readonly property int tabPadX: 18
-    readonly property int duration: 220
+    readonly property int duration: Theme.motion.fast
     readonly property var curve: [0.22, 1, 0.36, 1, 1, 1]
 
     implicitWidth: row.implicitWidth + 2 * (borderW + inset)
@@ -55,7 +57,7 @@ Item {
             if (enabledAt(i)) { select(i); return }
         }
     }
-    // Start at the previous page's tab without animation, then fade to our own.
+    // Start at the previous page's tab without animation, then slide to our own.
     function enter() {
         if (root.memoKey === "") return
         const from = memo.read(root.memoKey, root.currentIndex)
@@ -66,9 +68,12 @@ Item {
         }
         root.animate = false
         root.shownIndex = from
+        pillTrack.jump()
         root.animate = true
         Qt.callLater(() => { root.shownIndex = Qt.binding(() => root.currentIndex) })
     }
+
+    readonly property Item shownTab: (rep.count > 0 && shownIndex >= 0 && shownIndex < rep.count) ? rep.itemAt(shownIndex) : null
     onActiveChanged: if (active) enter()
     onCurrentIndexChanged: if (active && memoKey !== "") memo.write(memoKey, currentIndex)
     Component.onCompleted: if (active && memoKey !== "") memo.write(memoKey, currentIndex)
@@ -94,6 +99,33 @@ Item {
         }
     }
 
+    // The one dark pill under the current tab, with its own small shadow.
+    SelectionTrack {
+        id: pillTrack
+        key: root.shownIndex
+        animate: root.animate
+        squeeze: 0.10
+        targetStart: root.shownTab ? row.x + root.shownTab.x : 0
+        targetEnd: root.shownTab ? row.x + root.shownTab.x + root.shownTab.width : 0
+    }
+    Rectangle {
+        readonly property real thick: root.tabH * pillTrack.crossScale
+        visible: root.shownTab !== null
+        x: pillTrack.start
+        width: pillTrack.length
+        y: row.y + (root.tabH - thick) / 2
+        height: thick
+        radius: height / 2
+        color: Theme.primary
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowColor: Qt.rgba(0.055, 0.067, 0.086, 0.30)
+            shadowVerticalOffset: 3
+            shadowBlur: 0.4
+        }
+    }
+
     Row {
         id: row
         x: root.borderW + root.inset
@@ -101,6 +133,7 @@ Item {
         spacing: root.gap
 
         Repeater {
+            id: rep
             model: root.model
             delegate: Item {
                 id: tab
@@ -111,25 +144,6 @@ Item {
                 width: label.implicitWidth + 2 * root.tabPadX
                 height: root.tabH
                 opacity: usable || current ? 1 : 0.4
-
-                // Dark background of the current tab, with its own small shadow.
-                Rectangle {
-                    anchors.fill: parent
-                    radius: height / 2
-                    color: Theme.primary
-                    opacity: tab.current ? 1 : 0
-                    layer.enabled: true
-                    layer.effect: MultiEffect {
-                        shadowEnabled: true
-                        shadowColor: Qt.rgba(0.055, 0.067, 0.086, 0.30)
-                        shadowVerticalOffset: 3
-                        shadowBlur: 0.4
-                    }
-                    Behavior on opacity {
-                        enabled: root.animate
-                        NumberAnimation { duration: root.duration; easing.type: Easing.Bezier; easing.bezierCurve: root.curve }
-                    }
-                }
 
                 Text {
                     id: label

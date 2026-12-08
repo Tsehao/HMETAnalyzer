@@ -262,74 +262,72 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
-                    Column {
+                    KeyedColumn {
                         id: savedListCol
                         width: parent.width
-                        spacing: 0
+                        rows: root.vm.savedSections
+                        // Another recording: the new list applies at once.
+                        resetToken: root.vm.selectedRecordingIndex
+                        delegate: Rectangle {
+                            id: secRow
+                            required property var modelData
+                            width: savedListCol.width
+                            height: 36
+                            radius: Theme.rMd
+                            color: secRow.modelData.editing ? Theme.primarySubtle : (secHover.hovered ? Theme.bgHover : "transparent")
+                            border.width: secRow.modelData.editing ? 1 : 0
+                            border.color: Theme.primaryBorder
 
-                        Repeater {
-                            model: root.vm.savedSections
-                            delegate: Rectangle {
-                                id: secRow
-                                required property var modelData
-                                width: savedListCol.width
-                                height: 36
-                                radius: Theme.rMd
-                                color: secRow.modelData.editing ? Theme.primarySubtle : (secHover.hovered ? Theme.bgHover : "transparent")
-                                border.width: secRow.modelData.editing ? 1 : 0
-                                border.color: Theme.primaryBorder
+                            HoverHandler { id: secHover }
 
-                                HoverHandler { id: secHover }
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.sp2
+                                anchors.rightMargin: Theme.sp1
+                                spacing: Theme.sp2
 
-                                RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: Theme.sp2
-                                    anchors.rightMargin: Theme.sp1
-                                    spacing: Theme.sp2
+                                Rectangle {
+                                    width: 8
+                                    height: 8
+                                    radius: height / 2
+                                    color: secRow.modelData.color
+                                }
 
-                                    Rectangle {
-                                        width: 8
-                                        height: 8
-                                        radius: 4
-                                        color: secRow.modelData.color
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: secRow.modelData.label
+                                    elide: Text.ElideRight
+                                    color: Theme.textPrimary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fsLabel
+                                    font.weight: Font.Medium
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.vm.editSection(secRow.modelData.id)
                                     }
+                                }
 
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: secRow.modelData.label
-                                        elide: Text.ElideRight
-                                        color: Theme.textPrimary
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fsLabel
-                                        font.weight: Font.Medium
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.vm.editSection(secRow.modelData.id)
-                                        }
-                                    }
+                                // GPS-computed intervals sit beside frame-labelled ones.
+                                Badge {
+                                    visible: secRow.modelData.gps === true
+                                    text: "GPS"
+                                    tone: "neutral"
+                                }
 
-                                    // GPS-computed intervals sit beside frame-labelled ones.
-                                    Badge {
-                                        visible: secRow.modelData.gps === true
-                                        text: "GPS"
-                                        tone: "neutral"
-                                    }
+                                Text {
+                                    text: secRow.modelData.range
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: Theme.fsCaption
+                                    font.features: { "tnum": 1 }
+                                }
 
-                                    Text {
-                                        text: secRow.modelData.range
-                                        color: Theme.textMuted
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fsCaption
-                                        font.features: { "tnum": 1 }
-                                    }
-
-                                    IconButton {
-                                        visible: !root.vm.isFinalized
-                                        icon: "x"
-                                        tooltip: qsTr("Delete interval")
-                                        onClicked: root.vm.deleteSection(secRow.modelData.id)
-                                    }
+                                IconButton {
+                                    visible: !root.vm.isFinalized
+                                    icon: "x"
+                                    tooltip: qsTr("Delete interval")
+                                    onClicked: root.vm.deleteSection(secRow.modelData.id)
                                 }
                             }
                         }
@@ -456,7 +454,10 @@ Item {
                                     root.vm.selectFactor(opts[idx].value)
                             }
                             onAddRequested: (name) => root.vm.addFactor(name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(factorSelect)
+                                root.vm.removeFactor(root.vm.factorOptions[idx].value)
+                            }
                         }
                     }
 
@@ -473,6 +474,7 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Select {
+                            id: levelSelect
                             width: parent.width
                             size: "sm"
                             menuAlign: "right"
@@ -492,7 +494,10 @@ Item {
                                     root.vm.selectLevel(opts[idx].value)
                             }
                             onAddRequested: (name) => root.vm.addLevel(root.vm.selectedFactorId, name, "draft")
-                            onRemoveRequested: (idx) => root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            onRemoveRequested: (idx) => {
+                                designRemovalDialog.setOrigin(levelSelect)
+                                root.vm.removeLevel(root.vm.selectedFactorId, root.vm.levelOptions[idx].value)
+                            }
                         }
                     }
                 }
@@ -560,6 +565,7 @@ Item {
 
     // A factor or level that saved work uses: list what its removal releases.
     DesignRemovalDialog {
+        id: designRemovalDialog
         prompt: root.vm.removalPrompt
         onConfirmed: root.vm.confirmDesignRemoval()
         onCancelled: root.vm.cancelDesignRemoval()

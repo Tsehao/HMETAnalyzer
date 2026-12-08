@@ -152,7 +152,7 @@ Item {
                     anchors.centerIn: parent
                     width: 44
                     height: 4
-                    radius: 2
+                    radius: height / 2
                     color: handleArea.containsMouse || handleArea.pressed ? Theme.borderStrong : Theme.borderDefault
                     opacity: handle.enabled ? 1 : 0
                 }

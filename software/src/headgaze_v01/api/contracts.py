@@ -94,6 +94,9 @@ class QuickSourceFileInspection(BaseDTO):
     unreadable_files: list[str]
     import_eligible: bool
     has_warnings: bool
+    # Optional data found under the device's usual names: role -> file name
+    # (gps, imu, markers, external_video). Others can be bound after import.
+    streams_found: dict[str, str] = Field(default_factory=dict)
 
 class SourceFileInspection(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -1297,6 +1300,13 @@ class SummaryRecordingDTO(BaseDTO):
     external_video_status: Literal["detected", "not_detected", "unreadable"] = "not_detected"
     external_video_file_name: Optional[str] = None
     external_video_reason: Optional[str] = None
+    # Optional data streams: role (gps, imu, markers, external_video) ->
+    # native | bound | missing | detached | broken. Empty when unknown.
+    streams: dict[str, str] = Field(default_factory=dict)
+    # role -> file the stream uses (or used, when broken).
+    stream_files: dict[str, str] = Field(default_factory=dict)
+    # Roles whose change left earlier results out of date.
+    stale_streams: list[str] = Field(default_factory=list)
 
 
 class SummaryActivityDTO(BaseDTO):
@@ -2240,3 +2250,133 @@ class CommitGeofenceEpochsResultDTO(BaseDTO):
     primary_revision: Optional[EpochSectionRevisionDTO] = None
     total_added_count: int = Field(0, ge=0)
     warnings: list[str] = Field(default_factory=list)
+
+
+# Optional data streams of a recording (GPS, IMU, markers, external video):
+# bind a file under any name, unbind, and check it against the recording time.
+class StreamStateDTO(BaseDTO):
+    role: str  # gps | imu | markers | external_video
+    status: str  # native | bound | missing | detached | broken
+    origin: Optional[str] = None  # device | binding | legacy_link
+    file_name: Optional[str] = None
+    reason: Optional[str] = None  # broken: missing | changed | standard_missing
+    stale_kinds: list[str] = Field(default_factory=list)
+    can_unbind: bool = False
+
+
+class StreamColumnDTO(BaseDTO):
+    name: str
+    inferred_type: str
+    sample_values: list[str] = Field(default_factory=list)
+
+
+class StreamFieldDTO(BaseDTO):
+    key: str
+    required: bool
+    kind: str  # time | number | text
+    units: list[str] = Field(default_factory=list)
+    column: Optional[str] = None
+    unit: Optional[str] = None
+    confidence: str = "low"  # high | medium | low
+
+
+class StreamProfileDTO(BaseDTO):
+    # Table reader settings, passed back unchanged.
+    reader: dict[str, Any]
+    columns: dict[str, str] = Field(default_factory=dict)
+    units: dict[str, str] = Field(default_factory=dict)
+
+
+class ClockAlignmentDTO(BaseDTO):
+    mode: Literal["same_clock", "utc", "manual"]
+    offset_ms: float = 0.0
+    session_start_utc: Optional[str] = None
+
+
+class StreamFileInspectionDTO(BaseDTO):
+    role: str
+    file_name: str
+    columns: list[StreamColumnDTO] = Field(default_factory=list)
+    fields: list[StreamFieldDTO] = Field(default_factory=list)
+    profile: Optional[StreamProfileDTO] = None
+    timeline_available: bool = False
+    recording_duration_s: Optional[float] = None
+    # The recording records its start in UTC, so "utc" needs no start time.
+    recording_start_utc_known: bool = False
+    video_width: Optional[int] = None
+    video_height: Optional[int] = None
+    video_duration_s: Optional[float] = None
+
+
+class StreamCheckIssueDTO(BaseDTO):
+    code: str
+    severity: str  # blocking | warning
+
+
+class StreamPreviewDTO(BaseDTO):
+    rows_read: int
+    rows_written: int
+    skipped: dict[str, int] = Field(default_factory=dict)
+    rows_in_recording: int
+    inside_ratio: float
+    recording_coverage: float
+    rate_hz: Optional[float] = None
+    issues: list[StreamCheckIssueDTO] = Field(default_factory=list)
+    blocking: bool = False
+    dependents: list[str] = Field(default_factory=list)
+    sample_rows: list[dict[str, str]] = Field(default_factory=list)
+    # Recording seconds: the converted rows' span and the recording's own span.
+    stream_first_s: Optional[float] = None
+    stream_last_s: Optional[float] = None
+    recording_start_s: Optional[float] = None
+    recording_end_s: Optional[float] = None
+
+
+class StreamCandidateFileDTO(BaseDTO):
+    """A file in the recording's source folder that a stream could use."""
+
+    path: str
+    file_name: str
+    size_bytes: int = 0
+    likeness: Optional[float] = None
+    looks_like: Optional[str] = None
+    detached_role: Optional[str] = None
+
+
+class StreamRuleDTO(BaseDTO):
+    """A project rule that finds one stream's file in every recording (B5)."""
+
+    role: str
+    # "recording": pattern inside each recording folder; "workspace": below the data folder.
+    base: Literal["recording", "workspace"] = "recording"
+    # POSIX pattern; {participant} and {recording} are replaced per recording.
+    pattern: str
+    profile: Optional[StreamProfileDTO] = None
+    alignment: Optional[ClockAlignmentDTO] = None
+    auto_apply: bool = True
+    saved_at_utc: Optional[str] = None
+
+
+class StreamRuleCheckDTO(BaseDTO):
+    """One recording in a rule preview."""
+
+    recording_id: str
+    participant_id: str = ""
+    current_status: str
+    # no_match | ambiguous | unchanged | found | ready | warning | blocked | error
+    status: str
+    files: list[str] = Field(default_factory=list)
+    file: Optional[str] = None
+    issues: list[str] = Field(default_factory=list)
+    dependents: list[str] = Field(default_factory=list)
+    rows_in_recording: Optional[int] = None
+    inside_ratio: Optional[float] = None
+    error_code: Optional[str] = None
+
+
+class StreamRuleOutcomeDTO(BaseDTO):
+    recording_id: str
+    status: str  # bound | skipped | failed
+    file: Optional[str] = None
+    reason: Optional[str] = None
+    message: Optional[str] = None

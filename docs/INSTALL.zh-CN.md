@@ -96,7 +96,17 @@ HMET 调用 `ffmpeg` 和 `ffprobe` 解码视频与读取媒体信息。由于 Wi
 
 GPS Epoch 页面使用本地 `.mbtiles` 地图包绘制轨迹。把覆盖行车区域的 `.mbtiles` 文件放入 `software/basemaps/`（或根目录 `data/basemaps/`）并重新进入页面即可识别。格式要求与制图脚本说明见 [software/basemaps/README.zh-CN.md](../software/basemaps/README.zh-CN.md)。
 
-## 8. 从源码启动
+## 8. 可选：本地 AI 助手
+
+AI 助手（设置 → AI 助手）用 [llama.cpp](https://github.com/ggml-org/llama.cpp) 在本机运行小型语言模型，不向任何服务器发送内容。它默认关闭，下面的文件只有在你主动下载时才会安装。
+
+- **运行环境：** 在 **设置 → AI 助手 → 本地模型** 中下载 llama.cpp 运行环境（`b13024`，Vulkan 或 CPU 版），保存到 `software/tools/llama.cpp/`。Vulkan 版也能在 AMD 和 Intel 显卡上运行。
+- **模型：** 一个对话模型（Granite 4.2 3B、Gemma 4 E2B/E4B、Qwen3.5 4B 或 Nemotron 3.5 Bolt E4B，每个 2.2–6.2 GB），以及可选的 EmbeddingGemma 2（0.3 GB，用于按语义检索文档）。文件按大小和 SHA-256 校验，来自 Hugging Face 或 ModelScope。模型清单、大小和哈希见 `software/assets/LLM_MODEL_CATALOG.json`，许可证见 [THIRD_PARTY_NOTICES.zh-CN.md](THIRD_PARTY_NOTICES.zh-CN.md)。
+- **硬件：** 内存 12 GB 及以上。**显存上限**（默认 3 GB）决定多少层模型放到显卡上；设为 0 时只用处理器，可以运行但回答较慢。同步或 AOI 任务需要显存时，占用显卡的模型会自动停止。
+
+使用方法见 [USER_GUIDE.zh-CN.md](USER_GUIDE.zh-CN.md#5-本地-ai-助手可选)。
+
+## 9. 从源码启动
 
 ```powershell
 conda activate hmet

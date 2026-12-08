@@ -25,6 +25,10 @@ Item {
     height: list.height
 
     property var _rows: []
+    // Status and count by row key.  A model change that only moves these
+    // updates this map and keeps the rows (and their icons) in place.
+    property var _live: ({})
+    property string _shape: ""
     property var _parentOf: ({})
     property var _childrenOf: ({})
     property var expandedMap: ({})
@@ -55,6 +59,16 @@ Item {
                             count: c.count || 0, disabled: c.disabled === true, parentKey: e.key })
             }
         }
+        const live = {}
+        for (let r of rows) {
+            if (r.kind !== "group") live[r.key] = { status: r.status, count: r.count }
+        }
+        const shape = JSON.stringify(rows.map(r => [r.kind, r.key || "", r.text, r.icon || "",
+                                                    r.disabled === true, r.hasChildren === true]))
+        _live = live
+        if (shape === _shape)
+            return
+        _shape = shape
         _parentOf = parentOf
         _childrenOf = childrenOf
         if (parentOf[currentKey] !== undefined)
@@ -138,6 +152,9 @@ Item {
                 readonly property bool isGroup: kind === "group"
                 readonly property bool isChild: kind === "child"
                 readonly property string rowKey: modelData.key || ""
+                readonly property var live: root._live[rowKey] || ({})
+                readonly property string liveStatus: live.status || ""
+                readonly property int liveCount: live.count || 0
                 readonly property bool disabled: modelData.disabled === true
                 readonly property bool childOpen: isChild && root.isExpanded(modelData.parentKey) && !root.collapsed
                 readonly property bool isActive: !isGroup && rowKey !== "" && rowKey === root.highlightKey
@@ -151,12 +168,13 @@ Item {
                 // A2 children container: height 0 -> content (per child row, same timing)
                 height: isGroup ? (root.collapsed ? 21 : 34) : (isChild ? (childOpen ? 32 : 0) : 36)
                 Behavior on height {
-                    NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                    NumberAnimation { duration: Theme.move(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
                 }
-                opacity: (isChild && !childOpen) ? 0 : 1
-                // A2 children fade
-                Behavior on opacity {
-                    NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                // A2 children fade (M10): in once the row is half open, out early on close.
+                ContentReveal {
+                    target: row
+                    shown: !row.isChild || row.childOpen
+                    duration: Theme.motion.base
                 }
                 clip: isChild
                 visible: height > 0.5
@@ -266,24 +284,24 @@ Item {
                     spacing: 8
 
                     Item {
-                        visible: (row.modelData.status || "") !== ""
+                        visible: row.liveStatus !== ""
                         width: 8
                         height: 20
                         StatusDot {
                             anchors.centerIn: parent
-                            status: row.modelData.status || "none"
+                            status: (row.liveStatus || "none")
                         }
                     }
                     Rectangle {
-                        visible: (row.modelData.count || 0) > 0
+                        visible: row.liveCount > 0
                         width: Math.max(20, countText.implicitWidth + 12)
                         height: 20
-                        radius: 10
+                        radius: height / 2
                         color: Theme.primary
                         Text {
                             id: countText
                             anchors.centerIn: parent
-                            text: String(row.modelData.count || 0)
+                            text: String(row.liveCount)
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.fsCaption
                             font.weight: Font.DemiBold
@@ -303,7 +321,7 @@ Item {
                             rotation: root.isExpanded(row.rowKey) ? 90 : 0
                             // A2 chevron rotate
                             Behavior on rotation {
-                                NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                                NumberAnimation { duration: Theme.move(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
                             }
                         }
                     }
@@ -320,8 +338,8 @@ Item {
 
                 // Rail: status dot on the icon corner
                 StatusDot {
-                    visible: root.collapsed && !row.isGroup && (row.modelData.status || "") !== ""
-                    status: row.modelData.status || "none"
+                    visible: root.collapsed && !row.isGroup && row.liveStatus !== ""
+                    status: (row.liveStatus || "none")
                     x: row.pillX + row.pillW - 13
                     y: 6
                 }
@@ -329,28 +347,33 @@ Item {
         }
     }
 
-    // A1 single highlight block: slides and resizes to the active row.
+    // A1 single highlight block. Changing page: the edge facing the new row moves
+    // first, the other follows, and the block is up to 6% narrower while stretched.
+    // Rows moving (a group opening, the rail collapsing) only carry it along.
+    SelectionTrack {
+        id: vTrack
+        key: root.highlightKey
+        squeeze: 0.06
+        targetStart: root.activeRow ? root.activeRow.y : 0
+        targetEnd: root.activeRow ? root.activeRow.y + root.activeRow.height : 0
+    }
+    // Parent rows and child rows have different insets; that change uses the same timing.
+    SelectionTrack {
+        id: hTrack
+        key: root.highlightKey
+        targetStart: root.activeRow ? root.activeRow.pillX : 0
+        targetEnd: root.activeRow ? root.activeRow.pillX + root.activeRow.pillW : 0
+    }
     Rectangle {
         id: highlight
         z: -1
+        readonly property real fullW: hTrack.length
         visible: root.activeRow !== null
-        x: root.activeRow ? root.activeRow.pillX : 0
-        width: root.activeRow ? root.activeRow.pillW : 0
-        y: root.activeRow ? root.activeRow.y : 0
-        height: root.activeRow ? root.activeRow.height : 0
-        radius: (root.activeRow && root.activeRow.isChild) ? Theme.rSm : Theme.rMd
+        width: fullW * vTrack.crossScale
+        x: hTrack.start + (fullW - width) / 2
+        y: vTrack.start
+        height: vTrack.length
+        radius: Math.min((root.activeRow && root.activeRow.isChild) ? Theme.rSm : Theme.rMd, height / 2)
         color: Theme.primarySubtle
-        Behavior on y {
-            NumberAnimation { duration: Theme.motion.page; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring }
-        }
-        Behavior on height {
-            NumberAnimation { duration: Theme.motion.page; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring }
-        }
-        Behavior on x {
-            NumberAnimation { duration: Theme.motion.page; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring }
-        }
-        Behavior on width {
-            NumberAnimation { duration: Theme.motion.page; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring }
-        }
     }
 }

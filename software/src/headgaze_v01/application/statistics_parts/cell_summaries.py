@@ -177,7 +177,7 @@ class CellSummariesMixin:
                 "gaze_dispersion_px": "SCENE_FRAME_GAZE_CALCULATION_UNAVAILABLE",
                 "pupil_mean_mm": "PUPIL_VALIDITY_UNAVAILABLE",
                 "pupil_sd_mm": "PUPIL_VALIDITY_UNAVAILABLE",
-                "pupil_change_mean_mm": "PUPIL_VALIDITY_UNAVAILABLE",
+                "pupil_change_rate_mean_mm_s": "PUPIL_VALIDITY_UNAVAILABLE",
                 "vendor_event_count": "VENDOR_EVENT_TYPE_MAPPING_UNCONFIGURED",
             }
             for metric_id, reason in legacy_uncomputed_metrics.items():

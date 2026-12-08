@@ -70,6 +70,13 @@ def _first_run_preferences() -> AppPreferences:
     )
 
 
+def _int_or(value: Any, fallback: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
+
+
 class QSettingsAppPreferencesStore:
     """Load/save the versioned preference payload through one QSettings handle."""
 
@@ -145,6 +152,11 @@ class QSettingsAppPreferencesStore:
                 "export_root": prefs.general.export_root,
                 "ui_language": prefs.general.ui_language,
                 "gps_basemap_root": prefs.general.gps_basemap_root,
+                "motion_mode": prefs.general.motion_mode,
+                "ai_assist_enabled": bool(prefs.general.ai_assist_enabled),
+                "external_mcp_enabled": bool(prefs.general.external_mcp_enabled),
+                "external_mcp_port": int(prefs.general.external_mcp_port),
+                "external_mcp_key": prefs.general.external_mcp_key,
             },
             "video": {
                 "decode_mode": prefs.video.decode_mode,
@@ -181,6 +193,11 @@ class QSettingsAppPreferencesStore:
             "model_import": {
                 "schema_version": int(prefs.model_import.schema_version),
                 "download_root": str(getattr(prefs.model_import, "download_root", "") or ""),
+                "llm_vram_cap_mib": int(getattr(prefs.model_import, "llm_vram_cap_mib", 3072)),
+                "llm_download_source": str(getattr(prefs.model_import, "llm_download_source", "auto") or "auto"),
+                "llm_chat_model": str(getattr(prefs.model_import, "llm_chat_model", "") or ""),
+                "llm_load_embedding": bool(getattr(prefs.model_import, "llm_load_embedding", True)),
+                "llm_ctx_tokens": int(getattr(prefs.model_import, "llm_ctx_tokens", 8192)),
                 "links": {
                     str(key): {
                         "path": str(link.path),
@@ -278,6 +295,13 @@ class QSettingsAppPreferencesStore:
             if isinstance(model_import, dict)
             else ""
         )
+        # Files saved before the AI assistant have neither key: the defaults apply.
+        llm_cap = _int_or(model_import.get("llm_vram_cap_mib") if isinstance(model_import, dict) else None, 3072)
+        llm_source = str(model_import.get("llm_download_source", "auto") if isinstance(model_import, dict) else "auto")
+        mi = model_import if isinstance(model_import, dict) else {}
+        llm_chat_model = str(mi.get("llm_chat_model", "") or "")
+        llm_load_embedding = mi.get("llm_load_embedding", True) is not False
+        llm_ctx_tokens = _int_or(mi.get("llm_ctx_tokens"), 8192)
 
         return AppPreferences(
             general=GeneralPreferences(
@@ -286,6 +310,13 @@ class QSettingsAppPreferencesStore:
                 export_root=str(general.get("export_root", "")),
                 ui_language=str(general.get("ui_language", "zh_CN")),
                 gps_basemap_root=str(general.get("gps_basemap_root", "")),
+                # Older files have no motion_mode: follow the system setting.
+                motion_mode=str(general.get("motion_mode", "system")),
+                # Older files have no switch: AI assist stays off.
+                ai_assist_enabled=general.get("ai_assist_enabled", False) is True,
+                external_mcp_enabled=general.get("external_mcp_enabled", False) is True,
+                external_mcp_port=_int_or(general.get("external_mcp_port"), 0),
+                external_mcp_key=str(general.get("external_mcp_key", "") or ""),
             ),
             video=replace(
                 VideoPreferences(decode_mode=decode_mode),
@@ -341,5 +372,10 @@ class QSettingsAppPreferencesStore:
                 links=links,
                 download_root=download_root,
                 third_party_links=tp_links,
+                llm_vram_cap_mib=llm_cap,
+                llm_download_source=llm_source,
+                llm_chat_model=llm_chat_model,
+                llm_load_embedding=llm_load_embedding,
+                llm_ctx_tokens=llm_ctx_tokens,
             ),
         )

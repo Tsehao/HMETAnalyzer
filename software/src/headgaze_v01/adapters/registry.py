@@ -4,6 +4,10 @@ from pathlib import Path
 from typing import Optional
 from headgaze_v01.adapters.base import DeviceAdapter, AdapterMatch, AdapterError
 
+# Built-in device adapters are never replaced or removed at runtime.
+BUILTIN_ADAPTER_IDS: frozenset[str] = frozenset({"sol_glasses", "ais_class4", "mindlink"})
+
+
 class AdapterRegistry:
     def __init__(self) -> None:
         self._adapters: dict[str, DeviceAdapter] = {}
@@ -16,6 +20,28 @@ class AdapterRegistry:
                 f"Adapter '{adapter_id}' is already registered",
             )
         self._adapters[adapter_id] = adapter
+
+    def replace(self, adapter: DeviceAdapter) -> None:
+        """Register an adapter, overwriting a previous non-built-in one with the same id."""
+        adapter_id = adapter.descriptor.adapter_id
+        if adapter_id in BUILTIN_ADAPTER_IDS:
+            raise AdapterError(
+                "ADAPTER_PROTECTED",
+                f"Built-in adapter '{adapter_id}' cannot be replaced",
+            )
+        self._adapters[adapter_id] = adapter
+
+    def unregister(self, adapter_id: str) -> bool:
+        """Remove a non-built-in adapter; return False when it was not registered."""
+        if adapter_id in BUILTIN_ADAPTER_IDS:
+            raise AdapterError(
+                "ADAPTER_PROTECTED",
+                f"Built-in adapter '{adapter_id}' cannot be removed",
+            )
+        return self._adapters.pop(adapter_id, None) is not None
+
+    def adapter_ids(self) -> list[str]:
+        return list(self._adapters)
 
     def get(self, adapter_id: str) -> DeviceAdapter:
         if adapter_id not in self._adapters:

@@ -30,20 +30,16 @@ Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: 22
                 height: 22
-                radius: 11
-                color: row._st === "passed" ? Theme.successSubtle
-                       : row._st === "failed" ? Theme.dangerSubtle
-                       : row._st === "warning" ? Theme.warningSubtle
-                       : row._st === "running" ? Theme.primarySubtle
-                       : Theme.bgSubtle
+                radius: height / 2
+                color: row._st === "running" ? Theme.primarySubtle : Theme.bgSubtle
                 Behavior on color { ColorAnimation { duration: Theme.motion.base } }
 
-                // passed: success tick drawn on.
+                // passed: neutral graphite tick drawn on.
                 CheckMark {
                     anchors.centerIn: parent
                     width: 12
                     height: 12
-                    color: Theme.success
+                    color: Theme.textSecondary
                     visible: row._st === "passed"
                     drawn: row._st === "passed"
                 }
@@ -114,7 +110,7 @@ Column {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.detail || ""
-                color: row._st === "failed" ? Theme.danger : Theme.textMuted
+                color: Theme.textMuted
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.fsCaption
                 Behavior on color { ColorAnimation { duration: Theme.motion.base } }

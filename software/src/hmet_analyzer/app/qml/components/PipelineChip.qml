@@ -11,14 +11,8 @@ Item {
     property bool showConnector: true
 
     readonly property bool _alive: visible && (Window.window ? Window.window.visibility !== Window.Minimized : true)
-    readonly property color _border: stepState === "done" ? Qt.alpha(Theme.success, 0.35)
-                                    : stepState === "error" ? Qt.alpha(Theme.danger, 0.35)
-                                    : stepState === "running" ? Theme.primaryBorder
-                                    : Theme.borderDefault
-    readonly property color _fg: stepState === "done" ? Theme.success
-                                : stepState === "error" ? Theme.danger
-                                : stepState === "running" ? Theme.primary
-                                : Theme.textSecondary
+    readonly property color _border: stepState === "running" ? Theme.primaryBorder : Theme.borderDefault
+    readonly property color _fg: stepState === "pending" ? Theme.textSecondary : Theme.textPrimary
     readonly property bool _hasGlyph: stepState !== "pending"
 
     implicitWidth: chip.width + (showConnector ? 26 : 0)
@@ -34,10 +28,7 @@ Item {
         clip: true
         border.width: 1
         border.color: root._border
-        color: root.stepState === "done" ? Theme.successSubtle
-              : root.stepState === "error" ? Theme.dangerSubtle
-              : root.stepState === "running" ? Theme.primarySubtle
-              : Theme.bgSurface
+        color: root.stepState === "running" ? Theme.primarySubtle : Theme.bgSurface
         Behavior on color { ColorAnimation { duration: Theme.motion.emphasis; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
         Behavior on border.color { ColorAnimation { duration: Theme.motion.emphasis; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
 
@@ -79,7 +70,7 @@ Item {
 
                 CheckMark {
                     anchors.fill: parent
-                    color: Theme.success
+                    color: Theme.primary
                     drawn: root.stepState === "done"
                     visible: root.stepState === "done"
                 }
@@ -143,7 +134,7 @@ Item {
             height: parent.height
             radius: 1
             width: root.stepState === "done" ? parent.width : 0
-            color: Theme.success
+            color: Theme.primary
             Behavior on width { NumberAnimation { duration: Theme.motion.emphasis; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.emphasized } }
         }
     }

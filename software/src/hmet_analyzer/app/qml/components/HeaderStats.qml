@@ -58,7 +58,7 @@ Item {
                             visible: cell.tone !== ""
                             width: 6
                             height: 6
-                            radius: 3
+                            radius: height / 2
                             anchors.verticalCenter: parent.verticalCenter
                             color: root.toneColor(cell.tone)
                         }
@@ -75,7 +75,7 @@ Item {
                     Text {
                         id: valueLabel
                         text: cell.valueText
-                        color: root.toneColor(cell.tone)
+                        color: Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsBody + 1
                         font.weight: Theme.weightSemibold

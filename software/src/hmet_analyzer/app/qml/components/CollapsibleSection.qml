@@ -45,7 +45,7 @@ Item {
                 // B7 chevron rotate
                 rotation: root.expanded ? 90 : 0
                 Behavior on rotation {
-                    NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                    NumberAnimation { duration: Theme.move(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
                 }
             }
             Text {
@@ -80,7 +80,7 @@ Item {
             // B7 height reveal
             height: root.expanded ? inner.height + 4 : 0
             Behavior on height {
-                NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
+                NumberAnimation { duration: Theme.move(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard }
             }
 
             Column {
@@ -90,6 +90,12 @@ Item {
                 width: reveal.width - 24
                 spacing: 6
             }
+        },
+        // M10: the content fades in once the height is half open and out early on close.
+        ContentReveal {
+            target: inner
+            shown: root.expanded
+            duration: Theme.motion.base
         }
     ]
 }

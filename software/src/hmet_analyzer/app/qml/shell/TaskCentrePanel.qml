@@ -14,6 +14,8 @@ Item {
     readonly property int _padBottom: 16
 
     signal closeFinished()
+    // True once a close has finished (and before the first open).
+    property bool _hidden: true
 
     width: 360 + 2 * _padX
     height: card.height + _padTop + _padBottom
@@ -22,27 +24,22 @@ Item {
         target: shell
         function onTaskCentreOpenChanged() {
             if (shell.taskCentreOpen) {
+                // Interruption (M9): start values only when the panel is fully hidden; an open
+                // while the close still runs grows back from the current frame.
+                // (The opacity binding may already read 1 here, so a flag says "hidden".)
+                const hidden = root._hidden && !closeAnim.running
+                root._hidden = false
                 closeAnim.stop()
-                if (Theme.reduceMotion) {
-                    panelGroup.opacity = 1
-                    panelGroup.scale = 1
-                    slideY.y = 0
-                } else {
+                if (hidden) {
+                    // Reduced motion: no scale or slide, only the short fade.
                     panelGroup.opacity = 0
-                    panelGroup.scale = 0.96
-                    slideY.y = -6
-                    openAnim.restart()
+                    panelGroup.scale = Theme.reduceMotion ? 1 : 0.96
+                    slideY.y = Theme.reduceMotion ? 0 : -6
                 }
+                openAnim.restart()
             } else {
                 openAnim.stop()
-                if (Theme.reduceMotion) {
-                    panelGroup.opacity = 0
-                    panelGroup.scale = 0.97
-                    slideY.y = -4
-                    root.closeFinished()
-                } else {
-                    closeAnim.restart()
-                }
+                closeAnim.restart()
             }
         }
     }
@@ -51,17 +48,17 @@ Item {
         id: openAnim
         NumberAnimation {
             target: panelGroup; property: "opacity"; to: 1
-            duration: Theme.dur(Theme.motion.base)
+            duration: Theme.fade(Theme.motion.base)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
         }
         NumberAnimation {
             target: panelGroup; property: "scale"; to: 1
-            duration: Theme.dur(Theme.motion.base)
+            duration: Theme.move(Theme.motion.base)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
         }
         NumberAnimation {
             target: slideY; property: "y"; to: 0
-            duration: Theme.dur(Theme.motion.base)
+            duration: Theme.move(Theme.motion.base)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard
         }
     }
@@ -70,27 +67,30 @@ Item {
         id: closeAnim
         NumberAnimation {
             target: panelGroup; property: "opacity"; to: 0
-            duration: Theme.dur(Theme.motion.fast)
+            duration: Theme.fade(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
         NumberAnimation {
-            target: panelGroup; property: "scale"; to: 0.97
-            duration: Theme.dur(Theme.motion.fast)
+            target: panelGroup; property: "scale"; to: Theme.reduceMotion ? 1 : 0.97
+            duration: Theme.move(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
         NumberAnimation {
-            target: slideY; property: "y"; to: -4
-            duration: Theme.dur(Theme.motion.fast)
+            target: slideY; property: "y"; to: Theme.reduceMotion ? 0 : -4
+            duration: Theme.move(Theme.motion.fast)
             easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.accelerate
         }
         onFinished: {
-            if (!shell.taskCentreOpen)
+            if (!shell.taskCentreOpen) {
+                root._hidden = true
                 root.closeFinished()
+            }
         }
     }
 
     Item {
         id: panelGroup
+        objectName: "taskPanelGroup"
         x: root._padX
         y: root._padTop
         width: 360
@@ -214,7 +214,7 @@ Item {
                             anchors.centerIn: parent
                             width: 26
                             height: 26
-                            radius: 13
+                            radius: height / 2
                             color: Theme.textOnPrimary
                             scale: summary.clean ? 1 : 0
                             Behavior on scale { NumberAnimation { duration: Theme.dur(Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.decelerate } }
@@ -283,20 +283,56 @@ Item {
                     height: hintText.implicitHeight + 2 * Theme.sp2
                     visible: shell.downloadSummary.restartHint !== undefined && shell.downloadSummary.restartHint !== ""
                     radius: Theme.rMd
-                    color: Theme.successSubtle
+                    color: Theme.bgSubtle
+                    border.width: 1
+                    border.color: Theme.borderDefault
+                    Icon {
+                        x: Theme.sp3
+                        y: Theme.sp2 + 1
+                        name: "check"
+                        size: 14
+                        color: Theme.success
+                    }
                     Text {
                         id: hintText
-                        x: Theme.sp3
+                        x: Theme.sp3 + 20
                         y: Theme.sp2
-                        width: parent.width - 2 * Theme.sp3
+                        width: parent.width - 2 * Theme.sp3 - 20
                         wrapMode: Text.WordWrap
                         text: shell.downloadSummary.restartHint || ""
-                        color: Theme.success
+                        color: Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsCaption
                         font.weight: Font.DemiBold
                     }
                 }
+                }
+                // Network hint after a failed batch: points to the Model checkpoints check.
+                Item {
+                    width: column.width
+                    height: (shell.downloadSummary.networkHint || "") !== "" ? networkHintBox.height + 2 * Theme.sp2 : 0
+                    Rectangle {
+                        id: networkHintBox
+                        objectName: "taskNetworkHint"
+                        x: Theme.sp2
+                        y: Theme.sp2
+                        width: column.width - 2 * Theme.sp2
+                        height: networkHintText.implicitHeight + 2 * Theme.sp2
+                        visible: (shell.downloadSummary.networkHint || "") !== ""
+                        radius: Theme.rMd
+                        color: Theme.primarySubtle
+                        Text {
+                            id: networkHintText
+                            x: Theme.sp3
+                            y: Theme.sp2
+                            width: parent.width - 2 * Theme.sp3
+                            wrapMode: Text.WordWrap
+                            text: shell.downloadSummary.networkHint || ""
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
+                    }
                 }
                 Item {
                     width: parent.width

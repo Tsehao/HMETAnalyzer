@@ -592,8 +592,13 @@ def detect_imu_motion_intervals(
     sd_threshold: float = 3.0,
     *,
     scene_start_ns: float | None = None,
+    imu_path: Path | None = None,
+    imu_path_explicit: bool = False,
 ) -> list[tuple[float, float, float]]:
     """Detect high head-motion time intervals from IMU gyroscope data.
+
+    With ``imu_path_explicit`` the caller has resolved the file (a stream
+    binding) and ``imu_path`` is used as is, ``None`` meaning no IMU.
 
     Returns a list of (start_time_sec, end_time_sec, peak_magnitude_deg_s).
     If IMU data does not exist, has fewer than 20 rows, or lacks gyro columns,
@@ -605,6 +610,8 @@ def detect_imu_motion_intervals(
         input_dir / "canonical" / "imu.csv",
         input_dir.parent / "imu.csv",
     ]
+    if imu_path_explicit:
+        candidates = [imu_path] if imu_path is not None else []
     imu_path = next((p for p in candidates if p.is_file() and p.stat().st_size > 200), None)
     if imu_path is None:
         return []
@@ -642,7 +649,11 @@ def detect_imu_motion_intervals(
             return []
 
         time_sec = None
-        for col, scale in [
+        # A bound IMU file converted by the stream binding already carries
+        # recording time (microseconds from the first scene frame).
+        if "t_session_us" in df_clean.columns and df_clean["t_session_us"].dropna().count() >= 20:
+            time_sec = df_clean["t_session_us"].to_numpy(dtype=float) / 1e6
+        for col, scale in [] if time_sec is not None else [
             ("host_monotonic_ns", 1e9),
             ("imu_timestamp_ns", 1e9),
             ("utc_time_ns", 1e9),

@@ -5,7 +5,8 @@ import Theme
 // Workbench records list (mockup .records). model: array of {name, line, status}; status is a
 // StatusDot state. Search filters by name. Click selects (currentIndex) and emits activated(index).
 // multiSelect adds a checkbox per row; checkedIndexes holds the checked model indexes.
-// compactNames shows long names as first 4 + … + last 4; hover shows the full name.
+// compactNames elides long names in the middle to the width available, so both the start
+// (the ID) and the end stay readable; hover shows the full name.
 Item {
     id: root
 
@@ -33,9 +34,7 @@ Item {
 
     function displayName(name) {
         const full = String(name === undefined || name === null ? "" : name)
-        if (!compactNames || full.length <= 9)
-            return full
-        return full.slice(0, 4) + "…" + full.slice(-4)
+        return full
     }
 
     function _rebuild() {
@@ -251,7 +250,7 @@ Item {
             border.color: selected ? Theme.primaryBorder : "transparent"
 
             QQC.ToolTip.visible: hot && (
-                root.displayName(modelData.rec.name) !== String(modelData.rec.name)
+                nameText.truncated
                 || Boolean(modelData.rec.detail)
                 || lineText.truncated
             )
@@ -279,7 +278,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16
                     height: 16
-                    radius: 4
+                    radius: Theme.rXs
                     border.width: 1.5
                     border.color: rowItem.checked ? Theme.primary : Theme.borderStrong
                     color: rowItem.checked ? Theme.primary : Theme.bgSurface
@@ -317,9 +316,10 @@ Item {
                     spacing: 2
 
                     Text {
+                        id: nameText
                         width: parent.width
                         text: root.displayName(rowItem.modelData.rec.name)
-                        elide: Text.ElideRight
+                        elide: root.compactNames ? Text.ElideMiddle : Text.ElideRight
                         color: rowItem.selected ? Theme.primary : Theme.textPrimary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsControl

@@ -191,7 +191,7 @@ Rectangle {
                             onClicked: root.vm.updateSelectedMarker(codeInput.text, frameInput.text)
                         }
                         Button {
-                            variant: "danger"
+                            variant: "danger-outline"
                             text: qsTr("Delete")
                             enabled: root.vm.selectedMarkerId !== ""
                             onClicked: root.vm.deleteSelectedMarker()
@@ -552,7 +552,7 @@ Rectangle {
             Rectangle {
                 Layout.preferredWidth: 8
                 Layout.preferredHeight: 8
-                radius: 4
+                radius: height / 2
                 color: root.vm.statusTone === "danger" ? Theme.danger
                      : root.vm.statusTone === "warning" ? Theme.warning
                      : root.vm.statusTone === "success" ? Theme.success : Theme.primary

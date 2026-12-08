@@ -6,7 +6,9 @@ from collections.abc import Iterable
 from typing import Any
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
+
+from hmet_analyzer.app.viewmodels._device_names import device_name
 
 
 _SHORT_DEVICE_NAMES: dict[str, str] = {
@@ -14,6 +16,31 @@ _SHORT_DEVICE_NAMES: dict[str, str] = {
     "ais_class4": "AIS Class 4",
     "mindlink": "MindLink",
 }
+
+# The four kinds of extra data, in overview column order.
+_STREAM_NAMES = (
+    ("gps", QT_TRANSLATE_NOOP("ImportReviewViewModel", "GPS")),
+    ("imu", QT_TRANSLATE_NOOP("ImportReviewViewModel", "IMU")),
+    ("markers", QT_TRANSLATE_NOOP("ImportReviewViewModel", "External events")),
+    ("external_video", QT_TRANSLATE_NOOP("ImportReviewViewModel", "External video")),
+)
+
+
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("ImportReviewViewModel", text)
+
+
+def _stream_texts(group: Any) -> tuple[str, str]:
+    """Short list of the extra data found, and one line per kind for the tooltip."""
+    found = dict(getattr(group, "streams_found", ()) or ())
+    names = [_tr(name) for role, name in _STREAM_NAMES if role in found]
+    lines = []
+    for role, name in _STREAM_NAMES:
+        if role in found:
+            lines.append(QCoreApplication.translate("ImportReviewViewModel", "%1: %2").replace("%1", _tr(name)).replace("%2", found[role]))
+        else:
+            lines.append(QCoreApplication.translate("ImportReviewViewModel", "%1: none, can be bound on the project overview").replace("%1", _tr(name)))
+    return (_tr(", ").join(names) if names else "—"), "\n".join(lines)
 
 
 def _review_row(group: Any) -> dict[str, Any]:
@@ -31,12 +58,12 @@ def _review_row(group: Any) -> dict[str, Any]:
         device_text = QCoreApplication.translate("ImportReviewViewModel", "Unrecognized")
         device_tone = "danger"
     else:
-        device_text = _SHORT_DEVICE_NAMES.get(adapter_key, adapter_raw)
+        device_text = device_name(adapter_key, _SHORT_DEVICE_NAMES, adapter_raw)
         device_tone = "neutral"
 
     missing = tuple(group.required_missing)
     found = tuple(group.required_found)
-    optional = tuple(group.optional_found)
+    stream_text, stream_detail = _stream_texts(group)
     if missing:
         required_text = QCoreApplication.translate("ImportReviewViewModel", "{missing} missing: ").format(missing=len(missing)) + QCoreApplication.translate(
             "ImportReviewViewModel", ", "
@@ -69,8 +96,8 @@ def _review_row(group: Any) -> dict[str, Any]:
         "requiredText": required_text,
         "requiredTone": required_tone,
         "requiredDetail": "\n".join(missing or found),
-        "optionalText": QCoreApplication.translate("ImportReviewViewModel", "{optional} available").format(optional=len(optional)) if optional else "—",
-        "optionalDetail": "\n".join(optional),
+        "optionalText": stream_text,
+        "optionalDetail": stream_detail,
         "note": note,
     }
 
