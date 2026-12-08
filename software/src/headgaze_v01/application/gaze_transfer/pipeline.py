@@ -124,14 +124,66 @@ from headgaze_v01.application.gaze_transfer.visualization import (
 # ---------------------------------------------------------------------------
 
 
+def torch_runtime_info() -> dict[str, Any]:
+    """Describe the installed PyTorch without touching CUDA APIs that raise on CPU builds."""
+    info: dict[str, Any] = {
+        "torch_version": str(getattr(torch, "__version__", "")),
+        "torch_cuda_version": str(getattr(getattr(torch, "version", None), "cuda", None) or ""),
+    }
+    try:
+        info["cuda_built"] = bool(torch.backends.cuda.is_built())
+    except Exception as exc:  # very old or stripped builds
+        info["cuda_built"] = False
+        info["cuda_built_error"] = f"{type(exc).__name__}: {exc}"
+    try:
+        info["cuda_available"] = bool(info["cuda_built"] and torch.cuda.is_available())
+    except Exception as exc:
+        info["cuda_available"] = False
+        info["cuda_available_error"] = f"{type(exc).__name__}: {exc}"
+    info["build"] = "cuda" if info["cuda_built"] else "cpu"
+    return info
+
+
+def apply_cpu_runtime_guard(config: Config, device: str, logger: CsvLogger) -> None:
+    """On a CPU device (no NVIDIA GPU or the CPU build of PyTorch) switch off every
+    CUDA-only option before any model loads: FP16 MASt3R, CoTracker mixed precision
+    and CUDA correspondence matching. Each change is logged."""
+    if str(device).startswith("cuda"):
+        return
+    changed: dict[str, Any] = {}
+    if str(getattr(config, "mast3r_precision", "fp32")).strip().lower() != "fp32":
+        changed["mast3r_precision"] = (config.mast3r_precision, "fp32")
+        config.mast3r_precision = "fp32"
+    if bool(getattr(config, "cotracker_mixed_precision", False)):
+        changed["cotracker_mixed_precision"] = (True, False)
+        config.cotracker_mixed_precision = False
+    if str(getattr(config, "mast3r_match_device", "cpu")).strip().lower() == "cuda":
+        changed["mast3r_match_device"] = ("cuda", "cpu")
+        config.mast3r_match_device = "cpu"
+    if changed:
+        logger.log(
+            "runtime",
+            "No CUDA device: CUDA-only options switched to CPU settings (FP32)",
+            status="fallback",
+            device=device,
+            changed=changed,
+        )
+
+
 def select_device(requested: str) -> str:
+    requested = str(requested or "auto").strip().lower()
     if requested != "auto":
+        if requested == "cuda" and not torch_runtime_info()["cuda_built"]:
+            raise RuntimeError(
+                "CUDA was requested, but the installed PyTorch is the CPU build. "
+                "Use device Auto or CPU, or install the CUDA build of PyTorch in Settings."
+            )
         if requested == "cuda" and not torch.cuda.is_available():
             raise RuntimeError("Requested CUDA but torch.cuda.is_available() is False")
         if requested == "mps" and not torch.backends.mps.is_available():
             raise RuntimeError("Requested MPS but torch.backends.mps.is_available() is False")
         return requested
-    if torch.cuda.is_available():
+    if torch_runtime_info()["cuda_available"]:
         return "cuda"
     if torch.backends.mps.is_available():
         return "mps"
@@ -409,10 +461,13 @@ def run_pipeline(
                 status="warning" if missing_ids else "ok",
             )
 
+        runtime_info = torch_runtime_info()
+        run_stats["torch_runtime"] = runtime_info
         device = select_device(config.device)
         run_stats["device"] = device
         run_stats["cotracker_required_by_mode"] = bool(cotracker_required_for_mode(config))
-        logger.log("runtime", "Selected inference device", device=device)
+        logger.log("runtime", "Selected inference device", device=device, **runtime_info)
+        apply_cpu_runtime_guard(config, device, logger)
         initial_cuda_snapshot = probe_cuda_memory(
             device, requested_device=str(config.device), torch_module=torch
         )

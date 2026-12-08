@@ -4,6 +4,29 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). HMET Analyzer is currently in beta: interfaces and data formats may still adjust between releases.
 
+## [0.2.1-beta] - 2026-12-08
+
+### Added
+
+- **Per-video playback on the Sync page**: Each video has its own play button, playback bar and frame number, so the same moment can be found in both by hand. The bottom bar plays both videos together and is enabled once an alignment is saved.
+- **Clearer manual start frames**: "Take frames shown now" fills both start frames, a line under them shows the resulting offset and how it is saved from frame 0, and "Confirm these frames" saves them with a frame-by-frame map.
+
+### Changed
+
+- **Starts as administrator**: The installed app asks for administrator rights at every start, so file links for projects can be created on computers without Windows Developer Mode. Files can no longer be dragged into the app from an Explorer window that runs without administrator rights; use the folder buttons instead.
+- **Shorter IDs**: New recordings and sync runs get 10-character IDs instead of 26, which keeps sync output paths under the Windows path limit. Existing projects keep their IDs.
+- **Projects on portable drives**: When the drive cannot hold file links (for example exFAT or FAT32), a new project copies the recording files instead, after a notice.
+- **No NVIDIA GPU**: Sync switches to CPU settings (FP32) when CUDA is not available, including with the CPU build of PyTorch, and names the installed PyTorch build in the log. A failed sync shows its first error and where the error log is.
+- **Logs**: Sync steps and errors are also written to `pipeline.log` and `error.log` in `%LOCALAPPDATA%\HMET Analyzer\logs`.
+
+### Fixed
+
+- Sync failed in the installed app with "No module named 'scipy.cluster'": the scipy modules used by MASt3R were missing from the installer.
+- Buttons on the Data Import page flickered when the pointer rested on their bottom edge.
+- The automatic alignment status no longer moves the run button when its message changes length.
+- Hand-set start frames saved without a prior automatic alignment kept an incorrect reverse offset.
+- On the New Project page, a focus ring stayed on the first device card after an error dialog closed.
+
 ## [0.2.0-beta] - 2026-12-08
 
 This release includes the unreleased 0.1.8 and 0.1.9 work.

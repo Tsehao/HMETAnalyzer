@@ -3251,7 +3251,7 @@ Existing mapping and review artifacts are retained, but this library definition 
 <context>
     <name>CreateProjectController</name>
     <message>
-        <location filename="../../controllers/create_project_controller.py" line="+201"/>
+        <location filename="../../controllers/create_project_controller.py" line="+222"/>
         <source>Source format does not match adapter</source>
         <translation>来源格式与适配器不匹配</translation>
     </message>
@@ -3315,7 +3315,7 @@ Suggestion: {action}</source>
 处理建议：{action}</translation>
     </message>
     <message>
-        <location line="+16"/>
+        <location line="+26"/>
         <source>Project name already exists</source>
         <translation>项目名已存在</translation>
     </message>
@@ -14857,11 +14857,32 @@ The run was cancelled.</source>
     </message>
     <message>
         <location line="+3"/>
+        <location line="+37"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
     <message>
-        <location line="+41"/>
+        <location line="-12"/>
+        <source>Files will be copied</source>
+        <translation>将复制文件</translation>
+    </message>
+    <message>
+        <location line="+2"/>
+        <source>This drive cannot hold file links, so the recording files will be copied into the project.</source>
+        <translation>这个磁盘不支持文件链接，录制文件会复制到项目里。</translation>
+    </message>
+    <message>
+        <location line="+3"/>
+        <source>Portable drives formatted as exFAT or FAT32 often cannot. Copying needs about as much free space as the recordings and takes longer. To link instead, put the project on an NTFS drive.</source>
+        <translation>格式为 exFAT 或 FAT32 的移动硬盘通常不支持。复制需要和录制数据差不多大的剩余空间，耗时也更长。如果想用链接，请把项目放在 NTFS 格式的磁盘上。</translation>
+    </message>
+    <message>
+        <location line="+4"/>
+        <source>Copy and continue</source>
+        <translation>复制并继续</translation>
+    </message>
+    <message>
+        <location line="+28"/>
         <source>Project creation failed: {message}</source>
         <translation>项目创建失败：{message}</translation>
     </message>
@@ -21101,17 +21122,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>轨迹</translation>
     </message>
     <message>
-        <location line="+5"/>
-        <source>Lock sync</source>
-        <translation>锁定同步</translation>
-    </message>
-    <message>
-        <location line="+18"/>
+        <location line="+25"/>
         <source>Scene camera</source>
         <translation>场景相机</translation>
     </message>
     <message>
-        <location line="+15"/>
+        <location line="+36"/>
         <source>External camera</source>
         <translation>外部摄像机</translation>
     </message>
@@ -21152,27 +21168,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>更换视频</translation>
     </message>
     <message>
-        <location line="+52"/>
-        <source>External</source>
-        <translation>外部</translation>
-    </message>
-    <message>
-        <location line="+9"/>
-        <source>Previous external frame</source>
-        <translation>上一外部帧</translation>
-    </message>
-    <message>
-        <location line="+6"/>
-        <source>Next external frame</source>
-        <translation>下一外部帧</translation>
-    </message>
-    <message>
-        <location line="+9"/>
-        <source>Frame %1 / %2</source>
-        <translation>第 %1 / %2 帧</translation>
-    </message>
-    <message>
-        <location line="+17"/>
+        <location line="+81"/>
         <source>Frame %1</source>
         <translation>第 %1 帧</translation>
     </message>
@@ -21187,7 +21183,22 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>置信度</translation>
     </message>
     <message>
-        <location line="-53"/>
+        <location line="-265"/>
+        <source>Play the scene video only</source>
+        <translation>只播放场景视频</translation>
+    </message>
+    <message>
+        <location line="+153"/>
+        <source>Play the external video only</source>
+        <translation>只播放外部视频</translation>
+    </message>
+    <message>
+        <location line="+12"/>
+        <source>Synchronized playback below turns on after time alignment. Until then, line the videos up with the controls under each one.</source>
+        <translation>完成时间对齐后，下方的同步播放才可使用。在此之前，可用每个视频下方的控件分别对帧。</translation>
+    </message>
+    <message>
+        <location line="+47"/>
         <source>Alignment result</source>
         <translation>对齐结果</translation>
     </message>
@@ -21320,7 +21331,17 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>手动起始帧</translation>
     </message>
     <message>
-        <location line="+10"/>
+        <location line="+1"/>
+        <source>Not confirmed</source>
+        <translation>未确认</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Find the same moment in both videos with the controls under each video, take those frames, then confirm them.</source>
+        <translation>用每个视频下方的控件找到两个视频中的同一时刻，取用这两帧，再确认。</translation>
+    </message>
+    <message>
+        <location line="+13"/>
         <source>Scene start frame</source>
         <translation>场景起始帧</translation>
     </message>
@@ -21331,11 +21352,16 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+20"/>
-        <source>Use current frames</source>
-        <translation>使用当前帧</translation>
+        <source>Take frames shown now (%1 · %2)</source>
+        <translation>取用当前帧（场景 %1 · 外部 %2）</translation>
     </message>
     <message>
-        <location line="+22"/>
+        <location line="+21"/>
+        <source>Confirm these frames</source>
+        <translation>确认这两帧</translation>
+    </message>
+    <message>
+        <location line="+24"/>
         <source>Gaze mapping</source>
         <translation>注视映射</translation>
     </message>
@@ -21520,7 +21546,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>FP16 需要 NVIDIA 显卡；没有时自动使用 FP32。</translation>
     </message>
     <message>
-        <location line="-701"/>
+        <location line="-745"/>
         <source>Manage versions…</source>
         <translation>管理版本…</translation>
     </message>
@@ -21962,23 +21988,23 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     <name>SyncViewModel</name>
     <message>
         <location filename="../../viewmodels/sync_vm.py" line="+69"/>
-        <location line="+1632"/>
+        <location line="+1690"/>
         <source>Not run</source>
         <translation>未运行</translation>
     </message>
     <message>
-        <location line="-1631"/>
+        <location line="-1689"/>
         <source>Running</source>
         <translation>运行中</translation>
     </message>
     <message>
         <location line="+1"/>
-        <location line="+1645"/>
+        <location line="+1703"/>
         <source>Completed</source>
         <translation>已完成</translation>
     </message>
     <message>
-        <location line="-1644"/>
+        <location line="-1702"/>
         <source>Failed</source>
         <translation>失败</translation>
     </message>
@@ -22065,12 +22091,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+141"/>
-        <location line="+882"/>
+        <location line="+885"/>
         <source>Not aligned yet</source>
         <translation>尚未对齐</translation>
     </message>
     <message>
-        <location line="-860"/>
+        <location line="-863"/>
         <source>Select a recording with an external video</source>
         <translation>请选择带外部视频的录制</translation>
     </message>
@@ -22137,18 +22163,18 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+3"/>
-        <location line="+469"/>
+        <location line="+472"/>
         <source>External analysis source is ready</source>
         <translation>外部分析源已就绪</translation>
     </message>
     <message>
-        <location line="-767"/>
+        <location line="-770"/>
         <location line="+302"/>
         <source>Both videos are ready. Run time alignment.</source>
         <translation>两段视频均已就绪，请运行时间对齐。</translation>
     </message>
     <message>
-        <location line="+205"/>
+        <location line="+206"/>
         <source>Aligning scene frame {scene_frame} to external frame {action_frame}…</source>
         <translation>正在将场景帧 {scene_frame} 对齐到外部帧 {action_frame}…</translation>
     </message>
@@ -22158,12 +22184,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>同步播放</translation>
     </message>
     <message>
-        <location line="+35"/>
+        <location line="+36"/>
         <source>Synchronized seek timed out. Check that both videos are readable.</source>
         <translation>同步跳转超时，请检查两段视频是否可读。</translation>
     </message>
     <message>
-        <location line="+79"/>
+        <location line="+80"/>
         <source>Running spatial gaze transfer…</source>
         <translation>正在进行空间注视转移…</translation>
     </message>
@@ -22210,12 +22236,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+10"/>
-        <location line="+1392"/>
+        <location line="+1519"/>
         <source>Building the external analysis source…</source>
         <translation>正在构建外部分析源…</translation>
     </message>
     <message>
-        <location line="-1380"/>
+        <location line="-1507"/>
         <source>Created</source>
         <translation>已创建</translation>
     </message>
@@ -22261,12 +22287,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+15"/>
-        <location line="+1050"/>
+        <location line="+1175"/>
         <source>Cancelling alignment…</source>
         <translation>正在取消对齐…</translation>
     </message>
     <message>
-        <location line="-1048"/>
+        <location line="-1173"/>
         <source>{message} The first read of a long video can take a few minutes</source>
         <translation>{message} 首次读取长视频可能需要几分钟</translation>
     </message>
@@ -22296,7 +22322,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>对齐已取消</translation>
     </message>
     <message>
-        <location line="+183"/>
+        <location line="+220"/>
         <source>Choose the external camera video</source>
         <translation>选择外部摄像机视频</translation>
     </message>
@@ -22332,12 +22358,12 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
     </message>
     <message>
         <location line="+55"/>
-        <location line="+217"/>
+        <location line="+235"/>
         <source>Cancelling…</source>
         <translation>正在取消…</translation>
     </message>
     <message>
-        <location line="-215"/>
+        <location line="-233"/>
         <source>Cancel</source>
         <translation>取消</translation>
     </message>
@@ -22357,17 +22383,22 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>保存中…</translation>
     </message>
     <message>
+        <location line="+4"/>
+        <source>Confirm manual frames &amp; next</source>
+        <translation>确认手动帧并继续</translation>
+    </message>
+    <message>
         <location line="+1"/>
         <source>Confirm &amp; next</source>
         <translation>确认并下一步</translation>
     </message>
     <message>
-        <location line="+0"/>
+        <location line="-3"/>
         <source>Next: mapping</source>
         <translation>下一步：映射</translation>
     </message>
     <message>
-        <location line="+32"/>
+        <location line="+49"/>
         <source>Running · {value:.0f}%</source>
         <translation>运行中 · {value:.0f}%</translation>
     </message>
@@ -22533,12 +22564,17 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>前往事件</translation>
     </message>
     <message>
-        <location line="+40"/>
+        <location line="+39"/>
         <source>No alignment yet. Playing the scene video only.</source>
         <translation>尚无对齐，仅播放场景视频。</translation>
     </message>
     <message>
-        <location line="+212"/>
+        <location line="+205"/>
+        <source>Scene frame {scene} matches external frame {external} (offset {offset:+.3f} s). Saved from the start as scene {scene_zero} ↔ external {action_zero}, with a frame-by-frame map for every scene frame.</source>
+        <translation>场景第 {scene} 帧对应外部第 {external} 帧（偏移 {offset:+.3f} 秒）。保存时换算到起点：场景第 {scene_zero} 帧 ↔ 外部第 {action_zero} 帧，并逐帧生成每一帧场景画面的对应表。</translation>
+    </message>
+    <message>
+        <location line="+78"/>
         <source>Open a recording with an external video before aligning.</source>
         <translation>对齐前请先打开带外部视频的录制。</translation>
     </message>
@@ -22548,7 +22584,7 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <translation>无法确认：需要两段视频的实际 FPS。</translation>
     </message>
     <message>
-        <location line="+66"/>
+        <location line="+68"/>
         <source>Saving the confirmed frame correspondence…</source>
         <translation>正在保存已确认的帧对应关系…</translation>
     </message>
@@ -23346,6 +23382,30 @@ Please refer to https://github.com/Tsehao/HMETAnalyzer.</source>
         <location filename="../../../infrastructure/v01/sync_preview_adapter.py" line="+36"/>
         <source>Failed to build external analysis source: {exc}</source>
         <translation>构建外部分析源失败：{exc}</translation>
+    </message>
+</context>
+<context>
+    <name>VideoPaneControls</name>
+    <message>
+        <location filename="../../qml/components/VideoPaneControls.qml" line="+17"/>
+        <source>Play this video only</source>
+        <translation>只播放此视频</translation>
+    </message>
+    <message>
+        <location line="+11"/>
+        <location line="+8"/>
+        <source>Frame %1 / %2</source>
+        <translation>第 %1 / %2 帧</translation>
+    </message>
+    <message>
+        <location line="+48"/>
+        <source>Previous frame</source>
+        <translation>上一帧</translation>
+    </message>
+    <message>
+        <location line="+6"/>
+        <source>Next frame</source>
+        <translation>下一帧</translation>
     </message>
 </context>
 <context>

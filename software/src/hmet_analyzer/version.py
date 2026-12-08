@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-__version__: str = "0.2.0"
+__version__: str = "0.2.1"
 APP_VERSION: str = __version__
 APP_RELEASE_CHANNEL: str = "beta"
 APP_RELEASE_DATE: str = "2026-12-08"  # shown in Settings > About and the BibTeX entry

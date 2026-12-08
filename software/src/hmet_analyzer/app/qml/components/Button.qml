@@ -90,134 +90,143 @@ Item {
     height: controlHeight
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.45
-    // Press: quick squeeze; the primary release overshoots on the spring curve. Reduce-motion jumps to the end states.
-    scale: down ? pressScale : 1
-    Behavior on scale {
-        NumberAnimation {
-            duration: Theme.dur(root.look === "primary" && !root.down ? Theme.motion.fast : Theme.motion.instant)
-            easing.type: Easing.Bezier
-            easing.bezierCurve: root.look === "primary" && !root.down ? Theme.easing.spring : Theme.easing.standard
-        }
-    }
-    // Primary hover lift: 1 px up by transform only, so layout and metrics stay put.
-    transform: Translate {
-        y: root.lifted ? -1 : 0
-        Behavior on y { NumberAnimation { duration: Theme.dur(Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring } }
-    }
 
     Keys.onSpacePressed: { if (enabled && !loading) root.clicked() }
     Keys.onReturnPressed: { if (enabled && !loading) root.clicked() }
     Keys.onEnterPressed: { if (enabled && !loading) root.clicked() }
 
-    // Primary hover shadow: two low-opacity offset plates stand in for a blur (no effect layer, no MultiEffect cost).
-    Rectangle {
-        x: 0
-        y: 2
-        width: root.width
-        height: root.height
-        radius: root.radius
-        color: Theme.textPrimary
-        opacity: root.lifted ? 0.10 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
-    }
-    Rectangle {
-        x: -2
-        y: 3
-        width: root.width + 4
-        height: root.height + 4
-        radius: root.radius + 2
-        color: Theme.textPrimary
-        opacity: root.lifted ? 0.05 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
-    }
-
-    // Subtle tactile grounding shadow for outlined desktop buttons.
-    Rectangle {
-        x: 0
-        y: 1
-        width: root.width
-        height: root.height
-        radius: root.radius
-        color: Theme.textPrimary
-        opacity: (!root.down && root.enabled && (root.look === "secondary" || root.look === "danger-outline")) ? 0.05 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.instant) } }
-    }
-
-    // B1 background tint on hover (fast); press uses instant.
-    Rectangle {
-        id: bg
+    // Everything drawn lives in `face`; the hover lift and the press squeeze move only `face`.
+    // HoverHandler and TapHandler stay on the still root: when the item that detects the pointer
+    // moves with its own hover, a pointer on the edge row leaves and re-enters it in a loop and
+    // the button flickers (docs/agents/QML_INTERACTION_RULES.md, rule 1).
+    Item {
+        id: face
         anchors.fill: parent
-        radius: root.radius
-        color: root.bgColor
-        border.width: 1
-        border.color: root.borderColor
-        Behavior on color { ColorAnimation { duration: root.down ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
-        Behavior on border.color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
-    }
-
-    // B2 focus ring (keyboard focus only: the item takes focus from Tab, not from the mouse).
-    FocusRing {
-        target: bg
-        shown: root.activeFocus || root.forceFocus
-        targetRadius: root.radius
-        ringColor: root.look === "inverse" ? "#E7EBF1" : Theme.primary
-    }
-
-    Row {
-        id: row
-        anchors.centerIn: parent
-        height: root.controlHeight
-        spacing: root.iconSpacing
-
-        Item {
-            id: lead
-            width: root.iconSize
-            height: root.controlHeight
-            visible: root.loading || root.icon !== "" || root.blocked
-
-            Icon {
-                anchors.centerIn: parent
-                visible: !root.loading
-                name: root.blocked ? "lock" : root.icon
-                size: root.iconSize
-                color: root.iconColor
-            }
-
-            // Spinner (loading replaces the icon). Stops when reduce-motion or the window is minimised.
-            Shape {
-                id: spinner
-                anchors.centerIn: parent
-                width: 14
-                height: 14
-                visible: root.loading
-                ShapePath {
-                    strokeColor: root.iconColor
-                    strokeWidth: 2
-                    fillColor: "transparent"
-                    capStyle: ShapePath.RoundCap
-                    PathAngleArc { centerX: 7; centerY: 7; radiusX: 6; radiusY: 6; startAngle: 0; sweepAngle: 270 }
-                }
-                NumberAnimation on rotation {
-                    from: 0
-                    to: 360
-                    duration: Theme.motion.loopShimmer
-                    loops: Animation.Infinite
-                    running: spinner.visible && !Theme.reduceMotion && root.windowLive
-                }
+        // Press: quick squeeze; the primary release overshoots on the spring curve. Reduce-motion jumps to the end states.
+        scale: root.down ? root.pressScale : 1
+        Behavior on scale {
+            NumberAnimation {
+                duration: Theme.dur(root.look === "primary" && !root.down ? Theme.motion.fast : Theme.motion.instant)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: root.look === "primary" && !root.down ? Theme.easing.spring : Theme.easing.standard
             }
         }
+        // Primary hover lift: 1 px up by transform only, so layout and metrics stay put.
+        transform: Translate {
+            y: root.lifted ? -1 : 0
+            Behavior on y { NumberAnimation { duration: Theme.dur(Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.spring } }
+        }
 
-        Text {
-            visible: root.text !== ""
+        // Primary hover shadow: two low-opacity offset plates stand in for a blur (no effect layer, no MultiEffect cost).
+        Rectangle {
+            x: 0
+            y: 2
+            width: root.width
+            height: root.height
+            radius: root.radius
+            color: Theme.textPrimary
+            opacity: root.lifted ? 0.10 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+        }
+        Rectangle {
+            x: -2
+            y: 3
+            width: root.width + 4
+            height: root.height + 4
+            radius: root.radius + 2
+            color: Theme.textPrimary
+            opacity: root.lifted ? 0.05 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.fast) } }
+        }
+
+        // Subtle tactile grounding shadow for outlined desktop buttons.
+        Rectangle {
+            x: 0
+            y: 1
+            width: root.width
+            height: root.height
+            radius: root.radius
+            color: Theme.textPrimary
+            opacity: (!root.down && root.enabled && (root.look === "secondary" || root.look === "danger-outline")) ? 0.05 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.dur(Theme.motion.instant) } }
+        }
+
+        // B1 background tint on hover (fast); press uses instant.
+        Rectangle {
+            id: bg
+            anchors.fill: parent
+            radius: root.radius
+            color: root.bgColor
+            border.width: 1
+            border.color: root.borderColor
+            Behavior on color { ColorAnimation { duration: root.down ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+            Behavior on border.color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+        }
+
+        // B2 focus ring (keyboard focus only: the item takes focus from Tab, not from the mouse).
+        FocusRing {
+            target: bg
+            shown: root.activeFocus || root.forceFocus
+            targetRadius: root.radius
+            ringColor: root.look === "inverse" ? "#E7EBF1" : Theme.primary
+        }
+
+        Row {
+            id: row
+            anchors.centerIn: parent
             height: root.controlHeight
-            verticalAlignment: Text.AlignVCenter
-            horizontalAlignment: Text.AlignHCenter
-            text: root.text
-            font.family: Theme.fontFamily
-            font.pixelSize: root.labelSize
-            font.weight: root.solid ? Theme.weightSemibold : Theme.weightMedium
-            color: root.fgColor
-            Behavior on color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+            spacing: root.iconSpacing
+
+            Item {
+                id: lead
+                width: root.iconSize
+                height: root.controlHeight
+                visible: root.loading || root.icon !== "" || root.blocked
+
+                Icon {
+                    anchors.centerIn: parent
+                    visible: !root.loading
+                    name: root.blocked ? "lock" : root.icon
+                    size: root.iconSize
+                    color: root.iconColor
+                }
+
+                // Spinner (loading replaces the icon). Stops when reduce-motion or the window is minimised.
+                Shape {
+                    id: spinner
+                    anchors.centerIn: parent
+                    width: 14
+                    height: 14
+                    visible: root.loading
+                    ShapePath {
+                        strokeColor: root.iconColor
+                        strokeWidth: 2
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc { centerX: 7; centerY: 7; radiusX: 6; radiusY: 6; startAngle: 0; sweepAngle: 270 }
+                    }
+                    NumberAnimation on rotation {
+                        from: 0
+                        to: 360
+                        duration: Theme.motion.loopShimmer
+                        loops: Animation.Infinite
+                        running: spinner.visible && !Theme.reduceMotion && root.windowLive
+                    }
+                }
+            }
+
+            Text {
+                visible: root.text !== ""
+                height: root.controlHeight
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                text: root.text
+                font.family: Theme.fontFamily
+                font.pixelSize: root.labelSize
+                font.weight: root.solid ? Theme.weightSemibold : Theme.weightMedium
+                color: root.fgColor
+                Behavior on color { ColorAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.easing.standard } }
+            }
         }
     }
 

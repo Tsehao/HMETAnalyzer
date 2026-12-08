@@ -93,3 +93,5 @@ EpochModeSwitch 1.0 EpochModeSwitch.qml
 DesignRemovalDialog 1.0 DesignRemovalDialog.qml
 PillTabs 1.0 PillTabs.qml
 AiStar 1.0 AiStar.qml
+# Sync page: per-video play / step / scrub / frame number
+VideoPaneControls 1.0 VideoPaneControls.qml

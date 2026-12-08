@@ -40,43 +40,50 @@ Item {
     implicitHeight: size
     activeFocusOnTab: true
     opacity: enabled ? 1 : 0.45
-    // Press scale 0.96 (sheet .icon-btn.is-pressed)
-    scale: down ? 0.96 : 1
-    Behavior on scale { NumberAnimation { duration: Theme.motion.instant } }
 
     Keys.onSpacePressed: root.activate()
     Keys.onReturnPressed: root.activate()
     Keys.onEnterPressed: root.activate()
 
-    // B1 hover background tint (fast)
-    Rectangle {
-        id: bg
+    // Drawn parts live in `face`, which takes the press scale 0.96 (sheet .icon-btn.is-pressed).
+    // The handlers stay on the still root so the hit area never shrinks under the pointer
+    // (docs/agents/QML_INTERACTION_RULES.md, rule 1).
+    Item {
+        id: face
         anchors.fill: parent
-        radius: Theme.rSm
-        color: root.checked ? Theme.primarySubtle
-            : root.down ? Theme.bgSubtle
-            : root.hot ? Theme.bgHover
-            : root.bordered ? Theme.bgSurface : "transparent"
-        border.width: 1
-        border.color: root.checked ? Theme.primaryBorder
-            : root.bordered ? ((root.hot || root.down) ? Theme.borderStrong : Theme.borderDefault)
-            : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.motion.fast } }
-        Behavior on border.color { ColorAnimation { duration: Theme.motion.fast } }
-    }
+        scale: root.down ? 0.96 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.motion.instant } }
 
-    FocusRing {
-        target: bg
-        shown: root.activeFocus || root.forceFocus
-        targetRadius: Theme.rSm
-    }
+        // B1 hover background tint (fast)
+        Rectangle {
+            id: bg
+            anchors.fill: parent
+            radius: Theme.rSm
+            color: root.checked ? Theme.primarySubtle
+                : root.down ? Theme.bgSubtle
+                : root.hot ? Theme.bgHover
+                : root.bordered ? Theme.bgSurface : "transparent"
+            border.width: 1
+            border.color: root.checked ? Theme.primaryBorder
+                : root.bordered ? ((root.hot || root.down) ? Theme.borderStrong : Theme.borderDefault)
+                : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.motion.fast } }
+            Behavior on border.color { ColorAnimation { duration: Theme.motion.fast } }
+        }
 
-    Icon {
-        anchors.centerIn: parent
-        name: root.icon
-        size: root.iconSize
-        color: root.checked ? Theme.primary
-            : (root.hot || root.down) ? Theme.textPrimary : Theme.textSecondary
+        FocusRing {
+            target: bg
+            shown: root.activeFocus || root.forceFocus
+            targetRadius: Theme.rSm
+        }
+
+        Icon {
+            anchors.centerIn: parent
+            name: root.icon
+            size: root.iconSize
+            color: root.checked ? Theme.primary
+                : (root.hot || root.down) ? Theme.textPrimary : Theme.textSecondary
+        }
     }
 
     HoverHandler {

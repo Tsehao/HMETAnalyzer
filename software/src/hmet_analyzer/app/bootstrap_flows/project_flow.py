@@ -385,6 +385,27 @@ class ProjectFlowMixin:
                     hierarchy_ambiguous=False,
                     alternate_groups=(),
                 )
+        fallback_reason = getattr(draft, "storage_fallback_reason", "")
+        if fallback_reason:
+            notice = QMessageBox(self.project_workspace)
+            notice.setIcon(QMessageBox.Icon.Information)
+            notice.setWindowTitle(QCoreApplication.translate("ProjectFlowMixin", "Files will be copied"))
+            notice.setText(
+                QCoreApplication.translate("ProjectFlowMixin", "This drive cannot hold file links, so the recording files will be copied into the project.")
+            )
+            notice.setInformativeText(
+                QCoreApplication.translate("ProjectFlowMixin", "Portable drives formatted as exFAT or FAT32 often cannot. Copying needs about as much free space as the recordings and takes longer. To link instead, put the project on an NTFS drive.")
+            )
+            notice.setDetailedText(fallback_reason)
+            continue_button = notice.addButton(
+                QCoreApplication.translate("ProjectFlowMixin", "Copy and continue"), QMessageBox.ButtonRole.AcceptRole
+            )
+            notice.addButton(
+                QCoreApplication.translate("ProjectFlowMixin", "Cancel"), QMessageBox.ButtonRole.RejectRole
+            )
+            notice.exec()
+            if notice.clickedButton() is not continue_button:
+                return
         dialog = BatchPreviewDialog(draft, preview, self.project_workspace)
         dialog.import_confirmed.connect(
             lambda: self.create_project_controller.start_import(

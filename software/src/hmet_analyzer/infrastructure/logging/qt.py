@@ -29,6 +29,8 @@ _HIGH_FREQUENCY_MEDIA_SIGNALS = frozenset(
         "thumbnail_frames_ready",
     }
 )
+_READINESS_SIGNALS = frozenset({"fixation_attribution_preflight_failed"})
+
 _THROTTLED_SIGNALS = frozenset(
     {
         "frame_ready",
@@ -145,7 +147,11 @@ class QtSignalAudit:
 
         level = "DEBUG"
         lowered = signal_name.lower()
-        if "error" in lowered or lowered.endswith("failed"):
+        if signal_name in _READINESS_SIGNALS:
+            # A readiness check that reports "not ready yet" (no AOI, no
+            # recording) on every project open; it is not an error.
+            level = "INFO"
+        elif "error" in lowered or lowered.endswith("failed"):
             level = "ERROR"
         elif lowered in {"route_changed", "routechanged"}:
             level = "INFO"

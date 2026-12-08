@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 import math
+import os
 import subprocess
 import sys
 from collections import (
@@ -48,6 +50,11 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # original gaze_transfer_pipeline.py module, which is the only file this code ever ran from.
 _SCRIPT_NAME = "gaze_transfer_pipeline.py"
 
+# The app routes ``headgaze_v01.*`` records to pipeline.log (errors also to error.log).
+# The packaged app has no console, and the CSV logs below are written only at the end
+# of a run, so without this a crash or a failure on another computer left no trace.
+_APP_LOGGER = logging.getLogger("headgaze_v01.gaze_transfer")
+
 
 class CsvLogger:
     def __init__(self, output_dir: Path) -> None:
@@ -66,6 +73,18 @@ class CsvLogger:
         entry.update(fields)
         self.entries.append(entry)
         print(f"[{status}] {step}: {message}")
+        level = logging.ERROR if status == "error" else (
+            logging.WARNING if status in {"warning", "failed", "fallback"} else logging.INFO
+        )
+        detail = fields.get("traceback") if status == "error" else None
+        _APP_LOGGER.log(
+            level,
+            "[gaze_transfer] [%s] %s: %s%s",
+            status,
+            step,
+            message,
+            (os.linesep + str(detail)) if detail else "",
+        )
 
     def error(self, step: str, message: str, **fields: Any) -> None:
         entry = {

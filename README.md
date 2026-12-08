@@ -6,52 +6,18 @@
 
 # HMET Analyzer
 
-HMET Analyzer (`v0.2.0-beta`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
+HMET Analyzer (`v0.2.1-beta`) is an offline desktop application for analysing **head-mounted eye-tracking recordings in naturalistic settings (especially real-world driving)**. It aligns eye-tracker footage with a high-definition external camera and GPS tracks, guides you from raw device exports through event detection, AOI mapping, manual review, and epoch labelling, and exports fixation-based statistics ready for SPSS or Python/R pipelines.
 
 <p align="center">
   <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta welcome screen" width="860">
 </p>
 
 > [!NOTE]
-> **Beta release (`v0.2.0-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues).
+> **Beta release (`v0.2.1-beta`).** HMET Analyzer has graduated from alpha into beta with a redesigned PySide6/QML desktop interface, interactive onboarding, optional Rust kernels for AOI masks, causal data lineage management, and a Windows installer. Interfaces and derived schemas may still evolve across beta updates; please keep independent backups and cross-check critical research outputs. Bug reports and device requests are welcome in [Issues](../../issues). What changed in each release is listed in the [changelog](docs/CHANGELOG.md).
 >
 > Windows 10/11 (64-bit) only.
 
 > **License:** Non-commercial research use only ([PolyForm Noncommercial 1.0.0](LICENSE)). Bundled third-party components have their own licenses, several of them non-commercial; see [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
-
-## What's new in v0.2.0-beta
-
-`v0.2.0-beta` adds an optional **local AI assistant**. With it switched on in Settings, the search field becomes **Ask HMET**: a model running on your own computer (llama.cpp with Granite, Gemma, Qwen or Nemotron) answers questions about the software and eye-tracking methods from the bundled English and Chinese documents, with numbered sources, and reads counts and statistics from the open project without changing it. It can open pages and propose event detection, which runs only after you confirm. Outside tools such as Claude Code or Codex can read the open project through a local, read-only MCP connection. Trackers without a built-in adapter (for example Pupil Labs or Tobii) can be imported with the new **custom import wizard**, and GPS, IMU, external events and external videos can be bound to recordings after import. The pupil change measure is now a rate in mm/s (`pupil_change_rate_mean_mm_s`), so datasets made with earlier versions should be rebuilt. The release also includes the unpublished 0.1.8/0.1.9 interface work. See the [changelog](docs/CHANGELOG.md).
-
-## What's new in v0.1.7-beta
-
-`v0.1.7-beta` fixes where gaze lands on synced videos: analysis sources built from a synced video now follow the frame sync map, and GPS Epoch uses the synced video's own clock. Synced sources built with earlier versions must be rebuilt. Gaze transfer is faster by default (MASt3R at FP16 and 384 px), pages load with less freezing, video plays without stutter while gaze loads, Photo AOI has step-by-step tips, and offline maps can be imported as `.mbtiles`. The documents other than the READMEs moved into `docs/`. See the [changelog](docs/CHANGELOG.md).
-
-## What's new in v0.1.6-beta
-
-`v0.1.6-beta` brings back Photo AOI, now with a YOLO model trained on your own photos, lets you add and remove factors and levels directly on the Epoch pages (removing one that is in use asks first and releases what uses it), puts Frame Epoch, GPS Epoch and Review in one tab group, lets you pick the external video by hand on the Sync page, and fixes video playback and PyTorch build selection. See the [changelog](docs/CHANGELOG.md).
-
-## What's new in v0.1.5-beta
-
-`v0.1.5-beta2` adds download fixes: GitHub downloads no longer depend on Windows having GitHub's root certificate, and cancelling no longer waits for the network. See the [changelog](docs/CHANGELOG.md).
-
-1. **Full UI upgrade.** Redesigned all pages on a unified PySide6/QML Graphite/Slate design system with collapsible sidebar navigation, task monitoring, synchronized multi-lane timelines, and runtime English / Simplified Chinese switching.
-2. **Interactive onboarding guide.** Built-in per-page spotlight walkthroughs explain key controls step by step (`Left`/`Right` to step, `Esc` to dismiss, `F1` to replay, with per-page and global skip toggles).
-
-   <p align="center">
-     <img src="docs/images/onboarding-guide.png" alt="Interactive spotlight onboarding guide" width="760">
-   </p>
-
-3. **Rust native acceleration (`hmet_native`).** AOI mask operations (RLE, bounding box/area and IoU) can run in Rust via PyO3 and use NumPy when the compiled extension is not present. Event detection and preprocessing run in Python with NumPy.
-4. **Data management lineage tree.** Inspect each recording's processing graph (`Recording → Sync → Events → AOI → Epochs → Statistics`) in the Overview drawer, trace how downstream versions depend on upstream sources, and safely trash obsolete runs while keeping raw recordings and vendor native events protected.
-
-   <p align="center">
-     <img src="docs/images/data-lineage.png" alt="Data management causal lineage tree in Overview" width="760">
-   </p>
-
-5. **In-app dependency downloads & Windows `.exe` installer.** Missing model checkpoints (SHA-256 verified) and upstream source libraries can now be downloaded inside **Settings → Model checkpoints** after reviewing each component's source and license. A packaged Windows 64-bit `.exe` installer is also available alongside running from source.
-
-Previous release notes from `v0.1.4-alpha` (initial AIS/Sol import, I-VT event detection, MASt3R/CoTracker video sync, Frame/Photo/YOLO AOI mapping, Epoch/GPS Epoch labelling, and statistical export) are preserved in [CHANGELOG.md](docs/CHANGELOG.md#014---2026-10-31-alpha).
 
 ## Why HMET Analyzer
 
@@ -103,7 +69,7 @@ A GPU with 4 GB VRAM runs YOLO and Photo AOI (training used about 3.1 GB in our 
 
 ### Option A: Windows installer (`.exe`)
 
-1. Download the `HMETAnalyzer-Setup-0.2.0-beta` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
+1. Download the `HMETAnalyzer-Setup-0.2.1-beta` installer files from [GitHub Releases](../../releases) (keep `setup.exe` and any `.bin` slices in the same folder) and run setup.
 2. Launch **HMET Analyzer**.
 3. Open **Settings → Model checkpoints** to download required model weights and third-party runtime dependencies inside the app (internet connection required only for this one-time download; offline linking via **Scan folder…** is also supported).
 
@@ -137,7 +103,7 @@ All documentation is available in both English and Simplified Chinese:
 
 | Document | Contents | 中文版 |
 | --- | --- | --- |
-| [Changelog](docs/CHANGELOG.md) | Release notes for `v0.2.0-beta`, `v0.1.7-beta`, `v0.1.6-beta`, `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](docs/CHANGELOG.zh-CN.md) |
+| [Changelog](docs/CHANGELOG.md) | Release notes for `v0.2.1-beta`, `v0.2.0-beta`, `v0.1.7-beta`, `v0.1.6-beta`, `v0.1.5-beta2`, `v0.1.5-beta` and `v0.1.4-alpha` | [更新日志](docs/CHANGELOG.zh-CN.md) |
 | [Installation guide](docs/INSTALL.md) | Installer, source setup, PyTorch/CUDA, ffmpeg, in-app weight downloads, offline maps, local AI assistant, hardware tiers | [安装指南](docs/INSTALL.zh-CN.md) |
 | [User guide](docs/USER_GUIDE.md) | Workflow, onboarding guide, data lineage management, supported devices and custom import, page-by-page tour, local AI assistant | [使用指南](docs/USER_GUIDE.zh-CN.md) |
 | [Data format](docs/DATA_FORMAT.md) | HMET canonical format (`gaze_samples`, `events`, `markers`, lineage metadata) | [数据格式](docs/DATA_FORMAT.zh-CN.md) |

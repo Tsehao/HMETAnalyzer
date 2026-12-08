@@ -43,6 +43,10 @@ class CreateProjectDraft:
     # Keep direct/legacy callers on the historical behavior. The new-project
     # UI opts in explicitly when it submits a fresh import.
     storage_mode: str = "copy_all"
+    # Set when a new project asked for relative links but the drive cannot hold
+    # them (for example exFAT on a portable drive) and the import switched to
+    # copying the files. Holds the preflight message so the preview can say why.
+    storage_fallback_reason: str = ""
 
 
 @dataclass(frozen=True)

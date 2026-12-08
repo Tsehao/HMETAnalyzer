@@ -6,52 +6,18 @@
 
 # HMET Analyzer
 
-HMET Analyzer（`v0.2.0-beta`）是一款离线运行的桌面软件，面向**真实驾驶等自然场景下的头戴式眼动记录分析**。它把眼动仪数据与外部高清摄像机视频、GPS 轨迹结合起来，完成数据导入、事件检测，以及 AOI 映射与人工审核、Epoch 标注等流程，最终导出可用于 SPSS、Python 或 R 的注视点统计结果。
+HMET Analyzer（`v0.2.1-beta`）是一款离线运行的桌面软件，面向**真实驾驶等自然场景下的头戴式眼动记录分析**。它把眼动仪数据与外部高清摄像机视频、GPS 轨迹结合起来，完成数据导入、事件检测，以及 AOI 映射与人工审核、Epoch 标注等流程，最终导出可用于 SPSS、Python 或 R 的注视点统计结果。
 
 <p align="center">
   <img src="docs/images/home.png" alt="HMET Analyzer v0.1.5-beta 欢迎页" width="860">
 </p>
 
 > [!NOTE]
-> **Beta 测试版（`v0.2.0-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入用于 AOI 掩码计算的可选 Rust 扩展、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。
+> **Beta 测试版（`v0.2.1-beta`）。** HMET Analyzer 已从 Alpha 阶段进入 Beta 阶段，完成了桌面 UI 重构和交互式新手引导，并引入用于 AOI 掩码计算的可选 Rust 扩展、数据管理链路树，以及软件内依赖下载与 Windows 安装包。Beta 迭代期间部分接口与派生目录结构仍可能微调，请保留原始数据备份，并在发表或使用关键统计结果前做独立抽检。欢迎在 [Issues](../../issues) 提交问题反馈与新设备适配需求。各版本的改动见[更新日志](docs/CHANGELOG.zh-CN.md)。
 >
 > 仅支持 Windows 10/11（64 位）。
 
 > **许可：** 仅限非商业科研用途（[PolyForm Noncommercial 1.0.0](LICENSE)）。随附第三方组件各自适用独立许可，其中多项限制商业用途，详见 [THIRD_PARTY_NOTICES.zh-CN.md](docs/THIRD_PARTY_NOTICES.zh-CN.md)。
-
-## v0.2.0-beta 主要更新
-
-`v0.2.0-beta` 新增了可选的**本地 AI 助手**。在设置中打开后，搜索框变成**问问 HMET**：在你自己电脑上运行的模型（llama.cpp 加载 Granite、Gemma、Qwen 或 Nemotron）根据软件自带的中英文文档回答软件和眼动方法问题，并标出引用来源；也能读取当前项目的数量和统计结果，但不会修改项目。助手可以打开页面、提议运行事件检测，事件检测要你确认后才会开始。Claude Code、Codex 等外部工具可以通过本机只读的 MCP 连接读取当前项目。没有内置适配器的眼动仪（例如 Pupil Labs、Tobii）可以用新的**自定义导入向导**导入；导入后还可以给录制绑定 GPS、IMU、外部事件和外部视频。瞳孔变化指标改为以 mm/s 计的速率（`pupil_change_rate_mean_mm_s`），用旧版本生成的数据集需要重新生成。本版本也包含未单独发布的 0.1.8/0.1.9 界面改动。详见[更新日志](docs/CHANGELOG.zh-CN.md)。
-
-## v0.1.7-beta 主要更新
-
-`v0.1.7-beta` 修正了同步视频上注视点的位置：由同步视频生成的分析源改为按帧同步表对应帧，GPS Epoch 也改用同步视频自己的时间。用旧版本生成的同步分析源需要重新生成。视线迁移默认改用 FP16、384 px 的 MASt3R，速度更快；页面加载时卡顿减少，加载注视数据时视频播放不再卡顿；照片 AOI 有了分步提示；可以导入 `.mbtiles` 离线地图。除 README 外的文档已移到 `docs/` 文件夹。详见[更新日志](docs/CHANGELOG.zh-CN.md)。
-
-## v0.1.6-beta 主要更新
-
-`v0.1.6-beta` 恢复了照片 AOI，现在用你自己的照片训练 YOLO 模型来识别；可以直接在 Epoch 页面添加和删除因子与水平（删除已被使用的条目时会先询问，并一起释放用到它的内容）；Frame Epoch、GPS Epoch 和复核合成一组标签；同步页面可以手动选择外部视频；另外修复了视频播放和 PyTorch 版本选择的问题。详见[更新日志](docs/CHANGELOG.zh-CN.md)。
-
-## v0.1.5-beta 主要更新
-
-`v0.1.5-beta2` 修复了下载问题：即使 Windows 中没有 GitHub 所需的根证书，也能从 GitHub 下载；取消下载时不再等待网络响应。详见[更新日志](docs/CHANGELOG.zh-CN.md)。
-
-1. **全面升级桌面界面。** 基于 PySide6 与 QML 重构了全部页面，提供可折叠左侧导航、后台任务监控、多轨道同步时间轴，以及软件内中英文实时切换。
-2. **新增交互式新手引导。** 每个主要页面提供聚光灯分步引导，可用方向键切换步骤、按 `Esc` 关闭或按 `F1` 重播，并支持单页关闭或全局跳过。
-
-   <p align="center">
-     <img src="docs/images/onboarding-guide.png" alt="交互式新手引导界面" width="760">
-   </p>
-
-3. **AOI 掩码计算可使用 Rust（`hmet_native`）。** AOI 掩码的 RLE 编解码、包围盒和面积，以及 IoU 计算可以使用 Rust（PyO3）扩展；没有编译扩展时使用 NumPy。事件检测和预处理使用 Python 和 NumPy。
-4. **新增数据管理链路树。** 在“概览 → 数据管理”抽屉中以因果树形态展示每条录制的派生关系（`录制 → 同步 → 事件 → AOI → Epoch → 统计`），支持按依赖关系查看并把不需要的结果移入 `.trash`，同时严格锁定原始录制与厂商原生事件以防误删。
-
-   <p align="center">
-     <img src="docs/images/data-lineage.png" alt="数据管理因果链路树抽屉" width="760">
-   </p>
-
-5. **支持软件内依赖下载与 `.exe` 可执行安装包。** 可直接在“设置 → 模型权重”中查看第三方来源与许可后在线下载，权重文件会做 SHA-256 校验，省去手动配置各路源码和权重的步骤；同时提供 Windows 64 位 `.exe` 安装程序，安装后在软件内下载所需组件即可使用。
-
-早期 `v0.1.4-alpha` 版本的基础特性（AIS/Sol 导入、I-VT 事件检测、双路视频同步、三种 AOI 映射、Epoch/GPS Epoch 标注与统计导出）保留记录在 [CHANGELOG.zh-CN.md](docs/CHANGELOG.zh-CN.md#014---2026-10-31-alpha)。
 
 ## 为什么选择 HMET Analyzer
 
@@ -103,7 +69,7 @@ HMET Analyzer（`v0.2.0-beta`）是一款离线运行的桌面软件，面向**�
 
 ### 方式 A：使用 Windows `.exe` 安装包
 
-1. 前往 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.2.0-beta` 安装包文件（如有分卷 `.bin` 文件，请与 `setup.exe` 放在同一目录），运行完成安装。
+1. 前往 [GitHub Releases](../../releases) 下载 `HMETAnalyzer-Setup-0.2.1-beta` 安装包文件（如有分卷 `.bin` 文件，请与 `setup.exe` 放在同一目录），运行完成安装。
 2. 启动 **HMET Analyzer**。
 3. 打开 **设置 → 模型权重**，按提示在软件内下载模型权重与第三方组件，权重会做 SHA-256 校验（也可在离线环境下使用**扫描文件夹…**导入已下载权重）。
 
@@ -137,7 +103,7 @@ software\run_hmet.bat
 
 | 中文文档 | 内容摘要 | English |
 | --- | --- | --- |
-| [更新日志](docs/CHANGELOG.zh-CN.md) | `v0.2.0-beta`、`v0.1.7-beta`、`v0.1.6-beta`、`v0.1.5-beta2`、`v0.1.5-beta` 与 `v0.1.4-alpha` 版本变更记录 | [Changelog](docs/CHANGELOG.md) |
+| [更新日志](docs/CHANGELOG.zh-CN.md) | `v0.2.1-beta`、`v0.2.0-beta`、`v0.1.7-beta`、`v0.1.6-beta`、`v0.1.5-beta2`、`v0.1.5-beta` 与 `v0.1.4-alpha` 版本变更记录 | [Changelog](docs/CHANGELOG.md) |
 | [安装指南](docs/INSTALL.zh-CN.md) | 安装包部署、源码环境、CUDA/ffmpeg、软件内下载、离线地图、本地 AI 助手与排障 | [Installation guide](docs/INSTALL.md) |
 | [使用指南](docs/USER_GUIDE.zh-CN.md) | 典型流程、新手引导、数据管理链路树、支持设备与自定义导入、各页面说明、本地 AI 助手 | [User guide](docs/USER_GUIDE.md) |
 | [数据格式规范](docs/DATA_FORMAT.zh-CN.md) | HMET 标准表结构（`gaze_samples`、`events`、`markers`）与派生关系 | [Data format](docs/DATA_FORMAT.md) |

@@ -56,6 +56,14 @@ HIDDEN_IMPORTS = (
     "torchvision",
     "torchvision._C_stable",
     "scipy",
+    # Imported only by the MASt3R/DUSt3R tree staged beside the exe
+    # (materials/sync_mapping), which static analysis never reads.
+    "scipy.sparse",
+    "scipy.spatial",
+    "scipy.spatial.distance",
+    "scipy.spatial.transform",
+    "scipy.cluster",
+    "scipy.cluster.hierarchy",
     "matplotlib",
     "matplotlib.backends.backend_qtagg",
     "ultralytics",
@@ -499,6 +507,9 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon={str(icon_path)!r},
+    # Start elevated (UAC prompt on each launch): file symbolic links for
+    # relative-link projects need the privilege on machines without Developer Mode.
+    uac_admin=True,
 )
 coll = COLLECT(
     exe,

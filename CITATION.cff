@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it using the metadata in this file."
 title: HMET Analyzer
 type: software
-version: 0.2.0-beta
+version: 0.2.1-beta
 date-released: "2026-12-08"
 license: PolyForm-Noncommercial-1.0.0
 authors:

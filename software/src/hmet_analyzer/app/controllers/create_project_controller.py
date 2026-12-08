@@ -115,9 +115,30 @@ class CreateProjectController(QObject):
             if first_eligible is not None:
                 # Report a global storage limitation before an existing-name
                 # collision can hide the cause of a previous failed attempt.
-                import_port.preflight_storage(
-                    first_eligible.source_dir.resolve(), draft.storage_mode
-                )
+                try:
+                    import_port.preflight_storage(
+                        first_eligible.source_dir.resolve(), draft.storage_mode
+                    )
+                except UserError as error:
+                    if not _can_fall_back_to_copy(draft, error):
+                        raise
+                    # A drive that cannot hold file links (exFAT/FAT32 portable
+                    # drives, network shares, no symlink permission) can still
+                    # hold a project whose files are copied in.
+                    logger.warning(
+                        "Relative links unavailable for new project at %s; "
+                        "switching the import to copying files: %s",
+                        target,
+                        error.message,
+                    )
+                    resolved_draft = replace(
+                        resolved_draft,
+                        storage_mode="copy_all",
+                        storage_fallback_reason=error.message,
+                    )
+                    import_port.preflight_storage(
+                        first_eligible.source_dir.resolve(), "copy_all"
+                    )
             name_exists = getattr(project_port, "project_name_exists", None)
             if not draft.project_id and name_exists is not None and name_exists(draft.name):
                 raise _project_name_collision(draft.name)
@@ -496,6 +517,16 @@ def _resolved_group_adapter_id(
         cleaned = (group_adapter_id or "").strip()
         return None if cleaned.casefold() in {"", "auto", "unknown"} else cleaned
     return draft_adapter_id
+
+
+def _can_fall_back_to_copy(draft: CreateProjectDraft, error: UserError) -> bool:
+    """New relative-link projects may switch to copying when links cannot be made."""
+
+    return (
+        not draft.project_id
+        and draft.storage_mode == "relative_link"
+        and error.code == "IMPORT_STORAGE_PREFLIGHT_FAILED"
+    )
 
 
 def _project_name_collision(name: str) -> UserError:

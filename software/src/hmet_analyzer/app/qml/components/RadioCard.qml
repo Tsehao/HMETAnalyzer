@@ -35,14 +35,25 @@ Item {
         id: hover
         enabled: root.enabled
     }
+    // True while the focus came from a click; cleared when focus leaves.
+    property bool _pointerFocus: false
+    onActiveFocusChanged: if (!activeFocus) _pointerFocus = false
+
     TapHandler {
         enabled: root.enabled
-        onTapped: root.clicked()
+        onTapped: {
+            // Take focus so a ring left on another card (focus restored there
+            // after a dialog closed) does not stay behind the new selection.
+            root._pointerFocus = true
+            root.forceActiveFocus(Qt.MouseFocusReason)
+            root.clicked()
+        }
     }
 
+    // The ring marks keyboard focus; a card focused by a click shows only its selection.
     FocusRing {
         target: root
-        shown: root.activeFocus || root.forceFocus
+        shown: (root.activeFocus && !root._pointerFocus) || root.forceFocus
         targetRadius: root.compact ? 2 : Theme.rMd
     }
 

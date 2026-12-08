@@ -285,25 +285,35 @@ Item {
                         onMovementEnded: follow = atYEnd
                         onCountChanged: if (follow) Qt.callLater(positionViewAtEnd)
 
-                        delegate: Text {
+                        // A wrapping Text whose own height follows its implicitHeight
+                        // loops ("Binding loop detected for property height"), so an
+                        // outer item takes the height and the Text only wraps.
+                        delegate: Item {
+                            id: consoleRow
                             required property string line
                             required property string level
                             readonly property bool shown: levelFilter.currentIndex === 0
                                 || level === "WARNING" || level === "ERROR" || level === "CRITICAL"
                             width: consoleView.width
-                            height: shown ? implicitHeight : 0
+                            height: shown ? consoleText.implicitHeight : 0
                             visible: shown
-                            text: line
-                            wrapMode: Text.WrapAnywhere
-                            textFormat: Text.PlainText
-                            color: level === "ERROR" || level === "CRITICAL" ? "#F87171"
-                                : level === "WARNING" ? "#FBBF24"
-                                : level === "SUCCESS" ? "#86EFAC"
-                                : level === "DEBUG" ? "#64748B"
-                                : "#CBD5E1"
-                            font.family: Theme.fontMono
-                            font.pixelSize: Theme.fsCaption
-                            lineHeight: 1.15
+
+                            Text {
+                                id: consoleText
+                                width: parent.width
+                                readonly property string level: consoleRow.level
+                                text: consoleRow.line
+                                wrapMode: Text.WrapAnywhere
+                                textFormat: Text.PlainText
+                                color: level === "ERROR" || level === "CRITICAL" ? "#F87171"
+                                    : level === "WARNING" ? "#FBBF24"
+                                    : level === "SUCCESS" ? "#86EFAC"
+                                    : level === "DEBUG" ? "#64748B"
+                                    : "#CBD5E1"
+                                font.family: Theme.fontMono
+                                font.pixelSize: Theme.fsCaption
+                                lineHeight: 1.15
+                            }
                         }
                     }
 

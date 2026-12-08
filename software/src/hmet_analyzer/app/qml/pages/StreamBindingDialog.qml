@@ -404,7 +404,7 @@ Dialog {
             visible: root.d.preview !== undefined && root.d.preview.ready === true && (root.d.preview.noteText || "") !== ""
             spacing: 6
             Icon {
-                visible: root.d.preview && root.d.preview.noteTone === "danger"
+                visible: !!root.d.preview && root.d.preview.noteTone === "danger"
                 Layout.alignment: Qt.AlignTop
                 Layout.topMargin: 2
                 name: "alert"

@@ -11,6 +11,7 @@ import gc
 import re
 import sys
 import time
+import warnings
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -133,6 +134,14 @@ class Mast3RMatcher:
             if str(path) not in sys.path:
                 sys.path.insert(0, str(path))
 
+        # The upstream MASt3R/DUSt3R code uses the deprecated torch.cuda.amp.autocast
+        # decorator; newer PyTorch warns on every matched pair, which floods the
+        # app log without telling the user anything.
+        warnings.filterwarnings(
+            "ignore",
+            message=r"`torch\.cuda\.amp\.autocast\(args\.\.\.\)` is deprecated",
+            category=FutureWarning,
+        )
         from dust3r.utils.image import ImgNorm
         from mast3r.cloud_opt.sparse_ga import extract_correspondences, symmetric_inference
         from mast3r.model import AsymmetricMASt3R

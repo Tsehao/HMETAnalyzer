@@ -778,7 +778,7 @@ Item {
                                 spacing: 4
                                 Item { Layout.fillWidth: true }
                                 Icon {
-                                    visible: root.vm.selectedInterval.overlapTrimmed
+                                    visible: root.vm.selectedInterval.overlapTrimmed === true
                                     name: "alert"
                                     size: 12
                                     color: Theme.warning

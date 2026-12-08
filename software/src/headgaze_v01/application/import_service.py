@@ -529,6 +529,15 @@ class ImportService:
 
         recording_id = new_recording_id()
         target_recording_dir = self.store.recording_path(project_id, recording_id)
+        # Short recording IDs are random: never reuse a folder a recording (or a
+        # deleted recording's run results) already has.
+        for _attempt in range(20):
+            if not target_recording_dir.exists() and not self.store.project_derived_runs_recording_dir(
+                project_id, recording_id
+            ).exists():
+                break
+            recording_id = new_recording_id()
+            target_recording_dir = self.store.recording_path(project_id, recording_id)
         planned_paths: list[Path] = [
             target_recording_dir / "manifest.json",
             target_recording_dir / "import_run.json",

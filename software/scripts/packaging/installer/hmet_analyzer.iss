@@ -13,7 +13,7 @@
 #endif
 
 #define MyAppName "HMET Analyzer"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.2.1"
 #define MyAppLabel "beta"
 #define MyAppExeName "HMETAnalyzer.exe"
 
@@ -65,7 +65,9 @@ Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; The exe asks for administrator rights (uac_admin in the PyInstaller spec), so
+; start it through the shell; a plain CreateProcess from setup fails with error 740.
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent shellexec
 
 ; Clean uninstall. The app downloads FFmpeg, PyTorch, models and source trees
 ; beside the executable after installation, so the uninstaller does not know

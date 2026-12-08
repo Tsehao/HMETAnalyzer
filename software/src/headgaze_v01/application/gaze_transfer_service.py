@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import hashlib
 import importlib.util
 import json
+import logging
 import math
 import shutil
 import sys
@@ -63,10 +64,14 @@ from headgaze_v01.application.sync_artifact_publisher import SyncArtifactPublish
 from headgaze_v01.application.fixation_display_fill import (
     derive_fixation_display_points,
 )
-from headgaze_v01.domain.ids import new_ulid
+from headgaze_v01.domain.ids import new_short_id
 from headgaze_v01.infrastructure.cuda_memory import is_cuda_oom, probe_cuda_memory
 from headgaze_v01.infrastructure.filesystem_store import FilesystemStore
 from headgaze_v01.infrastructure.path_policy import ensure_path_budget
+
+
+# Routed by the app to pipeline.log; errors also reach error.log.
+_LOGGER = logging.getLogger("headgaze_v01.gaze_transfer_service")
 
 
 @dataclass(frozen=True)
@@ -608,11 +613,15 @@ class GazeTransferService:
         # replace the manifest/CSV behind an already selected source ID.  The
         # caller's path is therefore a run root, while the returned
         # ``output_dir`` identifies this concrete attempt.
-        output_dir = output_root / f"transfer_{new_ulid()}"
+        # Short IDs (10 characters, not 26): these two names sit in the deepest sync
+        # paths, which must stay under the Windows path limit.
+        output_dir = output_root / f"transfer_{new_short_id()}"
+        while output_dir.exists():
+            output_dir = output_root / f"transfer_{new_short_id()}"
         # V2 writes its source lineage into sample-level results.  Allocate it
         # before running so the CSV and the immutable manifest agree without a
         # post-publish rewrite that would invalidate artifact checksums.
-        transfer_run_id = f"sync_{new_ulid()}"
+        transfer_run_id = f"sync_{new_short_id()}"
         analysis_source_id = f"sync:{transfer_run_id}"
         generated_paths = [
             output_dir / "manifest.json",
@@ -1415,6 +1424,11 @@ class GazeTransferService:
                 output_dir=output_dir,
             )
         except Exception as exc:
+            _LOGGER.exception(
+                "Sync gaze transfer raised for recording %s (output %s)",
+                request.recording_id,
+                output_dir,
+            )
             formatted_reason = self._format_cuda_failure_message(
                 f"{type(exc).__name__}: {exc}", exc=exc
             )
@@ -1737,6 +1751,14 @@ class GazeTransferService:
             ("torchvision", "torchvision"),
             ("PIL", "Pillow"),
             ("scipy", "scipy"),
+            # MASt3R/DUSt3R import these submodules from the bundled third-party
+            # tree, which packagers cannot see; check them here so a missing one
+            # is reported before the run instead of during model loading.
+            ("scipy.sparse", "scipy"),
+            ("scipy.spatial", "scipy"),
+            ("scipy.spatial.distance", "scipy"),
+            ("scipy.spatial.transform", "scipy"),
+            ("scipy.cluster.hierarchy", "scipy"),
             ("tqdm", "tqdm"),
             ("packaging", "packaging"),
             ("huggingface_hub", "huggingface-hub"),
@@ -1853,6 +1875,14 @@ class GazeTransferService:
             formatted = cls._format_cuda_failure_message(message)
             if formatted is not None:
                 return formatted
+        # Any other failure: show the first recorded error (usually the cause) instead
+        # of only a pointer to the log, so a failure on another computer can be read
+        # from the message the user sees.
+        if candidates:
+            first = " ".join(candidates[0].split())
+            if len(first) > 600:
+                first = first[:600] + "…"
+            return f"Gaze transfer failed: {first} (details: {error_log_path})"
         return None
 
     @staticmethod
@@ -1968,6 +1998,17 @@ class GazeTransferService:
         display_export_video: str | None = None,
         display_export_error: str | None = None,
     ) -> SyncGazeTransferResultDTO:
+        if status in {"failed", "unavailable"}:
+            # One line per failed run in the app logs, with where the run's own
+            # processing_log.csv / error_log.csv are kept (failed runs are not deleted).
+            _LOGGER.log(
+                logging.ERROR if status == "failed" else logging.WARNING,
+                "Sync gaze transfer %s for recording %s: %s | run folder: %s",
+                status,
+                getattr(request, "recording_id", ""),
+                reason,
+                output_dir,
+            )
         diagnostics = getattr(request.alignment, "diagnostic_files", {}) or {}
         frame_map_declared = isinstance(diagnostics, dict) and "frame_sync_map" in diagnostics
         temporal_map_provenance = (

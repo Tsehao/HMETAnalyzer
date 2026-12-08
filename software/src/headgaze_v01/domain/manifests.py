@@ -106,7 +106,7 @@ class RecordingManifest(BaseModel):
     # source identity semantics for relative-link recordings.
     manifest_version: Literal["1.0.0", "1.1.0"] = "1.0.0"
     project_id: str = Field(..., pattern=r"^prj_(?:[a-z0-9_-]+|[0-7][0-9abcdefghjkmnp-tv-z]{25})$")
-    recording_id: str = Field(..., pattern=r"^rec_(?:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}|[0-7][0-9abcdefghjkmnp-tv-z]{25})$")
+    recording_id: str = Field(..., pattern=r"^rec_(?:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}|[0-7][0-9abcdefghjkmnp-tv-z]{25}|[0-9abcdefghjkmnp-tv-z]{10})$")
     # Participant identity is intentionally optional for backwards
     # compatibility with manifests written before Statistics Analysis was
     # introduced.  New imports persist the explicit participant label so the

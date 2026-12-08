@@ -825,6 +825,7 @@ class SyncViewModel(PageViewModel):
             return False
         self._clear_sync_pending()
         self._sync_lock_active = True
+        self.playbackChanged.emit()
         self._sync_start_pending = True
         self._sync_target_scene_frame = scene_frame
         self._sync_target_external_frame = action_frame
@@ -887,6 +888,7 @@ class SyncViewModel(PageViewModel):
         if self._sync_start_pending:
             self._clear_sync_pending()
             self._sync_lock_active = False
+            self.playbackChanged.emit()
             self._set_status(self.tr("Synchronized seek timed out. Check that both videos are readable."))
 
     def _stop_dual_playback(self) -> None:
@@ -897,6 +899,7 @@ class SyncViewModel(PageViewModel):
         self._clear_sync_pending()
         self.pause_requested.emit()
         self.external_pause_requested.emit()
+        self.playbackChanged.emit()
 
     def _seek_external_to_scene(self, scene_frame: int) -> None:
         if not self._lock_sync:
@@ -1424,6 +1427,43 @@ class SyncViewModel(PageViewModel):
         return self._external_frame
 
     @Property(int, notify=frameChanged)
+    def sceneTotalFrames(self) -> int:
+        return self._total_frames
+
+    @Property(float, notify=frameChanged)
+    def scenePosition(self) -> float:
+        total = self._total_frames
+        return self._current_frame / (total - 1) if total > 1 else 0.0
+
+    # Per-video controls under each pane: each plays, steps and seeks only its own video.
+    @Property(bool, notify=playbackChanged)
+    def scenePlaying(self) -> bool:
+        return not self._sync_lock_active and self._playback_state == PlaybackState.PLAYING
+
+    @Property(bool, notify=playbackChanged)
+    def externalPlaying(self) -> bool:
+        return not self._sync_lock_active and self._external_playback_state == PlaybackState.PLAYING
+
+    @Property(bool, notify=playbackChanged)
+    def canPlayExternal(self) -> bool:
+        return self._pair_ready() and self._external_playback_state not in {
+            PlaybackState.EMPTY,
+            PlaybackState.ERROR,
+            PlaybackState.LOADING,
+            PlaybackState.SEEKING,
+        }
+
+    # The long transport under both videos plays them together. It needs an alignment
+    # result (calculated or confirmed); before that each video is moved on its own.
+    @Property(bool, notify=alignmentChanged)
+    def syncPlaybackReady(self) -> bool:
+        return self._pair_ready() and self._current_alignment_for_playback() is not None
+
+    @Property(bool, notify=playbackChanged)
+    def syncPlaying(self) -> bool:
+        return self._sync_lock_active
+
+    @Property(int, notify=frameChanged)
     def externalTotalFrames(self) -> int:
         return self._external_total_frames
 
@@ -1677,7 +1717,25 @@ class SyncViewModel(PageViewModel):
     def alignmentNextText(self) -> str:
         if self._alignment_confirming:
             return self.tr("Saving…")
-        return self.tr("Confirm & next") if self.canConfirmAlignment else self.tr("Next: mapping")
+        if not self.canConfirmAlignment:
+            return self.tr("Next: mapping")
+        if self.manualFramesPending:
+            return self.tr("Confirm manual frames & next")
+        return self.tr("Confirm & next")
+
+    @Property(bool, notify=alignmentChanged)
+    def alignmentSaving(self) -> bool:
+        return self._alignment_confirming
+
+    @Property(bool, notify=alignmentChanged)
+    def manualFramesPending(self) -> bool:
+        """The start frames were set by hand and differ from the calculated result."""
+        if not self._pair_ready() or self._alignment_running or self._alignment_confirming:
+            return False
+        frames = (self._scene_start_frame, self._external_start_frame)
+        if self._calculated_display_frames is None:
+            return frames != (0, 0) and self._active_confirmed_alignment() is None
+        return frames != self._calculated_display_frames
 
     @Property(int, notify=stepChanged)
     def activeStep(self) -> int:
@@ -2037,13 +2095,12 @@ class SyncViewModel(PageViewModel):
     @Slot()
     def togglePlayPause(self) -> None:
         if self._sync_lock_active:
-            self._sync_lock_active = False
-            self._clear_sync_pending()
+            self._stop_dual_playback()
+            return
+        if self._playback_state == PlaybackState.PLAYING or self._external_playback_state == PlaybackState.PLAYING:
+            # A video started from its own controls: pause whatever plays.
             self.pause_requested.emit()
             self.external_pause_requested.emit()
-            return
-        if self._playback_state == PlaybackState.PLAYING:
-            self.pause_requested.emit()
             return
         if self._lock_sync and self._begin_sync_playback():
             return
@@ -2090,6 +2147,7 @@ class SyncViewModel(PageViewModel):
 
     @Slot(float)
     def seekExternalPosition(self, position: float) -> None:
+        self._stop_dual_playback()
         total = self._external_total_frames
         if total > 0:
             frame = int(round(max(0.0, min(1.0, float(position))) * (total - 1)))
@@ -2097,7 +2155,40 @@ class SyncViewModel(PageViewModel):
 
     @Slot(int)
     def stepExternalFrames(self, delta: int) -> None:
+        self._stop_dual_playback()
         self.external_step_frames_requested.emit(int(delta))
+
+    @Slot()
+    def toggleExternalPlay(self) -> None:
+        """Play or pause only the external video (its own controls)."""
+        self._stop_dual_playback()
+        if self._external_playback_state == PlaybackState.PLAYING:
+            self.external_pause_requested.emit()
+        elif self._pair_ready():
+            self.external_play_requested.emit()
+
+    @Slot()
+    def toggleScenePlay(self) -> None:
+        """Play or pause only the scene video (its own controls)."""
+        self._stop_dual_playback()
+        if self._playback_state == PlaybackState.PLAYING:
+            self.pause_requested.emit()
+        else:
+            self.play_requested.emit()
+
+    @Slot(int)
+    def stepSceneFrames(self, delta: int) -> None:
+        """Step only the scene video; the external video stays where it is."""
+        self._stop_dual_playback()
+        self.step_frames_requested.emit(int(delta))
+
+    @Slot(float)
+    def seekScenePosition(self, position: float) -> None:
+        self._stop_dual_playback()
+        total = self._total_frames
+        if total > 0:
+            frame = int(round(max(0.0, min(1.0, float(position))) * (total - 1)))
+            self.seek_frame_requested.emit(frame)
 
     @Slot(float)
     def setPlaybackRate(self, rate: float) -> None:
@@ -2198,6 +2289,43 @@ class SyncViewModel(PageViewModel):
         if value != getattr(self, attr):
             setattr(self, attr, value)
             self.alignmentChanged.emit()
+
+    @Property(str, notify=alignmentChanged)
+    def manualFramesPreview(self) -> str:
+        """How the hand-set pair will be saved: as an offset that starts at frame 0."""
+        if not self.manualFramesPending:
+            return ""
+        pair = self._sync_pair
+        action = self._action()
+        scene = self._source or getattr(pair, "scene", None)
+        scene_fps = finite_positive(getattr(scene, "fps", None))
+        action_fps = finite_positive(getattr(action, "fps", None))
+        if scene_fps is None or action_fps is None:
+            return ""
+        scene_frame = self._scene_start_frame
+        action_frame = self._external_start_frame
+        offset_sec = action_frame / action_fps - scene_frame / scene_fps
+        if offset_sec >= 0:
+            scene_zero, action_zero = 0, int(round(offset_sec * action_fps))
+        else:
+            scene_zero, action_zero = int(round(-offset_sec * scene_fps)), 0
+        return self.tr(
+            "Scene frame {scene} matches external frame {external} (offset {offset:+.3f} s). "
+            "Saved from the start as scene {scene_zero} ↔ external {action_zero}, "
+            "with a frame-by-frame map for every scene frame."
+        ).format(
+            scene=scene_frame,
+            external=action_frame,
+            offset=offset_sec,
+            scene_zero=scene_zero,
+            action_zero=action_zero,
+        )
+
+    @Slot()
+    def confirmManualFrames(self) -> None:
+        """Save the hand-set start frames as this recording's alignment (stays on step 1)."""
+        if self.manualFramesPending and self.canConfirmAlignment:
+            self.confirmAlignment()
 
     @Slot()
     def useCurrentFramesAsStart(self) -> None:
@@ -2354,8 +2482,10 @@ class SyncViewModel(PageViewModel):
             action_time_per_scene_time=1.0,
             action_time_at_scene_zero_sec=shift_sec,
             action_frame_at_scene_zero=shift,
-            scene_time_at_action_zero_sec=float(scene_frame) / scene_fps,
-            scene_frame_at_action_zero=float(scene_frame),
+            # Scene time when the external video starts: the inverse of the
+            # offset above (slope 1), so one of the two start frames is 0.
+            scene_time_at_action_zero_sec=-shift_sec,
+            scene_frame_at_action_zero=-shift_sec * scene_fps,
             start_order="action_first" if action_frame >= scene_frame else "scene_first",
             fit_rmse_sec=0.0,
             fit_mad_sec=0.0,

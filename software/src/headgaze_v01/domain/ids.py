@@ -23,7 +23,10 @@ _ULID_PATTERN = re.compile(r"^[0-7][0-9abcdefghjkmnpqrstvwxyz]{25}$")
 _PROJECT_ID_PATTERN = re.compile(r"^prj_(?:[a-z0-9_-]+|[0-7][0-9abcdefghjkmnp-tv-z]{25})$")
 _LEGACY_UUID_PATTERN = r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
 _UUID_ID_PATTERNS = {
-    IdKind.RECORDING: re.compile(rf"^rec_(?:{_LEGACY_UUID_PATTERN}|[0-7][0-9abcdefghjkmnp-tv-z]{{25}})$"),
+    # Recordings: legacy UUID, 26-character ULID (before 0.2.1) or the short 10-character form.
+    IdKind.RECORDING: re.compile(
+        rf"^rec_(?:{_LEGACY_UUID_PATTERN}|[0-7][0-9abcdefghjkmnp-tv-z]{{25}}|[0-9abcdefghjkmnp-tv-z]{{10}})$"
+    ),
     IdKind.IMPORT_RUN: re.compile(rf"^imp_(?:{_LEGACY_UUID_PATTERN}|[0-7][0-9abcdefghjkmnp-tv-z]{{25}})$"),
     IdKind.EVENT_RUN: re.compile(rf"^evt_(?:{_LEGACY_UUID_PATTERN}|[0-7][0-9abcdefghjkmnp-tv-z]{{25}})$"),
     IdKind.PREPROCESS_RUN: re.compile(rf"^prep_(?:{_LEGACY_UUID_PATTERN}|[0-7][0-9abcdefghjkmnp-tv-z]{{25}})$"),
@@ -50,6 +53,20 @@ def new_ulid() -> str:
         raise ValueError("Generated ULID is outside the valid 128-bit range")
     return result
 
+SHORT_ID_LENGTH = 10
+
+
+def new_short_id(length: int = SHORT_ID_LENGTH) -> str:
+    """Return a short random lowercase Crockford Base32 ID (10 characters = 50 bits).
+
+    Used for folder names inside a project (recordings, sync transfer runs), where the
+    26-character ULID made paths exceed the Windows path limit. Callers that create a
+    folder from it still check that the folder does not exist yet.
+    """
+
+    return "".join(_CROCKFORD_BASE32[secrets.randbelow(32)] for _ in range(int(length)))
+
+
 def validate_id(value: str, kind: IdKind) -> str:
     if not isinstance(value, str) or not value:
         raise ValueError(f"Invalid {kind.value} ID: value must be a non-empty string")
@@ -75,7 +92,8 @@ def new_project_id(slug: str | None = None) -> ProjectId:
     return ProjectId(validate_id(raw_id, IdKind.PROJECT))
 
 def new_recording_id() -> RecordingId:
-    raw_id = f"rec_{new_ulid()}"
+    # Short form: the recording ID is a folder name in two places of every derived path.
+    raw_id = f"rec_{new_short_id()}"
     return RecordingId(validate_id(raw_id, IdKind.RECORDING))
 
 def new_import_run_id() -> ImportRunId:

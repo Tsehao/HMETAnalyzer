@@ -2,7 +2,7 @@
 
 # User guide
 
-This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.2.0-beta`).
+This guide walks through a full analysis from raw eye-tracker recordings to exported statistical datasets, documents expected input structures, and tours each screen in HMET Analyzer (`v0.2.1-beta`).
 
 The interface supports both **English** and **Simplified Chinese (简体中文)**, selectable at any time from **Settings → Interface**.
 

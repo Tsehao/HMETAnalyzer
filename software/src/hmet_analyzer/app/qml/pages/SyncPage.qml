@@ -107,12 +107,6 @@ Item {
                     checked: root.vm.showGazeTrail
                     onToggled: root.vm.toggleGazeTrail()
                 }
-                Chip {
-                    text: qsTr("Lock sync")
-                    icon: "sync"
-                    checked: root.vm.lockSync
-                    onToggled: root.vm.toggleLockSync()
-                }
             }
 
             // Dual video stage side by side
@@ -123,196 +117,213 @@ Item {
                 Layout.minimumHeight: 240
                 spacing: Theme.sp3
 
-                VideoStage {
+                // Each pane has its own controls; they move only that video, so two
+                // frames can be lined up by hand before or without an alignment run.
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    overlayLabel: qsTr("Scene camera")
-                    overlaySwatch: "#FFFFFF"
-                    frameSize: sceneFrame.hasFrame ? sceneFrame.frameSize : Qt.size(16, 9)
+                    Layout.preferredWidth: 1
+                    spacing: Theme.sp1
 
-                    content: VideoFrameItem {
-                        id: sceneFrame
-                        anchors.fill: parent
-                        Component.onCompleted: root.vm.attach_scene_video_item(sceneFrame)
+                    VideoStage {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        overlayLabel: qsTr("Scene camera")
+                        overlaySwatch: "#FFFFFF"
+                        frameSize: sceneFrame.hasFrame ? sceneFrame.frameSize : Qt.size(16, 9)
+
+                        content: VideoFrameItem {
+                            id: sceneFrame
+                            anchors.fill: parent
+                            Component.onCompleted: root.vm.attach_scene_video_item(sceneFrame)
+                        }
+                    }
+
+                    VideoPaneControls {
+                        id: sceneControls
+                        Layout.fillWidth: true
+                        enabled: root.vm.canPlay
+                        playing: root.vm.scenePlaying
+                        position: root.vm.scenePosition
+                        frame: root.vm.currentFrame
+                        totalFrames: root.vm.sceneTotalFrames
+                        playTooltip: qsTr("Play the scene video only")
+                        onPlayToggled: root.vm.toggleScenePlay()
+                        onStepRequested: (delta) => root.vm.stepSceneFrames(delta)
+                        onSeekRequested: (pos) => root.vm.seekScenePosition(pos)
                     }
                 }
 
-                VideoStage {
-                    id: externalPane
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    overlayLabel: qsTr("External camera")
-                    overlaySwatch: Theme.success
-                    frameSize: extFrame.hasFrame ? extFrame.frameSize : Qt.size(16, 9)
+                    Layout.preferredWidth: 1
+                    spacing: Theme.sp1
 
-                    content: VideoFrameItem {
-                        id: extFrame
-                        anchors.fill: parent
-                        Component.onCompleted: root.vm.attach_external_video_item(extFrame)
-                    }
+                    VideoStage {
+                        id: externalPane
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        overlayLabel: qsTr("External camera")
+                        overlaySwatch: Theme.success
+                        frameSize: extFrame.hasFrame ? extFrame.frameSize : Qt.size(16, 9)
 
-                    // No external video found: pick the file by hand.
-                    Rectangle {
-                        visible: externalPicker.visible
-                        anchors.fill: parent
-                        radius: parent.radius
-                        color: Theme.stageBg
-                    }
-                    Column {
-                        id: externalPicker
-                        visible: root.vm.externalPickerVisible
-                        anchors.centerIn: parent
-                        width: Math.min(parent.width - 2 * Theme.sp6, 300)
-                        spacing: Theme.sp3
+                        content: VideoFrameItem {
+                            id: extFrame
+                            anchors.fill: parent
+                            Component.onCompleted: root.vm.attach_external_video_item(extFrame)
+                        }
 
-                        Icon {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            name: root.vm.externalLinkState === "missing" ? "alert" : "film"
-                            size: 28
-                            color: Qt.rgba(1, 1, 1, 0.55)
+                        // No external video found: pick the file by hand.
+                        Rectangle {
+                            visible: externalPicker.visible
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: Theme.stageBg
                         }
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: root.vm.externalLinkState === "missing"
-                                  ? qsTr("The chosen video %1 can no longer be found").arg(root.vm.externalLinkedName)
-                                  : qsTr("No external camera video found")
-                            color: Qt.rgba(1, 1, 1, 0.92)
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fsLabel
-                            font.weight: Theme.weightSemibold
-                        }
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                            text: qsTr("Choose this recording's external video file. The recording keeps its location, so you only do this once.")
-                            color: Qt.rgba(1, 1, 1, 0.62)
-                            font.family: Theme.fontFamily
-                            font.pixelSize: Theme.fsCaption
-                        }
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            spacing: Theme.sp2
-                            Button {
-                                text: root.vm.externalLinkState === "missing" ? qsTr("Choose again…") : qsTr("Import external video…")
-                                icon: "import"
-                                variant: "inverse"
-                                size: "sm"
-                                enabled: !root.vm.externalLinkBusy
-                                onClicked: root.vm.chooseExternalVideo()
+                        Column {
+                            id: externalPicker
+                            visible: root.vm.externalPickerVisible
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 2 * Theme.sp6, 300)
+                            spacing: Theme.sp3
+
+                            Icon {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                name: root.vm.externalLinkState === "missing" ? "alert" : "film"
+                                size: 28
+                                color: Qt.rgba(1, 1, 1, 0.55)
                             }
-                            Button {
-                                visible: root.vm.externalLinkState === "missing"
-                                text: qsTr("Remove link")
-                                variant: "inverse"
-                                size: "sm"
-                                enabled: !root.vm.externalLinkBusy
-                                onClicked: root.vm.removeExternalVideo()
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: root.vm.externalLinkState === "missing"
+                                      ? qsTr("The chosen video %1 can no longer be found").arg(root.vm.externalLinkedName)
+                                      : qsTr("No external camera video found")
+                                color: Qt.rgba(1, 1, 1, 0.92)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsLabel
+                                font.weight: Theme.weightSemibold
                             }
-                        }
-                    }
-
-                    // A video chosen by hand can be swapped or removed.
-                    Row {
-                        visible: root.vm.externalReady && root.vm.externalLinkState === "linked"
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.margins: 12
-                        spacing: 6
-
-                        Repeater {
-                            model: [
-                                { key: "change", icon: "refresh", text: qsTr("Change video") },
-                                { key: "remove", icon: "x", text: qsTr("Remove link") }
-                            ]
-                            delegate: Rectangle {
-                                id: linkPill
-                                required property var modelData
-                                height: 26
-                                radius: height / 2
-                                width: pillRow.implicitWidth + 20
-                                opacity: root.vm.externalLinkBusy ? 0.5 : 1
-                                color: pillHover.hovered && !root.vm.externalLinkBusy
-                                       ? Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.85)
-                                       : Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.6)
-                                Row {
-                                    id: pillRow
-                                    anchors.centerIn: parent
-                                    spacing: 5
-                                    Icon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        name: linkPill.modelData.icon
-                                        size: 12
-                                        color: "#FFFFFF"
-                                    }
-                                    Text {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: linkPill.modelData.text
-                                        color: "#FFFFFF"
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: Theme.fsCaption
-                                        font.weight: Theme.weightSemibold
-                                    }
-                                }
-                                HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: qsTr("Choose this recording's external video file. The recording keeps its location, so you only do this once.")
+                                color: Qt.rgba(1, 1, 1, 0.62)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: Theme.fsCaption
+                            }
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                spacing: Theme.sp2
+                                Button {
+                                    text: root.vm.externalLinkState === "missing" ? qsTr("Choose again…") : qsTr("Import external video…")
+                                    icon: "import"
+                                    variant: "inverse"
+                                    size: "sm"
                                     enabled: !root.vm.externalLinkBusy
-                                    onTapped: linkPill.modelData.key === "change"
-                                              ? root.vm.chooseExternalVideo()
-                                              : root.vm.removeExternalVideo()
+                                    onClicked: root.vm.chooseExternalVideo()
+                                }
+                                Button {
+                                    visible: root.vm.externalLinkState === "missing"
+                                    text: qsTr("Remove link")
+                                    variant: "inverse"
+                                    size: "sm"
+                                    enabled: !root.vm.externalLinkBusy
+                                    onClicked: root.vm.removeExternalVideo()
                                 }
                             }
                         }
+
+                        // A video chosen by hand can be swapped or removed.
+                        Row {
+                            visible: root.vm.externalReady && root.vm.externalLinkState === "linked"
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            anchors.margins: 12
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { key: "change", icon: "refresh", text: qsTr("Change video") },
+                                    { key: "remove", icon: "x", text: qsTr("Remove link") }
+                                ]
+                                delegate: Rectangle {
+                                    id: linkPill
+                                    required property var modelData
+                                    height: 26
+                                    radius: height / 2
+                                    width: pillRow.implicitWidth + 20
+                                    opacity: root.vm.externalLinkBusy ? 0.5 : 1
+                                    color: pillHover.hovered && !root.vm.externalLinkBusy
+                                           ? Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.85)
+                                           : Qt.rgba(11 / 255, 15 / 255, 20 / 255, 0.6)
+                                    Row {
+                                        id: pillRow
+                                        anchors.centerIn: parent
+                                        spacing: 5
+                                        Icon {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            name: linkPill.modelData.icon
+                                            size: 12
+                                            color: "#FFFFFF"
+                                        }
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: linkPill.modelData.text
+                                            color: "#FFFFFF"
+                                            font.family: Theme.fontFamily
+                                            font.pixelSize: Theme.fsCaption
+                                            font.weight: Theme.weightSemibold
+                                        }
+                                    }
+                                    HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        enabled: !root.vm.externalLinkBusy
+                                        onTapped: linkPill.modelData.key === "change"
+                                                  ? root.vm.chooseExternalVideo()
+                                                  : root.vm.removeExternalVideo()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VideoPaneControls {
+                        id: externalControls
+                        Layout.fillWidth: true
+                        enabled: root.vm.externalReady && root.vm.canPlayExternal
+                        accent: Theme.success
+                        playing: root.vm.externalPlaying
+                        position: root.vm.externalPosition
+                        frame: root.vm.externalFrame
+                        totalFrames: root.vm.externalTotalFrames
+                        playTooltip: qsTr("Play the external video only")
+                        onPlayToggled: root.vm.toggleExternalPlay()
+                        onStepRequested: (delta) => root.vm.stepExternalFrames(delta)
+                        onSeekRequested: (pos) => root.vm.seekExternalPosition(pos)
                     }
                 }
             }
 
-            // Independent external control, used to line up frames by hand.
-            RowLayout {
+            // Both videos together: available once an alignment result exists.
+            Text {
                 Layout.fillWidth: true
-                visible: !root.vm.lockSync && root.vm.externalReady
-                spacing: Theme.sp2
-
-                Text {
-                    text: qsTr("External")
-                    color: Theme.textSecondary
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
-                    font.weight: Font.DemiBold
-                }
-                IconButton {
-                    icon: "step-back"
-                    size: 28
-                    tooltip: qsTr("Previous external frame")
-                    onClicked: root.vm.stepExternalFrames(-1)
-                }
-                IconButton {
-                    icon: "step-fwd"
-                    size: 28
-                    tooltip: qsTr("Next external frame")
-                    onClicked: root.vm.stepExternalFrames(1)
-                }
-                ScrubBar {
-                    Layout.fillWidth: true
-                    value: root.vm.externalPosition
-                    onSeekRequested: (pos) => root.vm.seekExternalPosition(pos)
-                }
-                Text {
-                    text: qsTr("Frame %1 / %2").arg(root.vm.externalFrame).arg(Math.max(0, root.vm.externalTotalFrames - 1))
-                    color: Theme.textMuted
-                    font.family: Theme.fontFamily
-                    font.pixelSize: Theme.fsCaption
-                    font.features: { "tnum": 1 }
-                }
+                visible: root.vm.externalReady && !root.vm.syncPlaybackReady
+                text: qsTr("Synchronized playback below turns on after time alignment. Until then, line the videos up with the controls under each one.")
+                wrapMode: Text.WordWrap
+                color: Theme.textMuted
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.fsCaption
             }
 
             Transport {
                 id: transport
                 Layout.fillWidth: true
-                playing: root.vm.playing
-                enabled: root.vm.canPlay
+                playing: root.vm.syncPlaying
+                enabled: root.vm.canPlay && root.vm.syncPlaybackReady
                 speedIndex: root.vm.speedIndex
                 position: root.vm.durationSeconds > 0 ? Math.max(0, Math.min(1, root.vm.currentTimeSeconds / root.vm.durationSeconds)) : 0
                 currentTimeText: root.formatSeconds(root.vm.currentTimeSeconds)
@@ -531,7 +542,17 @@ Item {
                     CollapsibleSection {
                         width: parent.width
                         title: qsTr("Manual start frames")
+                        hint: root.vm.manualFramesPending ? qsTr("Not confirmed") : ""
                         expanded: false
+
+                        Text {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: qsTr("Find the same moment in both videos with the controls under each video, take those frames, then confirm them.")
+                            color: Theme.textMuted
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
 
                         RowLayout {
                             width: parent.width
@@ -581,11 +602,34 @@ Item {
                         }
                         Button {
                             width: parent.width
-                            text: qsTr("Use current frames")
-                            variant: "ghost"
+                            text: qsTr("Take frames shown now (%1 · %2)").arg(root.vm.currentFrame).arg(root.vm.externalFrame)
+                            icon: "target"
+                            variant: "secondary"
                             size: "sm"
                             enabled: root.vm.externalReady
                             onClicked: root.vm.useCurrentFramesAsStart()
+                        }
+                        Text {
+                            visible: text.length > 0
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            text: root.vm.manualFramesPreview
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
+                        // The explicit confirm for hand-set frames; the footer's
+                        // "Confirm manual frames & next" does the same and opens step 2.
+                        Button {
+                            visible: root.vm.manualFramesPending
+                            width: parent.width
+                            text: qsTr("Confirm these frames")
+                            icon: "check"
+                            variant: "success"
+                            size: "sm"
+                            enabled: root.vm.canConfirmAlignment
+                            loading: root.vm.alignmentSaving
+                            onClicked: root.vm.confirmManualFrames()
                         }
                     }
                 }
@@ -800,10 +844,20 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
+                        // Always two lines tall: stage messages of different length
+                        // otherwise change the footer height while a run updates, and the
+                        // run button with its progress bar jumps up and down.
+                        Layout.preferredHeight: Math.ceil(statusMetrics.lineSpacing * 2)
+                        verticalAlignment: Text.AlignTop
                         text: root.vm.error !== "" ? root.vm.error : root.vm.statusText
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
+                        FontMetrics {
+                            id: statusMetrics
+                            font.family: Theme.fontFamily
+                            font.pixelSize: Theme.fsCaption
+                        }
                         color: root.vm.error !== "" ? Theme.textPrimary : Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.fsCaption
