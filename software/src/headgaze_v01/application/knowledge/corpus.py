@@ -8,6 +8,7 @@ folders passed in; nothing is read from anywhere else.
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -21,8 +22,15 @@ from headgaze_v01.application.knowledge.chunking import (
     build_chunk,
     chunk_markdown,
 )
+from headgaze_v01.application.knowledge.pack import (
+    PACK_FILENAME,
+    KnowledgePackError,
+    read_pack,
+)
 from headgaze_v01.domain.event_schema import build_events_schema
 from headgaze_v01.domain.gaze_schema import build_gaze_samples_schema
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_DOC_NAMES: tuple[str, ...] = (
     "DATA_FORMAT.md",
@@ -205,39 +213,86 @@ def _markdown_files(root: Path) -> list[Path]:
     ]
 
 
-def knowledge_folder_chunks(knowledge_dir: Path | None) -> list[KnowledgeChunk]:
-    """Chunk the Markdown files of each folder in :data:`KNOWLEDGE_FOLDERS`.
+NOTES_FOLDER: str = "device_notes"
 
-    The source id is ``knowledge/<folder>/<relative path>``; the kind comes from the folder.
-    A missing root or folder gives no chunks.
-    """
+
+def _folder_source_files(knowledge_dir: Path | None) -> dict[str, str]:
+    """``{"<folder>/<relative path>": text}`` for the Markdown files of each knowledge folder."""
     if knowledge_dir is None:
-        return []
+        return {}
     root = Path(knowledge_dir)
-    chunks: list[KnowledgeChunk] = []
-    for folder, kind in KNOWLEDGE_FOLDERS:
+    files: dict[str, str] = {}
+    for folder, _kind in KNOWLEDGE_FOLDERS:
         base = root / folder
         if not base.is_dir():
             continue
         for path in _markdown_files(base):
-            text = path.read_text(encoding="utf-8-sig").strip()
+            relative = path.relative_to(base).as_posix()
+            files[f"{folder}/{relative}"] = path.read_text(encoding="utf-8-sig")
+    return files
+
+
+def _folder_chunks(files: dict[str, str]) -> list[KnowledgeChunk]:
+    """Chunk folder files in :data:`KNOWLEDGE_FOLDERS` order, each folder in path order."""
+    chunks: list[KnowledgeChunk] = []
+    for folder, kind in KNOWLEDGE_FOLDERS:
+        prefix = f"{folder}/"
+        for key in sorted(k for k in files if k.startswith(prefix)):
+            text = files[key].strip()
             if not text:
                 continue
-            relative = path.relative_to(base).as_posix()
             chunks.extend(
                 chunk_markdown(
                     text,
-                    f"knowledge/{folder}/{relative}",
-                    language=_language_from_name(path.name),
+                    f"knowledge/{key}",
+                    language=_language_from_name(key.rsplit("/", 1)[-1]),
                     kind=kind,
                 )
             )
     return chunks
 
 
+def knowledge_folder_chunks(knowledge_dir: Path | None) -> list[KnowledgeChunk]:
+    """Chunk the Markdown files of each folder in :data:`KNOWLEDGE_FOLDERS`.
+
+    The source id is ``knowledge/<folder>/<relative path>``; the kind comes from the folder.
+    A missing root or folder gives no chunks. Reads Markdown files only, never the pack.
+    """
+    return _folder_chunks(_folder_source_files(knowledge_dir))
+
+
 def _note_files(root: Path) -> list[Path]:
     """Device note files; the folder's README.md explains the folder and is not a note."""
     return [path for path in sorted(root.glob("*.md")) if path.name.lower() != "readme.md"]
+
+
+def _note_source_files(notes_dir: Path) -> dict[str, str]:
+    """``{"device_notes/<name>": text}`` for the device note files in ``notes_dir``."""
+    root = Path(notes_dir)
+    if not root.is_dir():
+        return {}
+    return {
+        f"{NOTES_FOLDER}/{path.name}": path.read_text(encoding="utf-8-sig")
+        for path in _note_files(root)
+    }
+
+
+def _note_chunks(files: dict[str, str]) -> list[KnowledgeChunk]:
+    prefix = f"{NOTES_FOLDER}/"
+    chunks: list[KnowledgeChunk] = []
+    for key in sorted(k for k in files if k.startswith(prefix) and "/" not in k[len(prefix) :]):
+        text = files[key].strip()
+        if not text:
+            continue
+        chunks.extend(
+            chunk_markdown(
+                text,
+                key,
+                language=_language_from_name(key[len(prefix) :]),
+                kind="device_note",
+            )
+        )
+    return chunks
 
 
 def device_note_chunks(notes_dir: Path) -> list[KnowledgeChunk]:
@@ -246,35 +301,68 @@ def device_note_chunks(notes_dir: Path) -> list[KnowledgeChunk]:
     Notes describe several export formats per vendor under separate headings,
     so each format becomes its own chunk and a search returns only that part.
     """
-    root = Path(notes_dir)
-    if not root.is_dir():
-        return []
-    chunks: list[KnowledgeChunk] = []
-    for path in _note_files(root):
-        text = path.read_text(encoding="utf-8-sig").strip()
-        if not text:
-            continue
-        chunks.extend(
-            chunk_markdown(
-                text,
-                f"device_notes/{path.name}",
-                language=_language_from_name(path.name),
-                kind="device_note",
-            )
-        )
-    return chunks
+    return _note_chunks(_note_source_files(notes_dir))
+
+
+def collect_knowledge_sources(knowledge_dir: Path) -> dict[str, str]:
+    """All Markdown sources that go into the pack: the knowledge folders and device notes.
+
+    Keys are ``<folder>/<relative path>`` (``device_notes/<name>`` for notes). The
+    ``eval`` folder and README.md files are left out.
+    """
+    root = Path(knowledge_dir)
+    return {**_folder_source_files(root), **_note_source_files(root / NOTES_FOLDER)}
+
+
+def _pack_path(notes_dir: Path, knowledge_dir: Path | None) -> Path | None:
+    """The pack to read, or None when Markdown sources are present or there is no pack.
+
+    Markdown sources win, so edits in a source checkout show without rebuilding the pack.
+    """
+    if knowledge_dir is None:
+        return None
+    notes = Path(notes_dir)
+    if notes.is_dir() and _note_files(notes):
+        return None
+    root = Path(knowledge_dir)
+    for folder, _kind in KNOWLEDGE_FOLDERS:
+        if (root / folder).is_dir() and _markdown_files(root / folder):
+            return None
+    pack = root / PACK_FILENAME
+    return pack if pack.is_file() else None
+
+
+def _read_pack_or_empty(pack: Path) -> dict[str, str]:
+    try:
+        return read_pack(pack)
+    except (OSError, KnowledgePackError) as exc:
+        logger.warning("Knowledge pack %s not loaded: %s", pack, exc)
+        return {}
 
 
 def build_static_corpus(
     doc_dir: Path, notes_dir: Path, knowledge_dir: Path | None = None
 ) -> list[KnowledgeChunk]:
-    """Schema, adapter, document, device-note and knowledge-folder chunks, in that order."""
+    """Schema, adapter, document, device-note and knowledge-folder chunks, in that order.
+
+    Device notes and knowledge folders come from the Markdown files when they are
+    present, otherwise from ``<knowledge_dir>/knowledge.hmetkb``. A damaged pack
+    gives no chunks (logged).
+    """
+    pack = _pack_path(notes_dir, knowledge_dir)
+    if pack is None:
+        notes = device_note_chunks(notes_dir)
+        folders = knowledge_folder_chunks(knowledge_dir)
+    else:
+        files = _read_pack_or_empty(pack)
+        notes = _note_chunks(files)
+        folders = _folder_chunks(files)
     return [
         *schema_field_chunks(),
         *adapter_mapping_chunks(),
         *document_chunks(doc_dir),
-        *device_note_chunks(notes_dir),
-        *knowledge_folder_chunks(knowledge_dir),
+        *notes,
+        *folders,
     ]
 
 
@@ -294,11 +382,14 @@ def corpus_fingerprint(doc_dir: Path, notes_dir: Path, knowledge_dir: Path | Non
         path = docs / name
         if path.is_file():
             digest.update(f"doc:{name}:{_sha256_file(path)}\n".encode("utf-8"))
+    pack = _pack_path(notes_dir, knowledge_dir)
+    if pack is not None:
+        digest.update(f"pack:{_sha256_file(pack)}\n".encode("utf-8"))
     notes = Path(notes_dir)
-    if notes.is_dir():
+    if pack is None and notes.is_dir():
         for path in _note_files(notes):
             digest.update(f"note:{path.name}:{_sha256_file(path)}\n".encode("utf-8"))
-    if knowledge_dir is not None:
+    if pack is None and knowledge_dir is not None:
         root = Path(knowledge_dir)
         for folder, _kind in KNOWLEDGE_FOLDERS:
             base = root / folder
@@ -316,7 +407,9 @@ __all__ = [
     "DEFAULT_DOC_NAMES",
     "KNOWLEDGE_FOLDERS",
     "adapter_mapping_chunks",
+    "NOTES_FOLDER",
     "build_static_corpus",
+    "collect_knowledge_sources",
     "corpus_fingerprint",
     "device_note_chunks",
     "document_chunks",

@@ -49,6 +49,14 @@ DiskSliceSize=2100000000
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+; 0.2.0 shipped the assistant knowledge as loose Markdown folders. Loose files win
+; over knowledge.hmetkb, so remove them when installing over an older version.
+Type: filesandordirs; Name: "{app}\assets\knowledge\software"
+Type: filesandordirs; Name: "{app}\assets\knowledge\faq"
+Type: filesandordirs; Name: "{app}\assets\knowledge\eye_tracking"
+Type: filesandordirs; Name: "{app}\assets\knowledge\device_notes"
+
 [Files]
 Source: "{#ManagedTmpRoot}\dist\windows\HMETAnalyzer\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 

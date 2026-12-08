@@ -176,3 +176,9 @@ hardware_snapshot.json
 # Local UI sandbox launchers (kept on disk, not published).
 start_ui_sandbox.bat
 software/start_ui_sandbox.bat
+
+# The assistant's Markdown knowledge sources stay local. Only the pack built from
+# them (scripts/maintenance/build_knowledge_pack.py) and the folder README are tracked.
+software/assets/knowledge/*
+!software/assets/knowledge/knowledge.hmetkb
+!software/assets/knowledge/README.md

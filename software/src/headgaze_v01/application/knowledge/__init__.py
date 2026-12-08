@@ -11,9 +11,16 @@ from headgaze_v01.application.knowledge.chunking import (
 from headgaze_v01.application.knowledge.corpus import (
     DEFAULT_DOC_NAMES,
     build_static_corpus,
+    collect_knowledge_sources,
     corpus_fingerprint,
 )
 from headgaze_v01.application.knowledge.keywords import tokenize_for_search
+from headgaze_v01.application.knowledge.pack import (
+    PACK_FILENAME,
+    KnowledgePackError,
+    read_pack,
+    write_pack,
+)
 from headgaze_v01.application.knowledge.store import (
     KnowledgeIndex,
     SearchHit,
@@ -26,10 +33,15 @@ __all__ = [
     "DEFAULT_DOC_NAMES",
     "KnowledgeChunk",
     "KnowledgeIndex",
+    "KnowledgePackError",
+    "PACK_FILENAME",
     "SearchHit",
     "build_index",
     "build_static_corpus",
+    "collect_knowledge_sources",
     "corpus_fingerprint",
+    "read_pack",
+    "write_pack",
     "estimate_tokens",
     "open_index",
     "tokenize_for_search",

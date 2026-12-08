@@ -565,13 +565,17 @@ KNOWLEDGE_DOC_NAMES = (
     "CHANGELOG.md",
     "CHANGELOG.zh-CN.md",
 )
+# Must match headgaze_v01.application.knowledge.pack.PACK_FILENAME.
+KNOWLEDGE_PACK_NAME = "knowledge.hmetkb"
 
 
 def stage_knowledge_files() -> None:
     """Copy the AI assistant's knowledge sources next to the exe (full and slim builds).
 
-    The docs index reads ``<exe dir>/docs`` and the folders under ``<exe dir>/assets/knowledge``
-    (device_notes, software, faq, eye_tracking). The ``eval`` test questions are not shipped.
+    The docs index reads ``<exe dir>/docs`` and ``<exe dir>/assets/knowledge/knowledge.hmetkb``
+    (device_notes, software, faq, eye_tracking packed into one file). The pack is rebuilt
+    from the local Markdown sources first when they are present. The Markdown sources and
+    the ``eval`` test questions are not shipped.
     """
     docs_dst = dev_env.validate_managed_path(APP_DIST / "docs")
     docs_dst.mkdir(parents=True, exist_ok=True)
@@ -579,11 +583,18 @@ def stage_knowledge_files() -> None:
         doc_src = PROJECT_ROOT.parent / "docs" / name
         if doc_src.is_file():
             shutil.copy2(doc_src, dev_env.validate_managed_path(docs_dst / name))
-    for folder in ("device_notes", "software", "faq", "eye_tracking"):
-        folder_src = ASSETS_ROOT / "knowledge" / folder
-        if folder_src.is_dir():
-            folder_dst = dev_env.validate_managed_path(APP_DIST / "assets" / "knowledge" / folder)
-            shutil.copytree(folder_src, folder_dst, dirs_exist_ok=True)
+    pack_script = PROJECT_ROOT / "scripts" / "maintenance" / "build_knowledge_pack.py"
+    subprocess.run([sys.executable, str(pack_script)], check=True)
+    pack_src = ASSETS_ROOT / "knowledge" / KNOWLEDGE_PACK_NAME
+    if not pack_src.is_file():
+        raise RuntimeError(f"Knowledge pack missing: {pack_src}")
+    knowledge_dst = dev_env.validate_managed_path(APP_DIST / "assets" / "knowledge")
+    # The full build copies all of assets/, local Markdown sources and eval included.
+    # Only the pack ships: loose Markdown would also win over it at run time.
+    if knowledge_dst.exists():
+        shutil.rmtree(knowledge_dst)
+    knowledge_dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(pack_src, dev_env.validate_managed_path(knowledge_dst / KNOWLEDGE_PACK_NAME))
 
 
 def stage_resources(
